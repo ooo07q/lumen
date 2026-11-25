@@ -299,7 +299,10 @@ def convert_pdfs():
     print()
 
 
-READ_BUDGET = 35000   # most tokens read in one go: a whole note, or a long note's skim
+READ_BUDGET = 35000   # most tokens read in one go: a long note's skim and key parts
+READ_WHOLE = int(os.environ.get("NOTES_READ_WHOLE") or 0)   # notes up to this are read whole; 0: none, every note is read
+# by its key passages (Jev, ~80% of its key points) unless the user asks for it whole (the user's rule, 2026-11-25)
+
 
 
 def est_tokens(text):
@@ -735,17 +738,17 @@ def cmd_outline(args):
     total = est_tokens("\n".join(lines))
     body_start, heads, pages, refs, appendix, ranges = reading_ranges(lines, args.lines)
     segs = segments(lines, ranges)
-    library = raw_texts(skip=path) if (total > READ_BUDGET or args.skim or args.hits) else []
-    sk = skim(lines, segs, library) if (total > READ_BUDGET or args.skim) else []
-    # how to read it: whole up to READ_BUDGET; else skim it whole if the skim fits; else skim chosen sections
-    if total > READ_BUDGET:
+    library = raw_texts(skip=path) if (total > READ_WHOLE or args.skim or args.hits) else []
+    sk = skim(lines, segs, library) if (total > READ_WHOLE or args.skim) else []
+    # how to read it: whole up to READ_WHOLE; else skim it whole if the skim fits; else skim chosen sections
+    if total > READ_WHOLE:
         sk_all = est_tokens("\n".join(sk))
         mode = ("LONG: skim it whole (~%d tokens), then read the key parts in full" % sk_all
                 if sk_all <= READ_BUDGET else
                 "VERY LONG: its skim is ~%d tokens; pick sections (headings, --hits) to skim, up to ~%d"
                 % (sk_all, READ_BUDGET))
     else:
-        mode = "read it whole"
+        mode = "short: read it whole"
     print("%s: ~%d tokens, %d lines -> %s" % (os.path.relpath(path, VAULT), total, len(lines), mode))
     if body_start:
         print("frontmatter: lines 1-%d" % body_start)

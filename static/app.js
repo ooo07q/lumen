@@ -24,7 +24,7 @@ async function api(path, body) {
   const j = await r.json().catch(() => ({ error: "bad response" }));
   if (r.status === 401 && j.nokey) showStart("nokey");
   else if (r.status === 409 && j.novault) showStart();
-  if (!r.ok) throw new Error(j.error || r.status);
+  if (!r.ok) { const e = new Error(j.error || r.status); e.data = j; throw e; }
   return j;
 }
 
@@ -943,7 +943,7 @@ function renderPanel(p) {
         p.organized.pages.slice(0, 30).map(c => '<a data-path="' + esc(c.path) + '">' + esc(c.title) + "</a>").join("") + "</div>";
     } else if (!p.private) {
       html += '<h3>還沒整理</h3><div class="note-line">' + (p.triage ? "Jev 的判斷：" + esc(QUEUE_LABEL[p.triage.decision] || p.triage.decision) + "（優先度 " + esc(p.triage.priority) + "）。" : "還沒排進佇列。") +
-        "寫成來源頁要 agent 來做（/ingest）。</div>";
+        "</div>" + (S.tree.read_only ? "" : '<div class="ai-acts"><button data-ingest-note="' + esc(p.path) + '">✦ 請 AI 整理這篇</button></div>');
     }
   }
 
@@ -999,6 +999,8 @@ async function runCheck(path) {
 }
 
 $("#panel").addEventListener("click", async e => {
+  const ing = e.target.closest("[data-ingest-note]");
+  if (ing) { startAgent("ingest", { path: ing.dataset.ingestNote }); return; }
   const cmp = e.target.closest("[data-compare]");
   if (cmp) { const s = panelData.suggestions.find(x => x.key === cmp.dataset.compare); if (s) openCompare(s); return; }
   const dis = e.target.closest("[data-dismiss]");
@@ -1416,6 +1418,15 @@ async function showHistory(path) {
   } catch (e) { toast("沒還原：" + e.message); }
 }
 
+async function showAgentDiff(id, path) {
+  let r;
+  try { r = await api("/api/agent/diff?id=" + encodeURIComponent(id) + "&path=" + encodeURIComponent(path)); } catch (e) { toast(e.message); return; }
+  $("#modal .modal").classList.add("wide");
+  await dialog("「" + baseName(path) + "」這次的修改", '<div class="hist-view">' + (r.old ? diffHtml(r.old, r.new) : '<div class="d-add">' + esc(r.new).replace(/\n/g, "<br>") + "</div>") + "</div>" +
+    '<p class="d-legend"><span class="d-add">這次加的</span> <span class="d-del">這次拿掉的</span></p>', "好");
+  $("#modal .modal").classList.remove("wide");
+}
+
 // ============================================================ vaults: start screen and switcher
 
 const tilde = p => String(p || "").replace(/^\/Users\/[^/]+/, "~");
@@ -1504,7 +1515,9 @@ $("#brand").addEventListener("click", async e => {
   const r = $("#brand").getBoundingClientRect();
   const items = v.vaults.filter(x => x.exists).slice(0, 8).map(x => ({ label: (x.path === v.current ? "✓ " : "　 ") + x.name, fn: () => x.path !== v.current && switchVault("/api/vault/open", { path: x.path }) }));
   items.push(null, { label: "打開其他資料夾…", fn: () => showStart("open") }, { label: "建立新的筆記庫…", fn: () => showStart("create") },
-    { label: "管理清單…", fn: () => showStart() }, null, { label: "在 Finder 中顯示", fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
+    { label: "管理清單…", fn: () => showStart() }, null, { label: "✦ 連接 AI…", fn: () => showConnect() },
+    { label: "✦ 請 AI 檢查知識庫…", fn: () => startAgent("lint", {}) },
+    { label: "在 Finder 中顯示", fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
   showMenu(r.left, r.bottom + 4, items);
 });
 
@@ -1515,7 +1528,21 @@ $("#brand").addEventListener("click", async e => {
 // Claude Code, with no tools, writes the answer with [[page]] citations.
 
 const AI = { turns: [], ctx: undefined };       // ctx undefined: follow the open note; null: none
-const AI_MODELS = [["auto", "自動（Jev 選）"], ["haiku", "Haiku：快、省"], ["sonnet", "Sonnet：一般"], ["opus", "Opus：最強、最耗額度"]];
+const CLAUDE_MODELS = [["auto", "Claude：自動（Jev 選）"], ["haiku", "Claude Haiku：快、省"], ["sonnet", "Claude Sonnet：一般"], ["opus", "Claude Opus：最強、最耗額度"]];
+const GPT_TIER = { fast: "快、省", balanced: "一般", strong: "最強、最耗額度" };
+let GPT_MODELS = [];          // the models the user's ChatGPT plan offers, from its catalogue (costs no usage)
+const isGpt = m => String(m || "").startsWith("chatgpt");
+function aiModels() {
+  const gpt = [["chatgpt", "ChatGPT：自動（Jev 選）"]].concat(GPT_MODELS.map(m =>
+    ["chatgpt:" + m.slug, "ChatGPT " + m.name + "：" + GPT_TIER[m.tier] + (m.legacy ? "（舊版）" : "")]));
+  const all = CLAUDE_MODELS.concat(gpt);
+  if (!all.some(([v]) => v === aiModel()) && isGpt(aiModel())) all.push([aiModel(), "ChatGPT " + aiModel().slice(8)]);
+  return all;
+}
+async function loadGptModels() {
+  try { GPT_MODELS = (await api("/api/connect/chatgpt/models")).list || []; } catch (e) { GPT_MODELS = []; }
+  if ($("#ai-model")) renderAI();
+}
 const AI_EFFORTS = [["auto", "思考：自動"], ["low", "思考：少"], ["medium", "思考：一般"], ["high", "思考：仔細"]];
 const EFFORT_NAME = { low: "想得少", medium: "一般", high: "想得仔細" };
 function pref(k) { try { return localStorage.getItem("notesapp." + k) || "auto"; } catch (e) { return "auto"; } }
@@ -1561,10 +1588,16 @@ async function askAI(q) {
   turn.status = "asking"; renderAI();
   const history = AI.turns.filter(t => t !== turn && t.status === "done").map(t => ({ q: t.q, a: t.text }));
   try {
+    const gpt = isGpt(aiModel());
     const a = await api("/api/ai/ask", { q, context: turn.ctx && !turn.ctx.private ? turn.ctx.path : null,
-      sources: turn.sources.map(x => x.path), history, model: aiModel(), effort: aiEffort(), jev: !!jevUsable() });
+      sources: turn.sources.map(x => x.path), history, provider: gpt ? "chatgpt" : "claude",
+      model: aiModel(), effort: aiEffort(), jev: !!jevUsable() });
     Object.assign(turn, { id: a.id, used: a.used, ctxUsed: a.context, choice: a.choice, status: "writing" });
-  } catch (e) { turn.status = "error"; turn.error = e.message; renderAI(); return; }
+  } catch (e) {
+    turn.status = "error"; turn.error = e.message; renderAI();
+    if (e.data && e.data.connect) showConnect();
+    return;
+  }
   renderAI();
   while (turn.status === "writing") {
     await new Promise(res => setTimeout(res, 250));
@@ -1579,7 +1612,92 @@ async function askAI(q) {
   renderAI();
 }
 
+// ------------------------------------------------------------ the wiki agent (plan → your OK → act → undo)
+const AGENT_STEPS = 6;
+async function startAgent(task, extra) {
+  if (S.tree.read_only) return toast("這個筆記庫只能看，不能改。");
+  showRight("ai");
+  const m = aiModel(), e = aiEffort(), gpt = isGpt(m);
+  const turn = { kind: "agent", task, status: "starting", steps: [] };
+  AI.turns.push(turn); renderAI();
+  const body = Object.assign({ task, provider: gpt ? "chatgpt" : "claude", model: gpt ? m : m === "auto" ? null : m,
+    effort: e === "auto" ? null : e, jev: !!jevUsable(), ui_lang: navigator.language }, extra);
+  try { const r = await api("/api/agent/start", body); turn.id = r.id; }
+  catch (err) {
+    turn.status = "error"; turn.error = err.message; renderAI();
+    if (err.data && err.data.connect) showConnect();
+    return;
+  }
+  pollAgent(turn);
+}
+async function pollAgent(turn) {
+  let last = "";
+  for (;;) {
+    let p;
+    try { p = await api("/api/agent/poll?id=" + turn.id); } catch (e) { turn.status = "error"; turn.error = e.message; break; }
+    Object.assign(turn, p);
+    const sig = p.status + p.steps.length + (p.live || "").length;
+    if (sig !== last) { last = sig; renderAI(); }
+    if (!["planning", "acting"].includes(p.status)) break;
+    await new Promise(res => setTimeout(res, 1000));
+  }
+  renderAI();
+  if (turn.status === "done") { await refreshTree(); }
+}
+const KIND = { created: "新", changed: "改", deleted: "刪" };
+function stepsHtml(t, phase) {
+  const st = t.steps.filter(x => x.phase === phase);
+  if (!st.length) return "";
+  const row = x => '<div class="ag-step' + (x.ok === false ? " bad" : "") + '">' + (x.ok === false ? "✗ " : x.ok ? "· " : "… ") + esc(x.what) + "</div>";
+  const live = (phase === "plan" ? t.status === "planning" : t.status === "acting");
+  if (live) return '<div class="ag-steps">' + st.slice(-AGENT_STEPS).map(row).join("") + "</div>";
+  return '<details class="ag-steps"><summary>' + (phase === "plan" ? "讀了、查了 " : "做了 ") + st.length + " 步</summary>" + st.map(row).join("") + "</details>";
+}
+function planHtml(plan) {
+  if (!plan) return '<div class="banner">AI 沒有給出計畫格式；看上面的說明決定要不要繼續。</div>';
+  const li = xs => xs.map(x => "<li>" + x + "</li>").join("");
+  let h = '<div class="ag-plan"><div class="ag-sum">' + esc(plan.summary || "") + "</div>";
+  if ((plan.takeaways || []).length) h += "<h4>重點</h4><ul>" + li(plan.takeaways.map(esc)) + "</ul>";
+  if ((plan.create || []).length) h += "<h4>新增 " + plan.create.length + " 頁</h4><ul>" + li(plan.create.map(x => md("[[" + x.page + "]]").replace(/^<p>|<\/p>$/g, "") + ' <span class="muted">' + esc(x.type || "") + "</span><div class=\"muted\">" + esc(x.why || "") + "</div>")) + "</ul>";
+  if ((plan.update || []).length) h += "<h4>更新 " + plan.update.length + " 頁</h4><ul>" + li(plan.update.map(x => md("[[" + x.page + "]]").replace(/^<p>|<\/p>$/g, "") + '<div class="muted">' + esc(x.why || "") + "</div>")) + "</ul>";
+  if (plan.notes) h += '<h4>其他</h4><p class="muted">' + esc(plan.notes) + "</p>";
+  return h + "</div>";
+}
+function agentHtml(t) {
+  const name = { ingest: "整理筆記", analysis: "存成分析頁", lint: "檢查知識庫" }[t.task] || "工作";
+  let h = '<div class="ai-turn ag"><div class="ai-q">✦ ' + esc(t.label || name) + "</div>";
+  if (t.model) h += '<div class="ai-ctxline">' + esc(cap(t.model)) + "，" + esc(EFFORT_NAME[t.effort] || t.effort) + (t.jev ? " · Jev 開" : " · Jev 關") + "</div>";
+  h += '<div class="ai-a">';
+  if (t.status === "starting") h += '<div class="muted"><span class="spin"></span> 準備…</div>';
+  if (t.status === "planning") h += '<div class="muted"><span class="spin"></span> 讀筆記、找相關的頁，擬計畫（還不會改任何東西）…</div>';
+  h += stepsHtml(t, "plan");
+  if (t.message) h += md(t.message);
+  if (t.plan !== undefined && t.status !== "planning" && t.status !== "starting" && t.task && (t.message || t.plan)) h += planHtml(t.plan);
+  if (t.status === "waiting") h += '<textarea class="ag-note" rows="2" placeholder="想改計畫的話寫在這裡（可不填），例如：不要建立 X 頁"></textarea>' +
+    '<div class="ai-acts"><button class="primary" data-ag-go="' + esc(t.id) + '">照這樣做</button><button data-ag-cancel="' + esc(t.id) + '">不要做</button></div>' +
+    '<p class="muted small">只會改知識庫（wiki/）；你的筆記不會被改。做完會列出每一頁的修改，可以全部復原。</p>';
+  if (t.status === "acting") h += '<div class="muted"><span class="spin"></span> 動手中：寫來源頁、更新相關的頁…</div>';
+  h += stepsHtml(t, "act");
+  if (t.status === "acting" && t.live) h += '<div class="muted small">' + esc(t.live.slice(-200)) + "</div>";
+  if (t.status === "done" || ((t.status === "stopped" || t.status === "error") && (t.changes || []).length)) {
+    if (t.report && t.status === "done") h += md(t.report);
+    const ch = t.changes || [];
+    h += '<div class="ag-changes"><h4>' + (ch.length ? "改了 " + ch.length + " 個檔案" : "沒有改任何檔案") + (t.undone ? "（已全部復原）" : "") + "</h4>" +
+      ch.map(c => '<div class="ag-ch"><span class="ag-k ' + c.kind + '">' + KIND[c.kind] + "</span>" + '<a class="wl" data-path="' + esc(c.path) + '">' + esc(c.path.replace(/^wiki\//, "").replace(/\.md$/, "")) + "</a>" +
+        '<button class="ghost" data-ag-diff="' + esc(c.path) + '" data-ag-id="' + esc(t.id) + '">差異</button></div>').join("") + "</div>";
+    if ((t.outside || []).length) h += '<div class="banner">注意：這段時間知識庫以外也有檔案變了（可能是你自己改的）：' + t.outside.slice(0, 5).map(esc).join("、") + "</div>";
+    if (ch.length && !t.undone) h += '<div class="ai-acts"><button data-ag-undo="' + esc(t.id) + '">全部復原</button></div>';
+  }
+  if (t.status === "error") h += '<div class="banner">沒有完成：' + esc(t.error || "") + (/log ?in|login|auth|登入/i.test(t.error || "") ? "。在終端機打 <code>claude</code> 登入後再試。" : "") + "</div>";
+  if (t.status === "stopped") h += '<div class="ai-meta">已停止。' + ((t.changes || []).length ? "" : "") + "</div>";
+  if (t.status === "cancelled") h += '<div class="ai-meta">沒有執行。</div>';
+  if (["planning", "acting"].includes(t.status)) h += '<div class="ai-acts"><button data-ag-stop="' + esc(t.id) + '">停止</button></div>';
+  if (t.cost && !["planning", "acting", "starting"].includes(t.status)) h += '<div class="ai-meta">約 $' + t.cost.toFixed(2) + "（以 API 價格換算，用的是你的 Claude 額度）" + (t.seconds ? " · " + Math.round(t.seconds) + " 秒" : "") + "</div>";
+  return h + "</div></div>";
+}
+
 function turnHtml(t) {
+  if (t.kind === "agent") return agentHtml(t);
   let h = '<div class="ai-turn"><div class="ai-q">' + esc(t.q) + "</div>";
   if (t.ctx) h += '<div class="ai-ctxline">背景：' + esc(t.ctx.title) + (t.ctx.private ? "（日記，不送出）" : "") + "</div>";
   if (t.status === "finding") return h + '<div class="ai-a muted"><span class="spin"></span> 找相關的頁…</div></div>';
@@ -1598,8 +1716,8 @@ function turnHtml(t) {
       used.map(u => '<a class="wl" data-path="' + esc(u.path) + '">' + esc(u.title) + "</a>").join("") + "</details>";
   }
   if (t.status === "writing") h += '<div class="ai-acts"><button data-stop="' + esc(t.id) + '">停止</button></div>';
-  else if (t.status === "done") h += '<div class="ai-acts"><button data-demo="save">存成分析頁</button>' +
-    (t.ctx && !t.ctx.private && mine(t.ctx.path) ? '<button data-demo="ingest">整理「' + esc(t.ctx.title) + "」</button>" : "") + "</div>";
+  else if (t.status === "done") h += '<div class="ai-acts"><button data-save="' + AI.turns.indexOf(t) + '">存成分析頁</button>' +
+    (t.ctx && !t.ctx.private && mine(t.ctx.path) ? '<button data-ingest="' + esc(t.ctx.path) + '">整理「' + esc(t.ctx.title) + "」</button>" : "") + "</div>";
   return h + "</div></div>";
 }
 
@@ -1626,7 +1744,7 @@ function renderAI() {
     '<div class="ai-conv" id="ai-conv">' + conv + "</div>" +
     '<div class="ai-composer"><div id="ai-ctx" class="ai-ctx"></div>' +
     '<textarea id="ai-input" rows="2" placeholder="接著問…（Enter 送出，Shift+Enter 換行）"></textarea>' +
-    '<div class="ai-send-row"><select id="ai-model" title="回答用的模型">' + AI_MODELS.map(([v, l]) => '<option value="' + v + '"' + (v === aiModel() ? " selected" : "") + ">" + l + "</option>").join("") +
+    '<div class="ai-send-row"><select id="ai-model" title="回答用的模型">' + aiModels().map(([v, l]) => '<option value="' + v + '"' + (v === aiModel() ? " selected" : "") + ">" + l + "</option>").join("") +
     "</select>" +
     '<select id="ai-effort" title="想多深：自動＝照你在問題裡說的，或 Jev 判斷">' + AI_EFFORTS.map(([v, l]) => '<option value="' + v + '"' + (v === aiEffort() ? " selected" : "") + ">" + l + "</option>").join("") +
     '</select><button class="primary" id="ai-send">送出</button></div><div id="ai-sends" class="muted"></div></div>';
@@ -1641,7 +1759,7 @@ function updateAICtx() {
   const ctx = aiContext();
   box.innerHTML = ctx ? '<span class="chip ctx">以「' + esc(ctx.title) + "」為背景" + (ctx.private ? "（日記，不送出）" : "") + ' <button data-ctx-off title="不要用這篇當背景">×</button></span>'
     : AI.ctx === null && tab() && tab().kind === "note" ? '<button class="link-btn" data-ctx-on>＋ 用目前的筆記當背景</button>' : '<span class="muted">沒有背景筆記</span>';
-  $("#ai-sends").textContent = "會送給 Claude：問題、相關的頁" + (ctx && !ctx.private ? "、背景筆記" : "") + "、這段對話。日記不送。";
+  $("#ai-sends").textContent = "會送給 " + (isGpt(aiModel()) ? "ChatGPT" : "Claude") + "：問題、相關的頁" + (ctx && !ctx.private ? "、背景筆記" : "") + "、這段對話。日記不送。";
 }
 
 $("#ai").addEventListener("click", e => {
@@ -1653,8 +1771,28 @@ $("#ai").addEventListener("click", e => {
   if (!b) return;
   if (b.dataset.example) return askAI(b.dataset.example);
   if (b.dataset.stop) { api("/api/ai/stop", { id: b.dataset.stop }).catch(() => {}); return; }
-  if (b.dataset.demo) return toast(b.dataset.demo === "save" ? "下一步（會動手的 agent）才有：把回答存成知識庫的一頁分析（wiki/analyses/），存之前先讓你看過。"
-    : "下一步（會動手的 agent）才有：把這篇整理成來源頁並更新相關概念頁；動手前先列出要改哪些頁讓你確認。你的筆記本身不會被改。");
+  if (b.dataset.save !== undefined) {
+    const t = AI.turns[+b.dataset.save];
+    return startAgent("analysis", { q: t.q, answer: t.text, sources: (t.used || []).map(u => u.path) });
+  }
+  if (b.dataset.ingest) return startAgent("ingest", { path: b.dataset.ingest });
+  if (b.dataset.agGo) {
+    const note = (b.closest(".ai-a").querySelector(".ag-note") || {}).value || "";
+    const t = AI.turns.find(x => x.id === b.dataset.agGo);
+    api("/api/agent/approve", { id: b.dataset.agGo, note }).then(() => { t.status = "acting"; renderAI(); pollAgent(t); }).catch(err => toast(err.message));
+    return;
+  }
+  if (b.dataset.agCancel) { const t = AI.turns.find(x => x.id === b.dataset.agCancel); api("/api/agent/stop", { id: t.id }).then(() => { t.status = "cancelled"; renderAI(); }); return; }
+  if (b.dataset.agStop) { api("/api/agent/stop", { id: b.dataset.agStop }).catch(() => {}); return; }
+  if (b.dataset.agDiff) return showAgentDiff(b.dataset.agId, b.dataset.agDiff);
+  if (b.dataset.agUndo) {
+    const t = AI.turns.find(x => x.id === b.dataset.agUndo);
+    dialog("全部復原？", "<p>把這次改的 " + t.changes.length + " 個知識庫檔案放回改之前的樣子；新建的頁移到 <code>.trash/</code>。這次寫的內容會先留成一版。</p>", "全部復原", true).then(ok => {
+      if (!ok) return;
+      api("/api/agent/undo", { id: t.id }).then(async () => { t.undone = true; renderAI(); await refreshTree(); toast("復原了。"); }).catch(err => toast(err.message));
+    });
+    return;
+  }
   if (b.hasAttribute("data-ctx-off")) { AI.ctx = null; updateAICtx(); return; }
   if (b.hasAttribute("data-ctx-on")) { AI.ctx = undefined; updateAICtx(); return; }
   if (b.hasAttribute("data-new")) { AI.turns = []; AI.ctx = undefined; renderAI(); return; }
@@ -1664,3 +1802,213 @@ $("#ai").addEventListener("keydown", e => {
   if (e.target.id !== "ai-input" || e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   e.preventDefault(); askAI(e.target.value);
 });
+
+
+// ============================================================ connect AI (Claude, ChatGPT, Jev) and the wiki's language
+// Each person uses their own: their Claude subscription through Claude Code (Anthropic's own sign-in in the
+// browser; the app never sees it), their ChatGPT plan through OpenAI's "Sign in with ChatGPT", their own Jev key.
+
+
+const CN = { open: false, timer: null, models: null, jevMsg: "", codeMsg: "" };
+
+function showConnect() {
+  let el = $("#connect");
+  if (!el) {
+    el = document.createElement("div"); el.id = "connect"; el.className = "cn-back";
+    el.innerHTML = '<div class="cn" role="dialog" aria-modal="true" aria-label="連接 AI"><div class="cn-head"><h2>連接 AI</h2>' +
+      '<button class="ghost" data-cn-close title="關閉">✕</button></div><div id="cn-body"><p class="muted">檢查中…</p></div></div>';
+    document.body.append(el);
+    el.addEventListener("click", connectClick);
+    el.addEventListener("keydown", e => {
+      if (e.key === "Escape") closeConnect();
+      if (e.key === "Enter" && e.target.id === "cn-jev-key") connectClick({ target: $("[data-cn=jev-save]") });
+    });
+  }
+  el.hidden = false; CN.open = true;
+  refreshConnect();
+}
+function closeConnect() {
+  const el = $("#connect"); if (el) el.hidden = true;
+  CN.open = false; clearTimeout(CN.timer);
+}
+
+async function refreshConnect() {
+  clearTimeout(CN.timer);
+  if (!CN.open) return;
+  let st;
+  try { st = await api("/api/connect/status"); } catch (e) { $("#cn-body").innerHTML = '<p class="cn-err">' + esc(e.message) + "</p>"; return; }
+  if (!CN.open) return;
+  const keep = { key: ($("#cn-jev-key") || {}).value || "", focus: document.activeElement && document.activeElement.id };
+  const html = [claudeCard(st.claude), chatgptCard(st.chatgpt), jevCard(st.jev)];
+  const body = $("#cn-body");
+  if (!body.querySelector(".cn-slot")) {
+    body.innerHTML = '<p class="muted cn-lead">用你自己的訂閱或金鑰。app 不經手你的帳號密碼，用量算在你自己的方案裡。至少連接 Claude 或 ChatGPT 其中一個。</p>' +
+      '<div class="cn-slot"></div><div class="cn-slot"></div><div class="cn-slot"></div>';
+  }
+  // only the cards that changed are redrawn: a poll while Claude installs never swallows a click elsewhere
+  body.querySelectorAll(".cn-slot").forEach((slot, i) => {
+    if (slot.dataset.html !== html[i]) { slot.innerHTML = html[i]; slot.dataset.html = html[i]; }
+  });
+  if ($("#cn-jev-key") && !$("#cn-jev-key").value) $("#cn-jev-key").value = keep.key;
+  if (keep.focus && $("#" + keep.focus) && document.activeElement.id !== keep.focus) $("#" + keep.focus).focus();
+  if (st.chatgpt.welcome) gptWelcome();
+  const cj = st.claude.job || {};
+  if (cj.status === "running" || (cj.status === "waiting" && !st.claude.logged_in)) CN.timer = setTimeout(refreshConnect, 2000);
+  // the answer box uses whichever AI is connected, without asking
+  if (st.chatgpt.connected && !st.claude.connected && !isGpt(aiModel())) setPref("aiModel", "chatgpt");
+  if (!st.chatgpt.connected && st.claude.connected && isGpt(aiModel())) setPref("aiModel", "auto");
+  if (st.chatgpt.connected && !GPT_MODELS.length) loadGptModels();
+  if (!st.chatgpt.connected) GPT_MODELS = [];
+  if (CN.waitGpt && !st.chatgpt.connected) CN.timer = setTimeout(refreshConnect, 2000);
+  if (st.chatgpt.connected) CN.waitGpt = false;
+}
+
+// Every card follows one rule: 未連接 → 「連接」; 連接中… → 「取消」; 已連接 → 「中斷連接」 (and 「管理用量」 where the
+// service has a usage page). Each card: what it is for, what is in use now, the buttons, one line on what the app keeps.
+const CN_STATE = { off: "未連接", wait: "連接中…", on: "已連接" };
+function card(name, st, o) {
+  return '<section class="cn-card"><div class="cn-row"><h3>' + name + '</h3><span class="cn-state ' + st + '">' + CN_STATE[st] + "</span></div>" +
+    "<p>" + o.purpose + "</p>" + (o.detail ? '<div class="cn-detail">' + o.detail + "</div>" : "") +
+    '<div class="cn-acts">' + o.acts + "</div>" + (o.err ? '<p class="cn-err">' + o.err + "</p>" : "") +
+    (o.note ? '<p class="muted small">' + o.note + "</p>" : "") + "</section>";
+}
+const cnBtn = (cn, label, primary) => '<button class="' + (primary ? "primary" : "ghost") + '" data-cn="' + cn + '">' + label + "</button>";
+const cnLink = (href, label) => '<a href="' + href + '" target="_blank" rel="noopener">' + label + "</a>";
+
+function claudeCard(c) {
+  const job = c.job || {};
+  const installing = job.kind === "install" && job.status === "running";
+  const waiting = job.kind === "login" && job.status === "waiting" && !c.logged_in;
+  const o = { purpose: "用你的 Claude 訂閱（Pro、Max）回答問題、整理知識庫。" };
+  let st;
+  if (c.connected) {
+    st = "on";
+    const plan = c.subscription ? "Claude " + (c.plan ? cap(c.plan) + " " : "") + "訂閱" : "Claude API 金鑰（按用量計費）";
+    o.detail = "目前使用：你的 " + esc(plan) + "。" + (c.subscription ? "" : '<span class="cn-err">這不是訂閱登入，用量會按 API 計費。</span>');
+    o.acts = cnBtn("claude-disconnect", "中斷連接") + cnLink("https://claude.ai/settings/usage", "管理用量");
+    o.note = "中斷連接只是 app 不再使用 Claude，你的 Claude Code 登入不受影響。";
+  } else if (installing || waiting) {
+    st = "wait";
+    o.detail = installing ? installProgress(c.install || {})
+      : job.terminal ? "已經打開終端機，照視窗裡的說明在瀏覽器登入，完成後這裡會自動變成已連接。"
+      : "瀏覽器會出現 Claude 的登入頁，登入並按「Authorize」，這裡會自動變成已連接。";
+    o.acts = cnBtn("claude-cancel", "取消") + (waiting && !job.terminal ? cnBtn("claude-terminal", "瀏覽器沒出現？改用終端機登入") : "");
+    o.note = "登入完全在 Anthropic 的網頁完成，app 不經手你的帳號密碼。";
+  } else {
+    st = "off";
+    o.acts = cnBtn("claude-connect", "連接 Claude", true);
+    o.note = c.logged_in ? "你已經登入 Claude Code，按一下就會用它。"
+      : (c.installed ? "" : "會先用 Anthropic 官方安裝程式裝好 Claude Code（不用管理員密碼），") + "接著在瀏覽器登入。app 不經手你的帳號密碼。";
+  }
+  if (job.status === "error" && job.error) o.err = esc(job.error) + (job.tail ? '<br><span class="small">' + esc(job.tail.slice(-200)) + "</span>" : "");
+  return card("Claude", st, o);
+}
+
+// The official installer's progress: getting ready → downloading (bar, MB, time left) → installing → sign-in.
+function installProgress(p) {
+  const mins = s => s >= 90 ? "約 " + Math.round(s / 60) + " 分鐘" : "不到 2 分鐘";
+  let pct = 0, line;
+  if (p.phase === "setup") { pct = 100; line = "下載完成，正在安裝…"; }
+  else if (p.phase === "download" && p.pct != null) {
+    pct = p.pct;
+    line = pct + "%・" + p.mb + " / " + p.total_mb + " MB" + (p.eta != null ? "・還要" + mins(p.eta) : "");
+  } else if (p.phase === "download") line = "已下載 " + p.mb + " MB";
+  else line = "選擇最快的下載路線…";
+  const bar = '<div class="cn-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct +
+    '"' + (p.phase === "download" && p.pct == null || !p.phase || p.phase === "start" ? ' data-busy="1"' : "") +
+    '><span style="width:' + pct + '%"></span></div>';
+  return "正在用 Anthropic 官方安裝程式安裝 Claude Code，裝好會直接帶你登入。" + bar +
+    '<div class="muted small cn-progress-line">' + esc(line) + "</div>";
+}
+
+function chatgptCard(g) {
+  const o = { purpose: "用你的 ChatGPT 付費方案（Go、Plus、Pro）回答問題。免費版 OpenAI 不開放給其他 app。" };
+  let st;
+  if (g.connected) {
+    st = "on";
+    o.detail = "目前使用：<b>Using ChatGPT plan</b>" + (g.email ? '<span class="muted">（' + esc(g.email) + "）</span>" : "") + "。" +
+      (g.plan_use ? "" : '<span class="cn-err">你沒有同意讓 app 使用方案額度，請中斷後重新連接。</span>');
+    o.acts = cnBtn("gpt-signout", "中斷連接") + cnLink("https://chatgpt.com/settings/usage", "Manage usage");
+    o.note = "中斷連接會撤銷並刪除這個 app 的 ChatGPT 登入。";
+  } else if (CN.waitGpt) {
+    st = "wait";
+    o.detail = "等你在瀏覽器同意…如果 OpenAI 的頁面說「無法取得必要權限」，表示這個帳號的方案不能用在其他 app。";
+    o.acts = cnBtn("gpt-cancel", "取消");
+    o.note = "登入完全在 OpenAI 的網頁完成，app 不經手你的帳號密碼。";
+  } else {
+    st = "off";
+    o.acts = '<button class="primary cn-gpt" data-cn="gpt-start">Continue with ChatGPT</button>';
+    o.note = "在 OpenAI 的網頁同意後就連上了。用量算在你的 ChatGPT 方案，和其他 app 共用同一份額度。";
+  }
+  return card("ChatGPT", st, o);
+}
+
+function jevCard(j) {
+  const o = { purpose: "幫 app 找相關的頁、判斷問題難度、檢查整理結果。可以不連，app 會改用關鍵字搜尋。" };
+  let st;
+  if (j.connected) {
+    st = "on";
+    const where = { app: "存在這個 app", env: "環境變數 TYPESAFE_API_KEY", shared: "~/.config/typesafe" }[j.source];
+    o.detail = "目前使用：你的 TypeSafe 金鑰（" + where + "）。";
+    o.acts = cnBtn("jev-remove", "中斷連接");
+    o.note = j.source === "app" ? "中斷連接會刪掉 app 存的金鑰。" : "中斷連接只是 app 不再使用 Jev，你的金鑰檔案不受影響。";
+  } else if (CN.jevEditing) {
+    st = "off";                                    // nothing is running yet: it waits for the key
+    o.detail = '<input id="cn-jev-key" type="password" autocomplete="off" placeholder="貼上 TypeSafe API 金鑰">';
+    o.acts = cnBtn("jev-save", "儲存", true) + cnBtn("jev-cancel", "取消");
+    o.note = "貼上金鑰後按「儲存」。儲存前會先試一次，確定能用。金鑰只存在這台電腦（只有你的帳號能讀）。";
+  } else {
+    st = "off";
+    o.acts = cnBtn("jev-connect", "連接 Jev", true);
+    o.note = "用你自己的 TypeSafe 金鑰，費用很低。";
+  }
+  if (CN.jevMsg) o.err = esc(CN.jevMsg);
+  return card("Jev", st, o);
+}
+
+async function gptWelcome() {
+  await api("/api/connect/chatgpt/welcomed", {}).catch(() => {});
+  dialog("You're using your ChatGPT plan", "<p>Eligible usage in this app uses your ChatGPT plan. Manage usage in your ChatGPT settings.</p>" +
+    '<p class="muted">之後在 app 裡用 ChatGPT 回答，用量算在你的 ChatGPT 方案。可以在 <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">ChatGPT 設定 → Usage</a> 查看。</p>', "Got it");
+}
+
+async function connectClick(e) {
+  const t = e.target.closest ? e.target.closest("[data-cn], [data-cn-close]") : e.target;
+  if (!t) { if (e.target && e.target.id === "connect") closeConnect(); return; }
+  if (t.hasAttribute("data-cn-close")) return closeConnect();
+  const what = t.dataset.cn;
+  const run = async (path, body = {}) => { try { return await api(path, body); } catch (err) { toast(err.message); return null; } };
+  const sure = (name, more) => dialog("中斷 " + name + " 連接？", "<p>" + more + "之後隨時可以再連接。</p>", "中斷連接", true);
+  if (what === "claude-connect") await run("/api/connect/claude/connect");
+  else if (what === "claude-terminal") await run("/api/connect/claude/terminal");
+  else if (what === "claude-cancel") await run("/api/connect/claude/cancel");
+  else if (what === "claude-disconnect") { if (await sure("Claude", "app 不再使用 Claude；你的 Claude Code 登入不受影響。")) await run("/api/connect/claude/disconnect"); }
+  else if (what === "gpt-start") { if (await run("/api/connect/chatgpt/start")) CN.waitGpt = true; }
+  else if (what === "gpt-cancel") CN.waitGpt = false;
+  else if (what === "gpt-signout") { if (await sure("ChatGPT", "app 會撤銷並刪除這台電腦上的 ChatGPT 登入。")) await run("/api/connect/chatgpt/signout"); }
+  else if (what === "jev-connect") { const r = await run("/api/connect/jev/connect"); CN.jevMsg = ""; if (r && r.need_key) CN.jevEditing = true; else await refreshTree(); }
+  else if (what === "jev-cancel") { CN.jevEditing = false; CN.jevMsg = ""; }
+  else if (what === "jev-save") {
+    const k = ($("#cn-jev-key") || {}).value.trim(); if (!k) return;
+    t.disabled = true; t.textContent = "測試中…";
+    try { await api("/api/connect/jev/save", { key: k }); CN.jevMsg = ""; CN.jevEditing = false; await refreshTree(); }
+    catch (err) { CN.jevMsg = err.message; }
+  }
+  else if (what === "jev-remove") {
+    const own = ((await api("/api/connect/status").catch(() => ({}))).jev || {}).source === "app";
+    if (await sure("Jev", own ? "app 會刪掉它存的金鑰。" : "app 不再使用 Jev；你的金鑰檔案不受影響。")) { await run("/api/connect/jev/remove"); await refreshTree(); }
+    CN.jevMsg = "";
+  }
+  refreshConnect();
+}
+
+// at start: the ChatGPT plan's models for the model menu; on the first run, nothing connected → the page once
+(async () => {
+  try {
+    const st = await api("/api/connect/status");
+    if (st.chatgpt.connected) loadGptModels();
+    if (store.get("connect-seen", false)) return;
+    if (!(st.claude.connected || st.chatgpt.connected)) showConnect();
+    store.set("connect-seen", true);
+  } catch (e) {}
+})();

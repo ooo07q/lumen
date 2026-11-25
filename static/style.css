@@ -405,3 +405,54 @@ h1.renamable:hover { background: var(--panel); }
 #ai-send { white-space: nowrap; flex-shrink: 0; }
 #ai-model, #ai-effort { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 5px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 #ai-sends { font-size: 11px; margin-top: 6px; }
+/* v7: the wiki agent in the AI tab */
+.ag .ai-q { background: transparent; border: 1px solid var(--accent); }
+.ag-steps { font-size: 12px; color: var(--muted); margin: 6px 0; }
+.ag-steps summary { cursor: pointer; }
+.ag-step { padding: 1px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-step.bad { color: var(--danger, #c0392b); }
+.ag-plan { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.ag-plan h4, .ag-changes h4 { font-size: 12px; margin: 8px 0 4px; color: var(--muted); }
+.ag-plan ul { margin: 0; padding-left: 18px; }
+.ag-plan li { margin: 3px 0; }
+.ag-sum { font-weight: 600; }
+.ag-note { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; margin-top: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); resize: vertical; }
+.ag-ch { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.ag-ch a.wl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-k { font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); }
+.ag-k.created { color: #2e8b57; border-color: #2e8b57; }
+.ag-k.changed { color: var(--accent); border-color: var(--accent); }
+.ag-k.deleted { color: #c0392b; border-color: #c0392b; }
+.small { font-size: 11px; }
+
+/* v8: connect AI (Claude, ChatGPT, Jev) and the wiki's language */
+.cn-back { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.28); display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding: 6vh 16px; }
+.cn-back[hidden] { display: none; }
+.cn { background: var(--bg); border-radius: 14px; width: min(560px, 100%); padding: 18px 22px 20px; box-shadow: 0 16px 48px rgba(0,0,0,.25); }
+.cn-head { display: flex; align-items: center; justify-content: space-between; }
+.cn-head h2 { margin: 0; font-size: 18px; }
+.cn-lead { margin: 6px 0 12px; }
+.cn-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; background: var(--panel); }
+.cn-card p { margin: 6px 0; }
+.cn-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cn-row h3 { margin: 0; font-size: 15px; }
+.cn-state { font-size: 12px; padding: 1px 8px; border-radius: 10px; }
+.cn-state.on { background: var(--accent-soft); color: var(--accent); }
+.cn-state.off { background: var(--code); color: var(--muted); }
+.cn-state.wait { background: var(--warn-soft); color: var(--warn); }
+.cn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.cn-acts input { flex: 1 1 200px; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.cn-acts a { color: var(--accent); }
+.cn-acts a { margin-left: auto; font-size: 13px; }
+.cn-detail { margin: 6px 0; }
+.cn-progress { position: relative; height: 8px; margin: 10px 0 4px; border-radius: 4px; background: var(--code); overflow: hidden; }
+.cn-progress > span { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width .8s ease; }
+.cn-progress[data-busy] > span { width: 30% !important; animation: cn-busy 1.4s ease-in-out infinite; }
+@keyframes cn-busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .cn-progress > span { transition: none; } .cn-progress[data-busy] > span { animation: none; } }
+.cn-progress-line { font-variant-numeric: tabular-nums; }
+.cn-detail input { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.cn-gpt { background: #000; color: #fff; border-color: #000; }
+.cn-err { color: var(--missing); }
+.cn .small, .cn-radio { font-size: 12.5px; }
+.cn-radio { display: block; margin: 4px 0; font-size: 14px; }
