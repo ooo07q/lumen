@@ -32,8 +32,11 @@ Key: TYPESAFE_API_KEY or ~/.config/typesafe/api_key. Stdlib only, run from the v
 """
 import argparse
 import hashlib
+import threading
+import io
 import itertools
 import json
+import math
 import os
 import re
 import ssl
@@ -431,12 +434,23 @@ def mentions(text, exclude=(), match=None):
     return out
 
 
+def part_text(text, part):
+    """The note with only lines `part` ("A-B") kept (others blank, so line numbers hold); the frontmatter stays."""
+    if not part:
+        return text
+    lines = text.split("\n")
+    a, _, b = part.partition("-")
+    a, b = int(a), int(b or len(lines))
+    fm_end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), -1) if lines and lines[0].strip() == "---" else -1
+    return "\n".join(ln if (i <= fm_end or a <= i + 1 <= b) else "" for i, ln in enumerate(lines))
+
+
 def cmd_hits(args):
     path = note_path(args.file)
     raw = read(path)
     fm, _, _ = wiki.parse_frontmatter(raw)
     authors = [re.sub(r"[\[\]\"]", "", str(a)) for a in (fm.get("author") or [])] if isinstance(fm.get("author"), list) else []
-    text = wiki.zh(flat(raw))
+    text = wiki.zh(flat(part_text(raw, getattr(args, "lines", None))))
     found = mentions(text, exclude=authors)
     byname = {p.name: p for p in wiki.load_pages()}
     top = sorted(found, key=lambda p: -len(found[p][1]))[:args.max]
@@ -482,9 +496,56 @@ TERMS_Q_BASE = {
 }
 
 
+def terms_key(path, mx):
+    """What the new-terms answer depends on: the note, every raw note (their document frequencies) and the wiki's
+    entity and concept pages (names, aliases, summaries)."""
+    h = hashlib.sha1(read(path).encode("utf-8"))
+    for rel in sorted(wiki.raw_files()):
+        try:
+            st = os.stat(os.path.join(wiki.VAULT, rel))
+        except OSError:
+            continue
+        h.update(("%s|%d|%d\n" % (rel, st.st_size, int(st.st_mtime))).encode("utf-8"))
+    for p in sorted(wiki.load_pages(), key=lambda p: p.name):
+        if p.type in ("entity", "concept"):
+            h.update(("%s|%s|%s\n" % (p.name, p.aliases, p.fm.get("summary", ""))).encode("utf-8"))
+    return "%s|%s" % (mx, h.hexdigest()[:20])
+
+
 def cmd_terms(args):
+    """New terms, cached: a second run on an unchanged note (nothing new in raw/ or the wiki) prints the same
+    answer at once instead of measuring the whole library again (~45 s on a 300 KB book)."""
     path = note_path(args.file)
-    lines = read(path).split("\n")
+    rel = os.path.relpath(path, wiki.VAULT)
+    cf = os.path.join(wiki.DATA, "terms_cache.json")
+    part = getattr(args, "lines", None)
+    key = terms_key(path, args.max) + "|" + (part or "")
+    try:
+        cache = json.load(open(cf, encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    ck = rel + ("#" + part if part else "")
+    if cache.get(ck, {}).get("key") == key:
+        sys.stdout.write(cache[ck]["out"])
+        return
+    buf = io.StringIO()                  # its own buffer, not redirect_stdout: prep runs sections in threads
+    n_failed = FAILED[0]
+    _terms(args, path, buf)
+    sys.stdout.write(buf.getvalue())
+    if FAILED[0] == n_failed:                        # only a complete answer is kept
+        try:
+            cache = json.load(open(cf, encoding="utf-8"))
+        except (OSError, ValueError):
+            cache = {}
+        cache[ck] = {"key": key, "out": buf.getvalue()}
+        tmp = "%s.%d.tmp" % (cf, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False)
+        os.replace(tmp, cf)
+
+
+def _terms(args, path, out_):
+    lines = part_text(read(path), getattr(args, "lines", None)).split("\n")
     body_start = next((i + 1 for i in range(1, len(lines)) if lines[i] == "---"), 0) if lines[0] == "---" else 0
     segs = wiki.segments(lines, [(body_start, len(lines))])
     library = wiki.raw_texts(skip=path)
@@ -503,7 +564,7 @@ def cmd_terms(args):
         return {"term": term, "snippets": contexts(text, name_rx(wiki.zh(term))),
                 "candidates": [page_card(p) for p in cands]}, qs
     res = ask_all(terms, q)
-    print("%s: %d new terms checked\n" % (os.path.relpath(path, wiki.VAULT), len(terms)))
+    out_.write("%s: %d new terms checked\n\n" % (os.path.relpath(path, wiki.VAULT), len(terms)))
     out = defaultdict(list)
     for term, a in res:
         if a is None:
@@ -524,7 +585,7 @@ def cmd_terms(args):
               "same as an existing page (link it; alias only if §2 allows)", "check (maybe an artefact)",
               "conversion artefact (fix silently, no page)", "ignore"):
         if out[k]:
-            print("%s:\n  %s" % (k, "、".join(out[k])))
+            out_.write("%s:\n  %s\n" % (k, "、".join(out[k])))
 
 
 # ------------------------------------------------------------ phrases
@@ -577,7 +638,7 @@ def phrases_all(args):
     os.replace(tmp, PHRASES)
     asked = {key(pp) for pp in todo}
     show = [pp for pp in rows if key(pp) in cache and (args.all or key(pp) in asked)]
-    print("%d glued names across raw/; asked Jev about %d new ones (%s)" % (
+    print("%d glued names across the notes; asked Jev about %d new ones (%s)" % (
         len(rows), len(todo), "listing all" if args.all else "listing those; --all for every one"))
     for label, keep in (("add to not_aliases (the phrase means something else)", "yes"), ("check", "check")):
         sel = [pp for pp in show if band(cache[key(pp)]["p"]) == keep]
@@ -757,7 +818,7 @@ def cmd_aliases(args):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"files": files, "using": new_using}, f, ensure_ascii=False)
         os.replace(tmp, ALIASES_USE)
-    print("raw/: %d notes, %d new or changed since the last run (%d read)" % (len(files), len(changed), len(texts)),
+    print("notes: %d, %d new or changed since the last run (%d read)" % (len(files), len(changed), len(texts)),
           file=sys.stderr)
     import hashlib
     state = lambda it: {"page": page_card(it[0]), "alias": it[1], "notes_using": it[2], "snippets": it[3]}
@@ -787,7 +848,7 @@ def cmd_aliases(args):
             for (p, al, n, _), pr in sorted(sel, key=lambda x: x[1]):
                 print("  %.2f  %-34s %-22s in %d notes" % (pr, p.name[:34], al[:22], n))
     if unsourced:
-        print("\nentity Chinese names found in no raw note (§2: remove unless it is the subject's own name):")
+        print("\nentity Chinese names found in no note (remove unless it is the subject's own name):")
         for name, al in unsourced:
             print("  %-34s %s" % (name[:34], al))
 
@@ -984,20 +1045,42 @@ def note_paragraphs(lines, ranges=None):
     _, _, _, _, _, rngs = wiki.reading_ranges(lines, ranges)
     segs = wiki.segments(lines, rngs)
     paras, heads = [], []
+
+    def close(cur):
+        if not cur:
+            return
+        text = "".join(cur["parts"]) if CJK_END.search(cur["parts"][0][-1:] or "") else " ".join(cur["parts"])
+        sents = [x.strip() for x in wiki.SENTENCE.split(text) if len(set(wiki.content_units(x))) >= 3][:12]
+        if sents:
+            paras.append({"seg": cur["seg"], "line": cur["lines"][0], "lines": cur["lines"], "section": cur["section"],
+                          "text": text, "sents": sents})
     for k, sg in enumerate(segs):
-        section = sg["label"]
+        section, cur = sg["label"], None
         for i in range(sg["start"], sg["end"]):
             ln = lines[i].strip()
             if wiki.HEAD.match(ln):
+                close(cur); cur = None
                 section = re.sub(r"[#*_`]", "", ln).strip()[:100]
                 heads.append((i, section))
                 continue
             if not ln or wiki.SKIP_BLOCK.match(ln):
                 continue
-            sents = [x.strip() for x in wiki.SENTENCE.split(ln) if len(set(wiki.content_units(x))) >= 3][:12]
-            if sents:
-                paras.append({"seg": k, "line": i, "section": section, "text": ln, "sents": sents})
+            # a line that breaks off mid-sentence (scans and PDFs cut text at the end of each printed line) goes on
+            # in the next one: one paragraph, so it is rated and kept as a whole passage. Lists and tables stay apart.
+            block = LIST_ROW.match(ln)
+            if cur and not block and not cur["block"] and not SENT_END.search(cur["parts"][-1]) and \
+                    sum(len(x) for x in cur["parts"]) < 1500:
+                cur["parts"].append(ln); cur["lines"].append(i)
+                continue
+            close(cur)
+            cur = {"seg": k, "section": section, "parts": [ln], "lines": [i], "block": bool(block)}
+        close(cur)
     return paras, heads, segs, rngs
+
+
+SENT_END = re.compile(r"[。！？!?…．.:：;；」』”\"’')）\]】》〉]\s*$|^\W*$")
+LIST_ROW = re.compile(r"^(?:[-*+•]\s|\d+[.)、]\s|\||>|!\[|<)")
+CJK_END = re.compile(r"[\u3000-\u9fff\uff00-\uffef]")
 
 
 def rate_paragraphs(path, paras, title):
@@ -1036,36 +1119,205 @@ def rate_paragraphs(path, paras, title):
     return [(mine[key(pr)][0], pr["sents"][min(mine[key(pr)][1], len(pr["sents"]) - 1)]) for pr in paras]
 
 
-def key_lines(path, coverage=KEY_COVERAGE):
+def key_lines(path, coverage=KEY_COVERAGE, part=None):
     """The lines (0-based) of a note's key passages: its paragraphs from the most central down until they carry
     `coverage` of the note's key-point weight (a paragraph weighs what Jev rates it above "background": 0 for
     filler and background, 1 for a substantive claim, 2 for a central one), plus its headings. Length plays no
-    part. Returns (lines, stats)."""
+    part. `part` ("A-B", 1-based lines): only that part of the note (a chapter of a book organised a part at a
+    time); the coverage is then of the part's key points. Returns (lines, stats)."""
     lines = read(path).split("\n")
     fm, _, _ = wiki.parse_frontmatter("\n".join(lines))
     title = str(fm.get("title") or os.path.splitext(os.path.basename(path))[0])
-    paras, heads, _, _ = note_paragraphs(lines)
+    paras, heads, _, _ = note_paragraphs(lines, part)
     rated = rate_paragraphs(path, paras, title)
     weight = [max(ev - 1, 0) for ev, _ in rated]
-    if sum(weight) < 0.5:              # Jev finds no substantive paragraph: nothing to choose by, the note as it is
-        return set(range(len(lines))), {"paragraphs": len(paras), "kept": len(paras), "coverage": 1.0,
-                                        "tokens_kept": wiki.est_tokens("\n".join(lines)),
-                                        "tokens": wiki.est_tokens("\n".join(lines))}
+    span = range(len(lines))
+    if part:
+        a, _, b = part.partition("-")
+        span = range(max(int(a) - 1, 0), min(int(b or len(lines)), len(lines)))
+    if sum(weight) < 0.5:              # Jev finds no substantive paragraph: nothing to choose by, the text as it is
+        whole = "\n".join(lines[i] for i in span)
+        return set(span), {"paragraphs": len(paras), "kept": len(paras), "coverage": 1.0,
+                           "tokens_kept": wiki.est_tokens(whole), "tokens": wiki.est_tokens(whole)}
     total = sum(weight)
     keep, got = set(), 0.0
     for w, pr in sorted(zip(weight, paras), key=lambda x: -x[0]):
         if got >= coverage * total or w <= 0:
             break
-        keep.add(pr["line"])
+        keep.update(pr.get("lines") or [pr["line"]])
         got += w
-    kept = len(keep)
+    kept = sum(1 for pr in paras if pr["line"] in keep)
+    # the substantive paragraphs left out, by their main sentence: a pointer at each gap (an example, a number, a
+    # name the summary may want), at a few dozen tokens each instead of the paragraph
+    pointers = {pr["line"]: re.sub(r"\s+", " ", sent).strip()[:220]
+                for w, pr, (_, sent) in zip(weight, paras, rated) if w >= 0.5 and pr["line"] not in keep and sent}
     keep |= {i for i, _ in heads}
     if lines and lines[0].strip() == "---":                    # the frontmatter: author, pages, PDF, ...
         end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
         keep |= set(range(end + 1))
-    return keep, {"paragraphs": len(paras), "kept": kept, "coverage": round(got / total, 2),
-                  "tokens_kept": wiki.est_tokens("\n".join(lines[i] for i in keep)),
-                  "tokens": wiki.est_tokens("\n".join(lines))}
+    return keep, {"paragraphs": len(paras), "kept": kept, "coverage": round(got / total, 2), "pointers": pointers,
+                  "tokens_kept": wiki.est_tokens("\n".join(lines[i] for i in keep if i in span)),
+                  "tokens": wiki.est_tokens("\n".join(lines[i] for i in span))}
+
+
+# ------------------------------------------------------------ a long note's parts
+
+BOUND_Q = S("`before` is the end of a passage of a book or a note; `next` is the paragraph that follows it (with the "
+            "heading above it, if any). How far does `next` move away from what `before` is about?", [
+                "Same thread: it goes on with the same point.",
+                "A new point within the same topic.",
+                "A new topic or section.",
+                "A new chapter or part: a different subject begins."])
+# What one run organises well: about one book chapter's key points, in Jev's key-point weight (a paragraph weighs
+# 0 as filler or background, 1 as a substantive claim, 2 as a central one). A test, 2026-11: three chapters of
+# 35-44 each, one run per chapter, caught more key points (70% vs 62%) than one run over all three.
+PART_WEIGHT = 40
+
+
+def shift_depths(paras, k=3):
+    """For each gap before paragraph j: how sharply the vocabulary changes there (TextTiling depth: the
+    similarity of the k paragraphs before and after, against the peaks on either side)."""
+    bags = [Counter(wiki.content_units(p["text"])) for p in paras]
+
+    def cos(a, b):
+        num = sum(v * b.get(u, 0) for u, v in a.items())
+        den = math.sqrt(sum(v * v for v in a.values()) * sum(v * v for v in b.values())) or 1
+        return num / den
+    sim = [1.0] * len(paras)
+    for j in range(1, len(paras)):
+        left, right = Counter(), Counter()
+        for x in bags[max(0, j - k):j]:
+            left.update(x)
+        for x in bags[j:j + k]:
+            right.update(x)
+        sim[j] = cos(left, right)
+    depth = [0.0] * len(paras)
+    for j in range(1, len(paras)):
+        lp = max(sim[max(1, j - 10):j + 1])
+        rp = max(sim[j:min(len(paras), j + 11)])
+        depth[j] = (lp - sim[j]) + (rp - sim[j])
+    return depth
+
+
+def note_parts(path):
+    """A long note's parts, by its key points and its meaning, not its length: [(title or None, start, end)]
+    1-based lines, or [] when one run can organise it. One run is enough while the note's key points (Jev's
+    paragraph ratings) fit about one chapter's worth (PART_WEIGHT). Otherwise the cuts go where Jev judges that a
+    new chapter or topic begins, among candidates (headings, and the places where the vocabulary shifts most), so
+    that each part holds about one chapter's worth of key points and no cut falls inside a topic. Kept per note
+    in the data folder, so the parts stay the same from one run to the next."""
+    text = read(path)
+    rel = os.path.relpath(path, wiki.VAULT)
+    sha = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+    cf = os.path.join(wiki.DATA, "note_parts.json")
+    try:
+        cache = json.load(open(cf, encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    if (cache.get(rel) or {}).get("sha") == sha and (cache[rel].get("v") == PART_WEIGHT):
+        return [tuple(x) for x in cache[rel]["parts"]]
+    lines = text.split("\n")
+    fm, _, _ = wiki.parse_frontmatter(text)
+    title = str(fm.get("title") or os.path.splitext(os.path.basename(path))[0])
+    paras, heads, _, rngs = note_paragraphs(lines)
+    parts = []
+    if len(paras) >= 6:
+        rated = rate_paragraphs(path, paras, title)
+        w = [max(ev - 1, 0) for ev, _ in rated]
+        total = sum(w)
+        if total > 1.5 * PART_WEIGHT:
+            parts = _cut(lines, paras, heads, rngs, rated, w, total, title)
+    cache[rel] = {"sha": sha, "v": PART_WEIGHT, "parts": parts}
+    tmp = "%s.%d.tmp" % (cf, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False)
+    os.replace(tmp, cf)
+    return parts
+
+
+def _cut(lines, paras, heads, rngs, rated, w, total, title):
+    n = len(paras)
+    head_at = {}                                    # paragraph j -> the first heading between j-1 and j
+    hi = 0
+    for j, p in enumerate(paras):
+        while hi < len(heads) and heads[hi][0] < p["line"]:
+            if j > 0 and heads[hi][0] > paras[j - 1]["line"]:
+                head_at.setdefault(j, heads[hi])
+            hi += 1
+    depth = shift_depths(paras)
+    want = math.ceil(total / PART_WEIGHT) * 6
+    shifts = sorted((j for j in range(1, n) if depth[j] > 0 and depth[j] >= depth[j - 1] and
+                     (j + 1 >= n or depth[j] >= depth[j + 1])), key=lambda j: -depth[j])[:want]
+    cands = sorted(set(head_at) | set(shifts))
+    # Jev: does a new chapter or topic begin here? (answers kept by the text on both sides)
+    cf = os.path.join(wiki.DATA, "part_bounds.json")
+    try:
+        known = json.load(open(cf, encoding="utf-8"))
+    except (OSError, ValueError):
+        known = {}
+
+    def state(j):
+        before = "\n".join(p["text"][:500] for p in paras[max(0, j - 2):j])
+        nxt = ((head_at[j][1] + "\n") if j in head_at else "") + paras[j]["text"][:800]
+        return {"note": title, "before": before, "next": nxt}
+    key = lambda j: hashlib.sha1(json.dumps(state(j), ensure_ascii=False).encode("utf-8")).hexdigest()[:16]  # noqa: E731
+    todo = [j for j in cands if key(j) not in known]
+    for j, a in ask_all(todo, lambda j: (state(j), {"shift": BOUND_Q})):
+        if a:
+            probs = {int(k): float(v) for k, v in a["shift"]["probabilities"].items()}
+            known[key(j)] = round(sum(k * v for k, v in probs.items()), 3)
+    if todo:
+        tmp = "%s.%d.tmp" % (cf, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(known, f)
+        os.replace(tmp, cf)
+    strength = {j: known[key(j)] for j in cands if key(j) in known}
+    # the best set of cuts: strong boundaries (a new chapter scores most), each part near one chapter's worth
+    pre = [0.0]
+    for x in w:
+        pre.append(pre[-1] + x)
+    pts = [0] + sorted(strength) + [n]
+    pen = lambda a, b: 4 * math.log(max(pre[b] - pre[a], PART_WEIGHT / 20) / PART_WEIGHT) ** 2  # noqa: E731
+    best, back = {0: 0.0}, {}
+    for bi in range(1, len(pts)):
+        b = pts[bi]
+        for ai in range(bi - 1, -1, -1):
+            a = pts[ai]
+            if pre[b] - pre[a] > 4 * PART_WEIGHT:
+                break
+            if a not in best:
+                continue
+            sc = best[a] - pen(a, b) + ((strength[a] - 1.5) if a else 0)
+            if b not in best or sc > best[b]:
+                best[b], back[b] = sc, a
+    if n not in best:
+        return []
+    cuts, b = [], n
+    while b:
+        a = back[b]
+        if a:
+            cuts.append(a)
+        b = a
+    cuts.sort()
+    if not cuts:
+        return []
+    body_start = rngs[0][0] + 1
+    body_end = rngs[0][1]
+    starts = [body_start] + [((head_at[j][0] if j in head_at else paras[j]["line"]) + 1) for j in cuts]   # 1-based
+    firsts = [0] + cuts
+    out = []
+    for k, st in enumerate(starts):
+        en = (starts[k + 1] - 1) if k + 1 < len(starts) else body_end
+        j0 = firsts[k]
+        j1 = cuts[k] if k < len(cuts) else n
+        if j0 in head_at or (k == 0 and heads and heads[0][0] < paras[0]["line"] + 1):
+            name = (head_at.get(j0) or heads[0])[1]
+        else:
+            top = max(range(j0, j1), key=lambda i: rated[i][0])
+            sent = re.sub(r"\s+", " ", rated[top][1]).strip()
+            name = sent[:28] + ("…" if len(sent) > 28 else "")
+        out.append((name, st, en))
+    return out
 
 
 def cmd_skim(args):
@@ -1252,6 +1504,45 @@ def source_bullets(page):
     return [clean(b) for b in out]
 
 
+def added_claims(text, source):
+    """The claims one ingest added to other pages, as (page, claim). `text` holds cite blocks ('=== Page | Section'
+    then the text) and whole pages ('=== Page | (page)' then the page; only its lines that cite `source` count).
+    Each bullet, or each run of sentences up to ~300 chars, is one claim; links and the citation dropped."""
+    out, page, whole, skip = [], None, False, False
+    unlink = lambda t: re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", t).replace("[[", "").replace("]]", "")
+    for l in text.split("\n"):
+        m = re.match(r"^=== (.+?)(?:\s*\|\s*(.*))?$", l)
+        if m:
+            page, whole, skip = m.group(1).strip(), (m.group(2) or "").strip() == "(page)", False
+            continue
+        h = re.match(r"^#+\s*(.*)", l)
+        if h:                                   # a Sources / Related list names pages, it claims nothing
+            skip = bool(re.match(r"(?i)(sources?|related|see also|來源|资料来源|資料來源|相關|相关)\b", h.group(1).strip()))
+            continue
+        if not page or skip or not l.strip() or l.lstrip().startswith((">", "---", "|")) or re.match(r"^[\w-]+:", l):
+            continue
+        if whole and "[[" + source not in l:
+            continue
+        t = re.sub(r"\s*\(\[\[%s[^)]*\)" % re.escape(source), "", l)
+        t = unlink(re.sub(r"^\s*([-*]|\d+\.)\s+", "", t)).strip()
+        buf = ""
+        for snt in re.findall(r"[^。！？.!?]*[。！？.!?]+\s*|[^。！？.!?]+$", t):
+            if buf and len(buf) + len(snt) > 300:
+                out.append((page, buf))
+                buf = ""
+            buf += snt
+        if buf:
+            out.append((page, buf))
+    seen, res = set(), []
+    for pg, c in out:                           # a line that is only the source's name says nothing to check
+        if c in seen or len(c.replace(source, "").strip(" -—–:：.。()（）")) < 8:
+            continue
+        seen.add(c)
+        if len(c) > (15 if re.search(r"[\u3400-\u9fff]", c) else 40):
+            res.append((pg, c))
+    return res
+
+
 def cmd_check_source(args):
     """A source page against its raw note: parts whose main point the page leaves out, and Key points or
     details the raw note doesn't back. Tested 2026-11-22 (8 notes, planted errors): 10/16 removed points
@@ -1268,15 +1559,37 @@ def cmd_check_source(args):
         sys.exit("jev: raw/journal/ is not sent to Jev")
     files = sorted(os.path.join(sp, f) for f in os.listdir(full) if f.endswith(".md")) if os.path.isdir(full) else [sp]
     if not os.path.isfile(os.path.join(wiki.VAULT, files[0])):
-        sys.exit("jev: source_path %r is not a raw note" % sp)
+        sys.exit("jev: source_path %r is not a note" % sp)
     _, body, _ = wiki.parse_frontmatter(p.text)
     summary = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", body).replace("[[", "").replace("]]", "")[:30000]
     parts = []                                  # (file, first line, last line, text)
+    # a page for one part of a long note (frontmatter `part: "i/n"`) is checked against that part only: anything it
+    # says from the rest of the note (or from what the AI knows of the work) is not backed
+    span = getattr(args, "lines", None) if len(files) == 1 else None
+    m = re.match(r"\s*(\d+)\s*/\s*(\d+)", str(p.fm.get("part") or ""))
+    if m and len(files) == 1 and not span:
+        try:
+            nps = note_parts(os.path.join(wiki.VAULT, files[0]))
+            if len(nps) == int(m.group(2)) and 1 <= int(m.group(1)) <= len(nps):
+                span = "%d-%d" % tuple(nps[int(m.group(1)) - 1][1:3])
+        except Exception:                       # noqa: BLE001 - parts unknown: the whole note as evidence
+            span = None
+        if not span:
+            print("!! the page is part %s of the note, but that part's lines are unknown: checked against the whole "
+                  "note, so claims from other parts pass" % p.fm.get("part"))
     for f in files:
         lines = read(f).split("\n")
-        _, _, _, _, _, ranges = wiki.reading_ranges(lines)
+        _, _, _, _, _, ranges = wiki.reading_ranges(lines, span)
         for sg in wiki.segments(lines, ranges, lo=800, hi=2500):
             parts.append((f, sg["start"] + 1, sg["end"], flat("\n".join(lines[sg["start"]:sg["end"]]))[:12000]))
+    other = []                                  # one part of a long note: the rest of the note, for the
+    if span:                                    # "from another part" test below
+        lo_, hi_ = (int(x) for x in span.split("-"))
+        lines = read(files[0]).split("\n")
+        _, _, _, _, _, ranges = wiki.reading_ranges(lines, None)
+        for sg in wiki.segments(lines, ranges, lo=800, hi=2500):
+            if sg["end"] < lo_ or sg["start"] + 1 > hi_:
+                other.append(flat("\n".join(lines[sg["start"]:sg["end"]]))[:12000])
     whole = " ".join(t for *_, t in parts)
     fits = wiki.est_tokens(whole) <= EVIDENCE_TOKENS
     units = lambda t: Counter(wiki.content_units(wiki.zh(t)))
@@ -1296,6 +1609,9 @@ def cmd_check_source(args):
         return " … ".join(parts[k][3] for k in sorted(out))
 
     bl = source_bullets(p)
+    added = added_claims(getattr(args, "added", "") or "", p.name)     # what the same ingest put on other pages
+    bl = bl + [c for _, c in added]
+    where = {c: pg for pg, c in added}
     print("%s: %d parts of %s, %d bullets; evidence per claim: %s" % (
         p.name, len(parts), sp, len(bl), "the whole note" if fits else
         "best-matching parts up to ~%dk tokens (a claim in another language than the note may miss its part)"
@@ -1316,16 +1632,48 @@ def cmd_check_source(args):
         print("  (%d more parts have a substantive point the page leaves out; fine for a summary)" % some)
     bad = [(b, a) for b, a in sups if a and (noul(a, "supported") <= NO or noul(a, "figures") <= NO)]
     unsure = [(b, a) for b, a in sups if a and (b, a) not in bad and noul(a, "supported") < YES]
-    print("\nbullets the raw note doesn't back (check against the note and fix):")
+    elsewhere = set()
+    if other:
+        # a doubtful claim the rest of the note clearly backs came from another part (or from what the AI knows of
+        # the work): the likely error on a part's page. Only these go back for a fix, not every unsure claim.
+        ou = [units(t) for t in other]
+
+        def other_ev(claim):
+            u = units(claim)
+            sim = lambda k: sum(min(u[w], ou[k][w]) for w in u) / math.sqrt(sum(u.values()) * sum(ou[k].values()) + 1)
+            out, n = [], 0
+            for k in sorted(range(len(other)), key=lambda k: -sim(k)):
+                if n + wiki.est_tokens(other[k]) > EVIDENCE_TOKENS // 2:
+                    break
+                out.append(other[k])
+                n += wiki.est_tokens(other[k])
+            return " … ".join(out)
+        doubt = [b for b, _ in bad + unsure]
+        for b, a in ask_all(doubt, lambda b: ({"claim": b, "source": other_ev(b)}, SUPPORT_Q)):
+            if a and noul(a, "supported") >= YES:
+                elsewhere.add(b)
+        bad = [(b, a) for b, a in bad if b not in elsewhere]
+        unsure = [(b, a) for b, a in unsure if b not in elsewhere]
+        print("\nclaims from another part of the note (the rest of the note backs them, this part doesn't: remove "
+              "them; that part's page will have them):")
+        for b in doubt:
+            if b in elsewhere:
+                on = " (on [[%s]])" % where[b] if b in where else ""
+                print("  %s%s" % (b[:160], on))
+        if not elsewhere:
+            print("  none")
+    print("\nbullets the note doesn't back (check against the note and fix):")
     for b, a in bad:
         why = "names/numbers differ" if noul(a, "figures") <= NO else "not in the source"
-        print("  %.2f/%.2f  %s — %s" % (noul(a, "supported"), noul(a, "figures"), why, b[:160]))
+        on = " (on [[%s]])" % where[b] if b in where else ""
+        print("  %.2f/%.2f  %s%s — %s" % (noul(a, "supported"), noul(a, "figures"), why, on, b[:160]))
     if not bad:
         print("  none")
     if unsure:
         print("\nbullets Jev is unsure the note supports (read the passage if the claim matters):")
         for b, a in unsure:
-            print("  %.2f  %s" % (noul(a, "supported"), b[:160]))
+            on = " (on [[%s]])" % where[b] if b in where else ""
+            print("  %.2f%s  %s" % (noul(a, "supported"), on, b[:160]))
     if not os.path.abspath(full).startswith(ESSAYS + os.sep):     # an essay is not a source of other essays
         section("essays that draw on this source (Ingest step 5)", cmd_essays, argparse.Namespace(source=p.name, all=False))
         return
@@ -1350,6 +1698,44 @@ def essay_pending(rel, pages=None):
 
 
 # ---------------------------------------------------------- prep, lint
+
+class _ThreadOut:
+    """sys.stdout while prep's sections run at once: each thread writes to its own buffer, printed in order."""
+    def __init__(self, real):
+        self.real, self.local = real, threading.local()
+
+    def write(self, x):
+        buf = getattr(self.local, "buf", None)
+        return (buf or self.real).write(x)
+
+    def flush(self):
+        if getattr(self.local, "buf", None) is None:
+            self.real.flush()
+
+
+def sections_at_once(items):
+    """Run (title, fn, ns) sections in parallel (Jev's waits overlap the library scans) and print them in the
+    given order: the same report as running them one after another."""
+    real = sys.stdout
+    out = _ThreadOut(real)
+    sys.stdout = out
+
+    def one(it):
+        out.local.buf = io.StringIO()
+        try:
+            section(*it)
+            return out.local.buf.getvalue()
+        finally:
+            out.local.buf = None
+    try:
+        with ThreadPoolExecutor(len(items) or 1) as ex:
+            texts = list(ex.map(one, items))
+    finally:
+        sys.stdout = real
+    for t in texts:
+        real.write(t)
+    real.flush()
+
 
 def section(title, fn, ns):
     """Run one command inside prep/lint; a failure ends that section only."""
@@ -1379,18 +1765,29 @@ def cmd_prep(args):
             print("!! an essay whose sources aren't ingested yet: ingest these first, then the essay,\n"
                   "   so its pages can cite the sources themselves, not only the essay:")
             print("\n".join("   " + t for t in todo))
-    section("map (wiki.py outline)", wiki.cmd_outline, ns(file=rel, hits=False, skim=False, lines=None))
+    part = getattr(args, "lines", None)                  # one part of a long note (a chapter): map and skim of it
+    items = [("map (wiki.py outline)", wiki.cmd_outline, ns(file=rel, hits=False, skim=False, lines=part))]
     if wiki.scan_images(read(path)):
-        section("web images", cmd_images, ns(file=rel))
-    section("pages the note mentions", cmd_hits, ns(file=rel, max=args.max))
-    section("new terms", cmd_terms, ns(file=rel, max=args.max))
-    section("not_aliases phrases", cmd_phrases, ns(file=rel))
+        items.append(("web images", cmd_images, ns(file=rel)))
+    items += [("pages the note mentions" + (" (this part)" if part else ""), cmd_hits, ns(file=rel, max=args.max, lines=part)),
+              ("new terms" + (" (this part)" if part else ""), cmd_terms, ns(file=rel, max=args.max, lines=part)),
+              ("not_aliases phrases", cmd_phrases, ns(file=rel))]
+    tail = None
     if total > wiki.READ_WHOLE:
-        sk = wiki.est_tokens(read(path)) * wiki.SKIM_RATIO
-        if sk <= wiki.READ_BUDGET:
-            section("skim (Jev)", cmd_skim, ns(file=rel, lines=None))
+        if part:
+            a, _, b = part.partition("-")
+            sk = wiki.est_tokens("\n".join(read(path).split("\n")[int(a) - 1:int(b or 10 ** 9)])) * wiki.SKIM_RATIO
         else:
-            print("\n(skim: VERY LONG note; pick sections from the map and run `jev.py skim %s --lines A-B`)" % rel)
+            sk = wiki.est_tokens(read(path)) * wiki.SKIM_RATIO
+        if getattr(args, "no_skim", False):
+            pass                                # the caller hands over the key passages themselves
+        elif sk <= wiki.READ_BUDGET:
+            items.append(("skim (Jev)", cmd_skim, ns(file=rel, lines=part)))
+        else:
+            tail = "\n(skim: a very long note; pick sections from the map and skim them with `lines`: %s)" % rel
+    sections_at_once(items)
+    if tail:
+        print(tail)
 
 
 def cmd_lint(args):
@@ -1409,7 +1806,7 @@ def cmd_lint(args):
     section("aliases", cmd_aliases, ns(pages=[], all=args.all, redo=False))
     section("missing links", cmd_links, ns(apply=True, redo=False, all_checks=args.all, show=0))
     section("contradictions", cmd_contradictions, ns(all=args.all, redo=False))
-    section("not_aliases phrases across raw/", cmd_phrases, ns(file=None, all=args.all, redo=False))
+    section("not_aliases phrases across the notes", cmd_phrases, ns(file=None, all=args.all, redo=False))
 
 
 # -------------------------------------------------------------- query
@@ -1438,15 +1835,18 @@ def query_keywords(q, pages):
     1494; not AI) and Chinese strings rare in the wiki and in Chinese raw notes (康有為; not 什麼)."""
     s = wiki.zh(q)
     keys = []
-    bodies = None
-    for w in dict.fromkeys(re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*[A-Za-z0-9]|[0-9]", s)):
-        if len(w) < 2 and not w.isdigit():
-            continue
-        if bodies is None:
-            bodies = [p.text.lower() for p in pages]
-        rx = re.compile(r"(?<![a-z0-9])" + re.escape(w.lower()) + r"(?![a-z0-9])")
-        if sum(1 for b in bodies if rx.search(b)) <= LATIN_RARE * len(pages):
-            keys.append(w)
+    words = [w for w in dict.fromkeys(re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*[A-Za-z0-9]|[0-9]", s))
+             if len(w) >= 2 or w.isdigit()]
+    if words:
+        # each page's words once (whole tokens and their pieces between dots and hyphens), then a count per word:
+        # one pass over the wiki instead of a regex search per word and page (16 s for a paragraph-long question)
+        df = Counter()
+        want = {w.lower() for w in words}
+        for p in pages:
+            toks = set(re.findall(r"[a-z0-9][a-z0-9.\-]*[a-z0-9]|[0-9]", p.text.lower()))
+            toks |= {x for t in toks if "." in t or "-" in t for x in re.split(r"[.\-]", t) if x}
+            df.update(toks & want)
+        keys = [w for w in words if df[w.lower()] <= LATIN_RARE * len(pages)]
     rare = {g for g, share in wiki.zh_keywords().items() if share < wiki.ZH_RARE_RAW}
     for run in wiki.CJK_RUN.findall(s):
         i = 0
@@ -1491,8 +1891,8 @@ def cmd_query(args):
     listed = {p.name for _, p in top}
     # search_pages splits 康有为 into 康, 有, 为…: keep only pages that contain a keyword as written
     rxs = [name_rx(wiki.zh(k)) for k in keys]
-    hits = [p for _, p in wiki.search_pages(" ".join(keys), pages)
-            if any(rx.search(wiki.zh(p.text)) for rx in rxs)][:args.bm25]
+    hits = list(itertools.islice((p for _, p in wiki.search_pages(" ".join(keys), pages)
+                                  if (lambda zt: any(rx.search(zt) for rx in rxs))(wiki.zh(p.text))), args.bm25))
     new = [p for p in hits if p.name not in listed]
     print("\n[bm25] keywords: %s — top %d, %d already listed above%s" % (
         ", ".join(keys), len(hits), len(hits) - len(new), "" if new else "."))
@@ -1529,9 +1929,12 @@ def main():
     sk.add_argument("--lines", help="A-B: only these lines")
     cs = sub.add_parser("check-source")
     cs.add_argument("source", help="title of a source page")
+    cs.add_argument("--lines", help="A-B: check against these lines of the note (one part of a long note)")
+    cs.add_argument("--added", default="", help="text the same ingest added to other pages ('=== Page | Section' blocks)")
     pr = sub.add_parser("prep")
     pr.add_argument("file")
     pr.add_argument("--max", type=int, default=40)
+    pr.add_argument("--lines", help="A-B: one part of a long note (a chapter): its map and skim")
     lt = sub.add_parser("lint")
     lt.add_argument("--all", action="store_true", help="list everything unresolved, not only what is new")
     co = sub.add_parser("contradictions")

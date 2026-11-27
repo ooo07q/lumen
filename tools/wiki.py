@@ -24,8 +24,8 @@ import sys
 import urllib.parse
 from collections import Counter, defaultdict
 
-# The vault: $NOTES_VAULT (the app sets it), else the folder this tools/ folder sits in.
-VAULT = os.path.abspath(os.path.expanduser(os.environ.get("NOTES_VAULT")
+# The vault: $LUMEN_VAULT (the app sets it), else the folder this tools/ folder sits in.
+VAULT = os.path.abspath(os.path.expanduser(os.environ.get("LUMEN_VAULT")
                                            or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 WIKI = os.path.join(VAULT, "wiki")
 # The human's notes: raw/ in a vault laid out that way, else the whole vault except the AI's wiki/ and
@@ -35,10 +35,10 @@ RAW_REL = os.path.relpath(RAW, VAULT) if RAW != VAULT else ""
 NOT_NOTES = {"wiki", "tools", "templates"}       # top-level folders that aren't notes when RAW is the vault
 NOT_NOTE_FILES = {"CLAUDE.md", "AGENTS.md"}       # top-level instructions for an agent, not notes
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))    # these scripts and their fixed data (t2s_chars.json)
-# Caches and per-vault data (triage.json, links.json, …): $NOTES_DATA, else the vault's tools/ if it has
-# one, else the vault's hidden .notesapp/.
-DATA = os.path.abspath(os.environ.get("NOTES_DATA") or (os.path.join(VAULT, "tools") if os.path.isdir(os.path.join(VAULT, "tools"))
-                                                        else os.path.join(VAULT, ".notesapp")))
+# Caches and per-vault data (triage.json, links.json, …): $LUMEN_DATA, else the vault's tools/ if it has
+# one, else the vault's hidden .lumen/.
+DATA = os.path.abspath(os.environ.get("LUMEN_DATA") or (os.path.join(VAULT, "tools") if os.path.isdir(os.path.join(VAULT, "tools"))
+                                                        else os.path.join(VAULT, ".lumen")))
 
 
 def _journal():
@@ -59,7 +59,8 @@ JOURNAL_REL = os.path.relpath(JOURNAL, VAULT)
 def skip_dir(root, d):
     """Folders a walk over the notes skips: hidden ones, attachments, and (when the notes are the whole
     vault) the AI's wiki/ and the tools/templates folders."""
-    return d.startswith(".") or d == "assets" or (RAW == VAULT and os.path.abspath(root) == VAULT and d in NOT_NOTES)
+    return d.startswith(".") or os.path.join(os.path.abspath(root), d) in ATTACH_DIRS or \
+        (RAW == VAULT and os.path.abspath(root) == VAULT and d in NOT_NOTES)
 
 
 def in_notes(rel):
@@ -73,10 +74,54 @@ def in_notes(rel):
     return not (RAW == VAULT and (parts[0] in NOT_NOTES or (len(parts) == 1 and parts[0] in NOT_NOTE_FILES)))
 
 
+_BOOKS = {}
+
+
+def book_folder(d):
+    """Is folder d (absolute) one book, a note per chapter? A converted book has an index note named after its
+    folder that lists the chapters (`chapters:` in its frontmatter, or a `## Chapters` list)."""
+    try:
+        stamp = os.stat(d).st_mtime
+    except OSError:
+        return False
+    if _BOOKS.get(d, (None,))[0] != stamp:
+        idx = os.path.join(d, os.path.basename(d) + ".md")
+        ok = False
+        try:
+            head = open(idx, encoding="utf-8", errors="replace").read(4000)
+            ok = bool(re.search(r"(?m)^chapters:\s*\d|^## Chapters\s*$", head))
+        except OSError:
+            pass
+        _BOOKS[d] = (stamp, ok)
+    return _BOOKS[d][1]
+
+
+def is_book_unit(rel):
+    """A folder that is one ingest unit (a book), as unit_of sees it."""
+    full = os.path.join(VAULT, rel)
+    if not os.path.isdir(full):
+        return False
+    if RAW != VAULT:
+        return os.path.dirname(full) == RAW
+    return book_folder(full)
+
+
 def unit_of(rel):
-    """triage's unit for a note: the note itself at the top of the notes, else its top-level folder (a book)."""
-    p = os.path.relpath(os.path.join(VAULT, rel), RAW).split(os.sep)
-    return rel if len(p) == 1 else os.path.join(RAW_REL, p[0])
+    """triage's unit for a note: a book (its folder) or the note itself. In a vault with a raw/ folder (the
+    original layout), every top-level folder of raw/ is a book; elsewhere the notes are the user's own folders,
+    so only a folder that is a converted book (book_folder) counts as one, and every other note is its own unit."""
+    full = os.path.join(VAULT, rel)
+    p = os.path.relpath(full, RAW).split(os.sep)
+    if len(p) == 1:
+        return rel
+    if RAW != VAULT:
+        return os.path.join(RAW_REL, p[0])
+    d = os.path.dirname(full)
+    while d != RAW and d.startswith(RAW + os.sep):
+        if book_folder(d):
+            return os.path.relpath(d, VAULT)
+        d = os.path.dirname(d)
+    return rel
 SPECIAL = {"index", "log"}
 TYPES = {"source", "entity", "concept", "analysis", "overview"}
 TYPE_DIRS = {"sources": "source", "entities": "entity", "concepts": "concept", "analyses": "analysis"}
@@ -238,7 +283,26 @@ def processed_paths(pages):
     return done
 
 
-PDF_DIR = os.path.join(RAW, "assets")          # PDFs anywhere under raw/assets/, in any subfolder
+def attachment_folder():
+    """Where attachments go: Obsidian's "attachment folder" setting when it names a folder inside the notes, else
+    <notes>/Attachments/ (<notes>/assets/ in the raw/ layout or where a vault already has one). PDFs are looked
+    for in every attachment folder."""
+    try:
+        f = json.load(open(os.path.join(VAULT, ".obsidian", "app.json"), encoding="utf-8")).get("attachmentFolderPath")
+    except (OSError, ValueError, AttributeError):
+        f = None
+    if isinstance(f, str) and f and not f.startswith(".") and f.strip("/ "):
+        full = os.path.normpath(os.path.join(VAULT, f.strip("/ ")))
+        if full == RAW or full.startswith(RAW + os.sep):
+            return full
+    if RAW != VAULT or os.path.isdir(os.path.join(RAW, "assets")):   # the raw/ layout, or a vault already using assets/
+        return os.path.join(RAW, "assets")
+    return os.path.join(RAW, "Attachments")
+
+
+ATTACH = attachment_folder()
+ATTACH_DIRS = sorted({ATTACH} | ({os.path.join(RAW, "assets")} if os.path.isdir(os.path.join(RAW, "assets")) else set()))
+PDF_DIRS = [d for d in ATTACH_DIRS if not any(d.startswith(o + os.sep) for o in ATTACH_DIRS)]   # PDFs anywhere under these
 PDF2RAW_SKIPPED = os.path.join(DATA, ".pdf2raw_skipped.json")
 
 
@@ -262,7 +326,7 @@ def waiting_pdfs():
     except (OSError, ValueError):
         skipped = {}
     todo, failed = [], []
-    for root, dirs, files in os.walk(PDF_DIR):
+    for root, dirs, files in (w for d in PDF_DIRS for w in os.walk(d)):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for fn in sorted(files):
             if not fn.lower().endswith(".pdf"):
@@ -279,28 +343,28 @@ def waiting_pdfs():
 
 
 def convert_pdfs():
-    """Convert new PDFs under raw/assets/ into raw notes (tools/pdf2raw.py, run through uv)."""
+    """Convert new PDFs in the attachment folders into notes (tools/pdf2raw.py, run through uv)."""
     todo, _ = waiting_pdfs()
     if not todo:
         return
-    uv = shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
+    uv = os.environ.get("LUMEN_UV") or shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
     if not os.path.exists(uv):
-        print("%d new PDF(s) in raw/assets/ not converted: uv is not installed "
+        print("%d new PDF(s) not converted: uv is not installed "
               "(https://docs.astral.sh/uv/)\n" % len(todo))
         return
-    print("Converting %d new PDF(s) from raw/assets/:" % len(todo))
+    print("Converting %d new PDF(s):" % len(todo))
     sys.stdout.flush()
     r = subprocess.run([uv, "run", "--quiet", "--no-project", "--with", "pymupdf4llm>=2.1,<3"] +
                        (["--with", "pyobjc-framework-Vision", "--with", "numpy", "--with", "pillow"] if sys.platform == "darwin" else []) + ["python",
                         os.path.join(TOOLS_DIR, "pdf2raw.py")], capture_output=True, text=True,
-                       env=dict(os.environ, NOTES_VAULT=VAULT, NOTES_DATA=DATA))
+                       env=dict(os.environ, LUMEN_VAULT=VAULT, LUMEN_DATA=DATA))
     for line in (r.stdout.strip() or r.stderr.strip()[-500:] or "(no output)").splitlines():
         print("  " + line)
     print()
 
 
 READ_BUDGET = 35000   # most tokens read in one go: a long note's skim and key parts
-READ_WHOLE = int(os.environ.get("NOTES_READ_WHOLE") or 0)   # notes up to this are read whole; 0: none, every note is read
+READ_WHOLE = int(os.environ.get("LUMEN_READ_WHOLE") or 0)   # notes up to this are read whole; 0: none, every note is read
 # by its key passages (Jev, ~80% of its key points) unless the user asks for it whole (the user's rule, 2026-11-25)
 
 
@@ -597,27 +661,27 @@ def units(text):
 
 
 def library_df(want, library):
-    """Document frequency in raw/ of the candidate terms `want` (and of CJK bigrams, for the piece test),
-    looking only for those terms instead of listing every gram of every file."""
-    cjk_want = [g for g in want if CJK_RUN.fullmatch(g)]
-    words1 = {g for g in want if " " not in g} - set(cjk_want)
+    """Document frequency in raw/ of the candidate terms `want`, looking only for those terms instead of listing
+    every gram of every file. A CJK term is looked for only in files that have all its characters; a phrase is
+    found as words in a row."""
+    cjk_want = [(g, set(g)) for g in want if CJK_RUN.fullmatch(g)]
+    words1 = {g for g in want if " " not in g} - {g for g, _ in cjk_want}
     phrases = {g for g in want if " " in g}
-    firsts = {g.split(" ")[0] for g in phrases}
-    df, bigram = Counter(), Counter()
+    df = Counter()
     for text in library:
         t = CJK_GAP.sub("", text).replace("’", "'").replace("ſ", "s")
-        runs = CJK_RUN.findall(t)
+        runs = CJK_RUN.findall(t) if cjk_want else None
         if runs:
             cjk = "\n".join(runs)
-            df.update(g for g in cjk_want if g in cjk)
-            bigram.update({r[i:i + 2] for r in runs for i in range(len(r) - 1)})
+            chars = set(cjk)
+            df.update(g for g, cs in cjk_want if cs <= chars and g in cjk)
         w = [x.lower() for x in LATIN_WORD.findall(t)]
         found = words1 & set(w)
-        for i, x in enumerate(w):
-            if x in firsts:
-                found |= phrases & {" ".join(w[i:i + 2]), " ".join(w[i:i + 3])}
+        if phrases:
+            joined = " " + " ".join(w) + " "
+            found |= {g for g in phrases if " " + g + " " in joined}
         df.update(found)
-    return df, bigram
+    return df, None
 
 
 RARE = 0.05   # "rare in raw/": in at most 5% of raw files
@@ -731,6 +795,61 @@ def reading_ranges(lines, lines_arg=None):
     return body_start, heads, pages, refs, appendix, ranges
 
 
+PART_OVER = 10000      # a note longer than this (tokens) is organised in parts: its chapters, or ~PART_TARGET portions
+PART_TARGET = 6000     # (a test, 2026-11: three chapters in one run caught 51% of the key points, one by one 80%)
+PART_MIN = 1500        # a chapter shorter than this goes with the next one
+
+
+def note_parts(lines):
+    """A long note's parts for organising it a part at a time: [(title or None, start, end)] as 1-based line
+    ranges, or [] when the note is short enough for one run. Its chapters where it has headings (the highest
+    level with two or more; short ones merged into the next; very long ones cut further); else portions of about
+    PART_TARGET tokens at paragraph breaks (books converted without headings can't be split by chapter)."""
+    body_start, heads, _, _, _, ranges = reading_ranges(lines)
+    end = ranges[0][1]                                     # body up to the references
+    tok = lambda a, b: est_tokens("\n".join(lines[a - 1:b]))
+    if tok(body_start + 1, end) <= PART_OVER:
+        return []
+    heads = [h for h in heads if h[0] <= end]
+    levels = sorted({lv for _, lv, _ in heads})
+    lv = next((x for x in levels if sum(1 for h in heads if h[1] == x) >= 2), None)
+    chunks = []
+    if lv is not None:
+        cuts = [h for h in heads if h[1] == lv]
+        starts = [body_start + 1] + [c[0] for c in cuts]
+        titles = [None] + [c[2] for c in cuts]
+        for i, a in enumerate(starts):
+            b = (starts[i + 1] - 1) if i + 1 < len(starts) else end
+            if b >= a and lines[a - 1:b] and any(x.strip() for x in lines[a - 1:b]):
+                chunks.append([titles[i], a, b])
+        merged = []
+        for c in chunks:                                    # short pieces (a preface, a title page) join the next
+            if merged and tok(merged[-1][1], merged[-1][2]) < PART_MIN:
+                merged[-1] = [merged[-1][0] or c[0], merged[-1][1], c[2]]
+            else:
+                merged.append(c)
+        if len(merged) > 1 and tok(merged[-1][1], merged[-1][2]) < PART_MIN:
+            merged[-2][2] = merged[-1][2]
+            merged.pop()
+        chunks = merged if len(merged) >= 2 else []
+    out = []
+    for title, a, b in chunks or [[None, body_start + 1, end]]:
+        if tok(a, b) <= 2 * PART_TARGET:
+            out.append((title, a, b))
+            continue
+        # cut at blank lines into ~PART_TARGET pieces
+        k = max(2, round(tok(a, b) / PART_TARGET))
+        step = tok(a, b) / k
+        cur, acc = a, 0
+        for i in range(a, b + 1):
+            acc += est_tokens(lines[i - 1]) + 0.25
+            if acc >= step and not lines[i - 1].strip() and b - i > 5 and len(out) < 999:
+                out.append((title, cur, i))
+                cur, acc = i + 1, 0
+        out.append((title, cur, b))
+    return out if len(out) >= 2 else []
+
+
 def cmd_outline(args):
     """Print a compact map of a raw file so a long source can be read in parts (Read with offset/limit)."""
     path = args.file if os.path.isabs(args.file) else os.path.join(VAULT, args.file)
@@ -738,14 +857,16 @@ def cmd_outline(args):
     total = est_tokens("\n".join(lines))
     body_start, heads, pages, refs, appendix, ranges = reading_ranges(lines, args.lines)
     segs = segments(lines, ranges)
-    library = raw_texts(skip=path) if (total > READ_WHOLE or args.skim or args.hits) else []
-    sk = skim(lines, segs, library) if (total > READ_WHOLE or args.skim) else []
-    # how to read it: whole up to READ_WHOLE; else skim it whole if the skim fits; else skim chosen sections
+    library = raw_texts(skip=path) if (args.skim or args.hits) else []
+    sk = skim(lines, segs, library) if args.skim else []
+    # how to read it: whole up to READ_WHOLE; else skim it whole if the skim fits; else skim chosen sections.
+    # The word-statistics skim is computed only when asked for (--skim): for the reading mode, its size is
+    # ~SKIM_RATIO of the text (it took ~25 s on a 300 KB book, for one number)
     if total > READ_WHOLE:
-        sk_all = est_tokens("\n".join(sk))
-        mode = ("LONG: skim it whole (~%d tokens), then read the key parts in full" % sk_all
+        sk_all = est_tokens("\n".join(sk)) if args.skim else int(total * SKIM_RATIO)
+        mode = ("key passages: `read` gives the paragraphs that carry the note's key points (skim ~%d tokens)" % sk_all
                 if sk_all <= READ_BUDGET else
-                "VERY LONG: its skim is ~%d tokens; pick sections (headings, --hits) to skim, up to ~%d"
+                "very long: its skim is ~%d tokens; pick sections (headings, hits) to skim, up to ~%d"
                 % (sk_all, READ_BUDGET))
     else:
         mode = "short: read it whole"
@@ -1029,7 +1150,7 @@ def cmd_lint(args):
     done = processed_paths(pages)
     pending = [r for r in raw_files() if os.path.normpath(r) not in done]
     if pending:
-        warnings.append("%d unprocessed raw files (listed by `wiki.py status`, ranked by `jev.py triage`)" % len(pending))
+        warnings.append("%d notes not organised yet" % len(pending))
     todo, failed = waiting_pdfs()
     for r in todo:
         warnings.append("PDF not converted yet (run status): %s" % r)
@@ -1207,7 +1328,7 @@ def zh_keywords():
 
 # ---------- images: download a raw note's web images ----------
 
-IMG_DIR = os.path.join(RAW, "assets")          # a note's downloaded images go to raw/assets/<note title>/
+IMG_DIR = ATTACH                                # a note's downloaded images go to <attachments>/<note title>/
 _URL = r"(?:https?://|data:image/)(?:[^()\s>]|\([^()\s]*\))+"
 IMG_RE = re.compile(r'!\[([^\]]*)\]\(\s*<?(' + _URL + r')>?(?:\s+"[^"]*")?\s*\)'
                     r'|<img\b[^>]*?\bsrc="((?:https?://|data:image/)[^"]+)"[^>]*>')
@@ -1344,7 +1465,7 @@ def cmd_images(args):
     rel = os.path.relpath(path, VAULT)
     in_vault = not rel.startswith("..")
     if not path.endswith(".md") or (in_vault and not in_notes(rel)):
-        sys.exit("images: give a raw/ note")
+        sys.exit("images: give a note")
     text = open(path, encoding="utf-8").read()
     items = scan_images(text)
     skip, take = parse_nums(args.skip), parse_nums(args.take)
@@ -1580,7 +1701,7 @@ def cmd_essay_source(args):
         r = r[:-3] if r.endswith(".md") else r
         if not r.startswith("raw/") or not (os.path.exists(os.path.join(VAULT, r + ".md"))
                                             or os.path.isdir(os.path.join(VAULT, r))):
-            sys.exit("wiki: %r is not a raw note or folder" % r)
+            sys.exit("wiki: %r is not a note or folder" % r)
         new = add_to_fm_list(text, "source", "[[%s]]" % r)
         out.append(("added" if new != text else "already listed") + ": [[%s]]" % r)
         text = new

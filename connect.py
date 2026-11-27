@@ -29,7 +29,7 @@ import urllib.request
 
 APP = None          # set by server.py
 PORT = None         # the server's port (the ChatGPT redirect URI uses it)
-APP_NAME = "Notes app"
+APP_NAME = "Lumen"
 
 
 def _ssl():
@@ -81,8 +81,8 @@ def http(url, data=None, headers=None, form=False, timeout=30):
 def claude_bin():
     places = (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"), "/opt/homebrew/bin/claude",
               "/usr/local/bin/claude", os.path.expanduser("~/.claude/local/claude"))
-    if os.environ.get("NOTES_CLAUDE_PATHS") is not None:      # tests: only these places (a computer without Claude)
-        places = [os.path.expanduser(x) for x in os.environ["NOTES_CLAUDE_PATHS"].split(":") if x]
+    if os.environ.get("LUMEN_CLAUDE_PATHS") is not None:      # tests: only these places (a computer without Claude)
+        places = [os.path.expanduser(x) for x in os.environ["LUMEN_CLAUDE_PATHS"].split(":") if x]
     for c in places:
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
@@ -221,7 +221,7 @@ def _curl_home():
         d = os.path.join(APP, "curl")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, ".curlrc"), "w") as f:
-            f.write("# written by the notes app: this network downloads Claude Code faster over IPv4\nipv4\n")
+            f.write("# written by Lumen: this network downloads Claude Code faster over IPv4\nipv4\n")
         return d
     return None
 
@@ -312,7 +312,9 @@ def claude_terminal():
     _stop_login()
     path = os.path.join(APP, "Claude login.command")
     with open(path, "w", encoding="utf-8") as f:
-        f.write("#!/bin/sh\n%s auth login --claudeai\n" % shlex.quote(exe))
+        f.write("#!/bin/sh\necho '登入 Claude Code：瀏覽器會打開 Anthropic 的登入頁（如果你剛才關掉了，會再開一次）。'\n"
+                "echo '在那裡登入並按 Authorize；如果瀏覽器沒有打開，照下面的說明複製網址。'\necho\n"
+                "%s auth login --claudeai\n" % shlex.quote(exe))
     os.chmod(path, 0o700)
     r = subprocess.run(["open", path], capture_output=True, text=True, timeout=30)
     if r.returncode:
@@ -460,9 +462,9 @@ def gpt_callback(q):
     state = (q.get("state") or [""])[0]
     pend = PENDING.pop(state, None)
     if not pend:
-        return 400, page("連接沒有完成", "這個登入連結已經用過或過期了。回到 app 再按一次「Continue with ChatGPT」。")
+        return 400, page("連接沒有完成", "這個登入連結已經用過或過期了。回到 Lumen 再按一次「Continue with ChatGPT」。")
     if q.get("error"):
-        return 200, page("沒有連接 ChatGPT", "你在 ChatGPT 的頁面沒有同意。回到 app 隨時可以再試。")
+        return 200, page("沒有連接 ChatGPT", "你在 ChatGPT 的頁面沒有同意。回到 Lumen 隨時可以再試。")
     issued = (q.get("client_id") or [""])[0] or pend["client_id"]
     if pend["client_id"] != "dynamic_agent_client" and issued != pend["client_id"]:
         return 400, page("連接沒有完成", "OpenAI 回傳的 app 編號和之前的不一樣，為了安全沒有接受。")
@@ -492,8 +494,8 @@ def gpt_callback(q):
               "email": claims.get("email"), "connected_at": time.time(), "welcomed": False})
     gpt_save(d)
     if "chatgpt.tokens.use.direct" not in d["scope"].split():
-        return 200, page("已登入，但沒有方案使用權", "你登入了 ChatGPT，但沒有同意讓這個 app 使用你的 ChatGPT 方案。回到 app 可以再連接一次。")
-    return 200, page("已連接 ChatGPT", "可以關掉這個分頁，回到 app。")
+        return 200, page("已登入，但沒有方案使用權", "你登入了 ChatGPT，但沒有同意讓這個 app 使用你的 ChatGPT 方案。回到 Lumen 可以再連接一次。")
+    return 200, page("已連接 ChatGPT", "可以關掉這個分頁，回到 Lumen。")
 
 
 def page(title, text):

@@ -6,13 +6,13 @@ these tools, each a fixed command of the app's own tools/wiki.py and tools/jev.p
 - a file argument must be one of the user's notes (never the journal, never outside the vault);
 - output lines naming a page drawn from the journal, or the journal folder, are dropped;
 - in the plan phase only the tools that read are offered; cite and lint (which write wiki/) come in the act phase;
-- Jev's tools are offered only when Jev is on (NOTES_AGENT_JEV=1);
-- with NOTES_AGENT_FILES=1 (the AI has no file tools of its own) also `read`, and in the act phase `write` and
+- Jev's tools are offered only when Jev is on (LUMEN_AGENT_JEV=1);
+- with LUMEN_AGENT_FILES=1 (the AI has no file tools of its own) also `read`, and in the act phase `write` and
   `edit`, which touch only wiki/ (never index.md or a page drawn from the journal);
 - the "lean" phase: the AI was handed everything it reads, so it gets only the tools that write and check.
 
-Environment: NOTES_VAULT, NOTES_DATA (as for the tools), NOTES_AGENT_PHASE (plan | act | lean), NOTES_AGENT_JEV
-(0 | 1), NOTES_AGENT_FILES (0 | 1).
+Environment: LUMEN_VAULT, LUMEN_DATA (as for the tools), LUMEN_AGENT_PHASE (plan | act | lean), LUMEN_AGENT_JEV
+(0 | 1), LUMEN_AGENT_FILES (0 | 1).
 """
 import argparse
 import contextlib
@@ -29,21 +29,43 @@ sys.stdout = sys.stderr                # anything a tool prints outside a captur
 import wiki  # noqa: E402
 import jev   # noqa: E402
 
-PHASE = os.environ.get("NOTES_AGENT_PHASE", "plan")
-JEV_ON = os.environ.get("NOTES_AGENT_JEV") == "1"
-TASK = os.environ.get("NOTES_AGENT_TASK", "")
-FILES = os.environ.get("NOTES_AGENT_FILES") == "1" or PHASE == "lean"
-RUN = os.environ.get("NOTES_AGENT_RUN", "")
-WHOLE = os.environ.get("NOTES_AGENT_WHOLE") == "1"          # the user asked for the note to be read whole
+PHASE = os.environ.get("LUMEN_AGENT_PHASE", "plan")
+JEV_ON = os.environ.get("LUMEN_AGENT_JEV") == "1"
+TASK = os.environ.get("LUMEN_AGENT_TASK", "")
+FILES = os.environ.get("LUMEN_AGENT_FILES") == "1" or PHASE == "lean"
+RUN = os.environ.get("LUMEN_AGENT_RUN", "")
+WHOLE = os.environ.get("LUMEN_AGENT_WHOLE") == "1"          # the user asked for the note to be read whole
+# a long note organised a part at a time: this run covers lines PART ("A-B") of the note NOTE only
+NOTE = os.environ.get("LUMEN_AGENT_NOTE", "")
+PART = os.environ.get("LUMEN_AGENT_PART", "")
+
+
+def part_of(rel):
+    """This run's part ("A-B") when `rel` is the note being organised a part at a time, else None."""
+    return PART if PART and NOTE and os.path.normpath(rel) == os.path.normpath(NOTE) else None
 MAX_OUT = 60000
 
 
+_PRIV = {}
+
+
 def private_pages():
-    """Wiki pages drawn from the journal: (titles, rels)."""
-    pages = [p for p in wiki.load_pages() if p.name not in wiki.SPECIAL]     # index, log: not drawn from anything
-    ok = {p.name for p in jev.query_pages()}
-    priv = [p for p in pages if p.name not in ok]
-    return {p.name for p in priv}, {p.rel for p in priv}
+    """Wiki pages drawn from the journal: (titles, rels). Kept until a wiki page changes (every read of a wiki page
+    asks: loading every page each time cost ~0.8 s a read)."""
+    n, newest = 0, 0.0
+    for root, dirs, files in os.walk(wiki.WIKI):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for f in files:
+            if f.endswith(".md"):
+                n += 1
+                newest = max(newest, os.stat(os.path.join(root, f)).st_mtime)
+    sig = (n, newest)
+    if _PRIV.get("sig") != sig:
+        allp = [p for p in wiki.load_pages() if p.name not in wiki.SPECIAL]     # index, log: not drawn from anything
+        ok = {p.name for p in jev.query_pages()}
+        priv = [p for p in allp if p.name not in ok]
+        _PRIV.update(sig=sig, v=({p.name for p in priv}, {p.rel for p in priv}))
+    return _PRIV["v"]
 
 
 def scrub(text):
@@ -101,16 +123,19 @@ def t_search(a):
 
 
 def t_outline(a):
-    return run(wiki.cmd_outline, file=os.path.join(wiki.VAULT, note_file(a["file"])), hits=bool(a.get("hits")),
-               skim=bool(a.get("skim")), lines=a.get("lines"))
+    rel = note_file(a["file"])
+    return run(wiki.cmd_outline, file=os.path.join(wiki.VAULT, rel), hits=bool(a.get("hits")),
+               skim=bool(a.get("skim")), lines=a.get("lines") or part_of(rel))
 
 
 def t_prep(a):
-    return run(jev.cmd_prep, file=os.path.join(wiki.VAULT, note_file(a["file"])), max=40)
+    rel = note_file(a["file"])
+    return run(jev.cmd_prep, file=os.path.join(wiki.VAULT, rel), max=40, lines=part_of(rel), no_skim=bool(a.get("no_skim")))
 
 
 def t_skim(a):
-    return run(jev.cmd_skim, file=os.path.join(wiki.VAULT, note_file(a["file"])), lines=a.get("lines"))
+    rel = note_file(a["file"])
+    return run(jev.cmd_skim, file=os.path.join(wiki.VAULT, rel), lines=a.get("lines") or part_of(rel))
 
 
 def t_query(a):
@@ -134,14 +159,25 @@ def t_read(a):
     a0, _, b0 = str(a.get("lines") or "").partition("-")
     start = max(int(a0), 1) if a0.strip().isdigit() else 1
     end = min(int(b0), len(lines)) if b0.strip().isdigit() else min(len(lines), start + 1999)
-    keep, note = None, ""
-    if not rel.startswith("wiki" + os.sep) and not WHOLE and wiki.est_tokens("\n".join(lines)) > wiki.READ_WHOLE:
+    part = part_of(rel)
+    if part:                                         # this run covers one part of the note: only its lines
+        pa, _, pb = part.partition("-")
+        pa, pb = int(pa), min(int(pb), len(lines))
+        if end < pa or start > pb:
+            raise ValueError("this run covers lines %s of the note only (one part of a long note)" % part)
+        start = max(start, pa)
+        end = min(end if b0.strip().isdigit() else pb, pb)
+    keep, note, pointers = None, "", {}
+    whole = WHOLE or a.get("whole") is True or str(a.get("whole")).lower() == "true"
+    if not rel.startswith("wiki" + os.sep) and not whole and wiki.est_tokens("\n".join(lines)) > wiki.READ_WHOLE:
         # a long note: its key passages, the paragraphs Jev rates as carrying ~80% of its key points, and headings
         try:
-            keep, st = jev.key_lines(full)
+            keep, st = jev.key_lines(full, part=part)
             note = ("(you get the note's key passages — the paragraphs Jev rates as carrying %d%% of its key "
-                    "points, %d of %d paragraphs — and its headings; the rest is left out)\n"
+                    "points, %d of %d paragraphs — and its headings; where substantive paragraphs are left out, "
+                    "their main sentences stand in, marked ›; read those lines if you need one)\n"
                     % (round(st["coverage"] * 100), st["kept"], st["paragraphs"]))
+            pointers = st.get("pointers") or {}
         except Exception as e:                       # Jev off or failing: the note as it is
             note = "(Jev couldn't pick the key passages (%s): the lines as they are)\n" % str(e)[:120]
     if keep is None:
@@ -153,6 +189,9 @@ def t_read(a):
             if any(len(lines[j - 1].strip()) >= 40 for j in gap):     # a real passage, not page furniture
                 rows.append("     …\t(lines %d–%d left out)" % (gap[0], gap[-1]) if len(gap) > 1
                             else "     …\t(line %d left out)" % gap[0])
+                for j in gap:
+                    if (j - 1) in pointers:
+                        rows.append("%6d\t› %s" % (j, pointers[j - 1]))
             gap.clear()
         for i in range(start, end + 1):
             if (i - 1) in keep:
@@ -254,7 +293,9 @@ def t_log(a):
 
 
 def t_check_source(a):
-    return run(jev.cmd_check_source, source=a["title"])
+    pg = next((p for p in wiki.load_pages() if p.name == a["title"]), None) if PART else None
+    lines = part_of(str(pg.fm.get("source_path") or "")) if pg else None     # this run's part: check against it
+    return run(jev.cmd_check_source, source=a["title"], added=a.get("added") or "", lines=lines)
 
 
 def t_cite(a):
@@ -297,8 +338,9 @@ TOOLS = [
      S({"question": STR, "n": INT}, ["question"])),
     ("read", "plan act files", False, t_read,
      "Read one of the user's notes or a wiki page (vault-relative path), with line numbers; lines='A-B' for a part. "
-     "The journal and pages drawn from it are refused.",
-     S({"path": STR, "lines": STR}, ["path"])),
+     "A long note comes as its key passages; whole=true gives all of it (only when the user asked for the note to "
+     "be read whole). The journal and pages drawn from it are refused.",
+     S({"path": STR, "lines": STR, "whole": {"type": "boolean"}}, ["path"])),
     ("log", "plan act", False, t_log, "The last n entries of wiki/log.md.", S({"n": INT})),
     ("write", "act lean files", False, t_write,
      "Create a wiki page, or replace one whole (path like 'wiki/concepts/Title.md'; content: the full page with "
@@ -316,9 +358,11 @@ TOOLS = [
      "'- updated: …', '- notes: …' lines.",
      S({"entry": STR}, ["entry"])),
     ("check_source", "act lean", True, t_check_source,
-     "After writing a source page: the raw note's parts whose main point the page leaves out, and the page's "
-     "bullets the note doesn't back (names, numbers). A filter: read the passages it names, then fix the page.",
-     S({"title": STR}, ["title"])),
+     "After writing a source page: the note's parts whose main point the page leaves out, and the page's "
+     "bullets the note doesn't back (names, numbers). `added` (optional): the text this ingest put on other pages "
+     "(cite blocks, or '=== Page | (page)' then a new page), checked against the note the same way. A filter: read "
+     "the passages it names, then fix the pages.",
+     S({"title": STR, "added": STR}, ["title"])),
     ("cite", "act lean", False, t_cite,
      "Add text to existing wiki pages, citing a source page. `blocks`: blocks each headed '=== Page Title | Section' "
      "(section optional); each goes at the end of that section (or a new section), and the page gets the source in "
@@ -361,7 +405,7 @@ def main():
             continue
         if method == "initialize":
             reply(id_, {"protocolVersion": params.get("protocolVersion", "2024-11-05"),
-                        "capabilities": {"tools": {}}, "serverInfo": {"name": "notes", "version": "1"}})
+                        "capabilities": {"tools": {}}, "serverInfo": {"name": "lumen", "version": "1"}})
         elif method == "tools/list":
             reply(id_, {"tools": [{"name": n, "description": t[4], "inputSchema": t[5]} for n, t in AVAILABLE.items()]})
         elif method == "tools/call":
