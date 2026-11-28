@@ -101,9 +101,11 @@ const Wys = (() => {
       e.className = "wb fm";
       e.contentEditable = "false";
       const L = (b.md || "---\n---").split("\n");
+      e._ppBefore = () => { push(ed, true); e._dirty = true; };   // also used by the app's side card, which edits this same block
+      e._ppAfter = () => { delete e._md; changed(ed); };
       Props.mount(e, L.slice(1, -1).join("\n"), {
-        before: () => push(ed, true),
-        after: () => { delete e._md; changed(ed); },
+        before: () => e._ppBefore(),
+        after: () => e._ppAfter(),
         open: name => ed._open && ed._open(name),
       });
       if (b.isNew) e._new = true;
@@ -413,13 +415,6 @@ const Wys = (() => {
       const out = bs.map(b => same ? changeType(ed, b, "p")
         : changeType(ed, b, "li", { ind: b.dataset.ind || "", mk, ck: t === "check" ? (b.classList.contains("done") ? "x" : " ") : "" }));
       if (out[0]) place(out[out.length - 1], false);
-    } else if (t === "props") {                             // show the properties, or start them
-      let fm = ed.querySelector(":scope > .wb.fm");
-      if (!fm) { fm = el({ k: "fm", md: "---\n---", isNew: true }, ed); delete fm._md; ed.prepend(fm); }
-      if (!fm._pp.open) fm.querySelector(".pp-toggle").click();
-      const nb = fm.querySelector(".pp-new"); if (nb && !fm._pp.props.some(p => p.key)) nb.click();
-      fm.scrollIntoView({ block: "nearest" });
-      return;
     } else if (t === "table") {
       const b = bs[bs.length - 1];
       const inTable = b && b.classList.contains("table");
@@ -458,6 +453,11 @@ const Wys = (() => {
     return true;
   }
 
+  function propsBlock(ed) {                                 // the note's properties block, started empty if it has none
+    let fm = ed.querySelector(":scope > .wb.fm");
+    if (!fm) { fm = el({ k: "fm", md: "---\n---", isNew: true }, ed); delete fm._md; ed.prepend(fm); }
+    return fm;
+  }
   function changed(ed) {
     renumber(ed);
     ed._last = 0;                                           // the next typing is a step of its own
@@ -589,8 +589,7 @@ const Wys = (() => {
   // ---------- toolbar
   const TOOLS = [["b", "<b>B</b>", "粗體 ⌘B"], ["i", "<i>I</i>", "斜體 ⌘I"], ["u", "<u>U</u>", "底線 ⌘U"], ["s", "<s>S</s>", "刪除線 ⇧⌘X"], null,
     ["ul", "•", "項目清單"], ["dash", "–", "虛線清單"], ["ol", "1.", "編號清單"], ["check", "◯", "核取清單 ⇧⌘L"], null,
-    ["table", "▦", "表格（在表格裡按：多一欄）"], ["attach", "📎", "圖片或附件"], null, ["outdent", "⇤", "減少縮排"], ["indent", "⇥", "增加縮排"], null,
-    ["props", "屬性", "筆記的屬性：標籤、別名、日期、來源…"]];
+    ["table", "▦", "表格（在表格裡按：多一欄）"], ["attach", "📎", "圖片或附件"], null, ["outdent", "⇤", "減少縮排"], ["indent", "⇥", "增加縮排"]];   // properties: edited in the app's side card
   function bar(ed, onAttach) {
     const el = document.createElement("div");
     el.className = "wys-bar";
@@ -615,5 +614,5 @@ const Wys = (() => {
     return el;
   }
 
-  return { mount, attach, value, insertMd, bar, parse };
+  return { mount, attach, value, insertMd, bar, parse, propsBlock };
 })();

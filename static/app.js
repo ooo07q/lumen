@@ -30,6 +30,7 @@ const store = {
 };
 const S = {
   tree: null, rawRoot: null, sideTab: store.get("side-tab", "raw"), rawMode: store.get("raw-mode", "tree"), results: null,
+  locked: new Set(store.get("locked-notes", [])),   // notes locked to reading; every other editable note opens ready to type in
   open: new Set(store.get("open-folders", [])), queueOpen: new Set(),
   kbType: store.get("kb-type", "concept"), jevOn: store.get("jev-on", true), pdfTidy: store.get("pdf-tidy", true),
   tabs: [], active: -1, checking: new Set(), panelFor: null, sigs: null,
@@ -77,7 +78,9 @@ const PANEL_SECS = [["suggest", T("建議")], ["organized", T("整理狀況")], 
   ["linked", T("已連結")], ["backlinks", T("誰連到這頁")]];
 function applyView() {
   const r = document.documentElement;
+  r.classList.add("no-trans");                     // a theme switch is instant: no colour fades on every button
   VIEW.theme === "auto" ? r.removeAttribute("data-theme") : r.setAttribute("data-theme", VIEW.theme);
+  void getComputedStyle(r).color; setTimeout(() => r.classList.remove("no-trans"), 0);
   r.dataset.size = VIEW.size; r.dataset.width = VIEW.width; r.dataset.hide = VIEW.hide.join(" ");
   r.classList.toggle("no-help", !VIEW.help); r.classList.toggle("no-summaries", !VIEW.summaries);
 }
@@ -139,12 +142,43 @@ function buildRawTree(files) {
 const TRASH_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 // the human's files (movable, deletable): not wiki/ (the AI's), the tools, templates or hidden folders
 const mine = p => ROOT() ? p.startsWith(ROOT() + "/") : !/^(wiki|tools|templates)\//.test(p) && !/(^|\/)\./.test(p);
+const nf = n => Number(n).toLocaleString(document.documentElement.lang || undefined);   // 1,209
 function rowFile(path, label, extra = "", pre = "") {
   const t = tab();
   const on = t && (t.path === path);
   const own = mine(path) && !S.tree.read_only;
-  return '<div class="row' + (on ? " active" : "") + '" data-path="' + esc(path) + '"' + (own ? ' draggable="true"' : "") + '><span class="caret">' + pre + '</span><span class="name">' + esc(label) + "</span>" + extra +
+  return '<div class="row' + (on ? " active" : "") + '" data-path="' + esc(path) + '" title="' + esc(label) + '"' + (own ? ' draggable="true"' : "") + '><span class="caret">' + pre + '</span><span class="name">' + esc(label) + "</span>" + extra +
     (own ? '<button class="row-del" data-del="' + esc(path) + T('" title="刪除（移到垃圾桶，可復原）">') + TRASH_SVG + "</button>" : "") + "</div>";
+}
+// Long lists (a 1,200-chapter folder): rows are built in chunks of VCHUNK, and only chunks within VMARGIN px of
+// the view are in the page; the rest are empty boxes of the same height, so the scrollbar is right. Rows are 28px.
+const VCHUNK = 15, VMARGIN = 1000, VROW = 28;
+let vChunks = [];                                   // chunk html, by data-chunk; reset by each renderTree
+function rowsHtml(rows) {
+  if (rows.length <= VCHUNK * 2) return rows.join("");
+  let html = "";
+  for (let i = 0; i < rows.length; i += VCHUNK) {
+    const part = rows.slice(i, i + VCHUNK);
+    html += '<div class="vchunk" data-chunk="' + vChunks.length + '" style="height:' + part.length * VROW + 'px"></div>';
+    vChunks.push(part.join(""));
+  }
+  return html;
+}
+function vShow(c, on) {
+  if (on === !!c.dataset.on) return;
+  if (on) { c.innerHTML = vChunks[+c.dataset.chunk] || ""; c.style.height = ""; c.dataset.on = "1"; return; }
+  if (dragPath || c.contains(document.activeElement)) return;      // a row being dragged or focused stays
+  c.style.height = c.offsetHeight + "px"; c.innerHTML = ""; delete c.dataset.on;
+}
+const vIO = new IntersectionObserver(es => es.forEach(e => vShow(e.target, e.isIntersecting)), { root: $("#tree"), rootMargin: VMARGIN + "px 0px" });
+function vObserve() {                               // after the tree is rebuilt: fill what's in view now (no blank frame), then watch
+  const t = $("#tree"), cs = t.querySelectorAll(".vchunk");
+  vIO.disconnect();
+  if (!cs.length) return;
+  const top = t.getBoundingClientRect().top;
+  const near = [...cs].filter(c => { const r = c.getBoundingClientRect(); return r.bottom > top - VMARGIN && r.top < top + t.clientHeight + VMARGIN; });
+  near.forEach(c => vShow(c, true));
+  cs.forEach(c => vIO.observe(c));
 }
 // The one to-do marker, used everywhere a raw note is listed: orange = waiting to be organised,
 // grey = Jev found nothing to organise (empty or broken conversion).
@@ -168,44 +202,54 @@ function renderRawNode(node, prefix, filter) {
     const inner = filter ? renderRawNode(child, key, filter) : "";
     if (filter && !inner && !d.toLowerCase().includes(filter)) continue;
     const open = S.open.has(key) || (filter && inner);
-    html += '<div class="folder"><div class="row" data-folder="' + esc(key) + '"><span class="caret">' + (open ? "▾" : "▸") + '</span><span class="name">' + esc(d) +
-      '</span><span class="count" title="' + (child.todo ? child.todo + T(" 篇待整理，共 ") : T("共 ")) + child.total + T(' 篇">') + (child.todo ? '<span class="new"></span>' + child.todo + " / " : "") + child.total + "</span></div>" +
+    html += '<div class="folder"><div class="row" data-folder="' + esc(key) + '" title="' + esc(d) + '"><span class="caret">' + (open ? "▾" : "▸") + '</span><span class="name">' + esc(d) +
+      '</span><span class="count" title="' + (child.todo ? child.todo + T(" 篇待整理，共 ") : T("共 ")) + child.total + T(' 篇">') + (child.todo ? '<span class="new"></span>' + nf(child.todo) + " / " : "") + nf(child.total) + "</span></div>" +
       (open ? '<div class="kids">' + (inner || renderRawNode(child, key, "")) + "</div>" : "") + "</div>";
   }
+  const rows = [];
   for (const f of node.files) {
     const name = baseName(f.path);
     if (filter && !name.toLowerCase().includes(filter)) continue;
-    html += rowFile(f.path, name, dot(f));
+    rows.push(rowFile(f.path, name, dot(f)));
   }
-  return html;
+  return html + rowsHtml(rows);
 }
 
+// Same buttons as before: change only which is on and the counts, so the button just tapped stays and shows its press
+function patchButtons(el, html) {
+  const t = document.createElement("div"); t.innerHTML = html;
+  const a = el.querySelectorAll("button"), b = t.querySelectorAll("button"), key = x => x.dataset.mode || x.dataset.type;
+  if (!a.length || a.length !== b.length || [...a].some((x, i) => key(x) !== key(b[i]))) { el.innerHTML = html; return; }
+  a.forEach((x, i) => { x.classList.toggle("on", b[i].classList.contains("on")); if (x.innerHTML !== b[i].innerHTML) x.innerHTML = b[i].innerHTML; });
+}
 function renderSub() {
   const el = $("#sub");
   if (S.sideTab === "wiki") {
     const counts = {};
     for (const p of S.tree.pages) counts[p.type] = (counts[p.type] || 0) + 1;
-    el.innerHTML = TYPE_ORDER.filter(t => counts[t]).map(t =>
+    patchButtons(el, TYPE_ORDER.filter(t => counts[t]).map(t =>
       '<button data-type="' + t + '" class="' + (S.kbType === t ? "on" : "") + '">' + TYPE_ZH[t] + ' <span>' + counts[t] + "</span></button>").join("") +
-      '<button data-type="all" class="' + (S.kbType === "all" ? "on" : "") + T('">全部</button>');
+      '<button data-type="all" class="' + (S.kbType === "all" ? "on" : "") + T('">全部</button>'));
   } else if (S.sideTab === "raw") {
     const todo = S.tree.raw.filter(f => !f.done && !inJournal(f.path) && !SKIP_DECISIONS.has(f.d)).length;
-    el.innerHTML = '<div class="seg"><button data-mode="tree" class="' + (S.rawMode === "tree" ? "on" : "") + T('">資料夾</button>') +
-      '<button data-mode="todo" class="' + (S.rawMode === "todo" ? "on" : "") + T('"><span class="new"></span>待整理 <span>') + todo + "</span></button></div>";
+    patchButtons(el, '<div class="seg"><button data-mode="tree" class="' + (S.rawMode === "tree" ? "on" : "") + T('">資料夾</button>') +
+      '<button data-mode="todo" class="' + (S.rawMode === "todo" ? "on" : "") + T('"><span class="new"></span>待整理 <span>') + nf(todo) + "</span></button></div>");
   } else { el.hidden = true; return; }
   el.hidden = false;
 }
 
 function renderTree() {
   const el = $("#tree"), filter = $("#filter").value.trim().toLowerCase();
-  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.sideTab));
+  vChunks = [];
+  railSync();
   $("#filter").placeholder = { journal: T("篩選日期"), raw: T("篩選筆記"), assets: T("篩選附件"), wiki: T("篩選頁名"), results: T("篩選") }[S.sideTab];
+  if (!S.tree) { $("#sub").innerHTML = ""; el.innerHTML = '<p class="muted pad"><span class="spin"></span></p>'; return; }   // list not loaded yet: refreshTree draws it
   renderSub();
   if (S.sideTab === "journal") renderJournal(el, filter);
   else if (S.sideTab === "raw" && S.rawMode === "todo") renderQueue(el, filter);
   else if (S.sideTab === "raw") {
     const notes = S.tree.raw.filter(f => !inJournal(f.path));
-    el.innerHTML = '<div class="hint">' + notes.length + T(" 篇筆記，") + notes.filter(f => f.done).length + T(' 篇已整理進知識庫。<span class="new"></span> 待整理。</div>') + renderRawNode(S.rawRoot, ROOT(), filter);
+    el.innerHTML = '<div class="hint">' + nf(notes.length) + T(" 篇筆記，") + nf(notes.filter(f => f.done).length) + T(' 篇已整理進知識庫。<span class="new"></span> 待整理。</div>') + renderRawNode(S.rawRoot, ROOT(), filter);
   } else if (S.sideTab === "assets") renderAssets(el, filter);
   else if (S.sideTab === "wiki") {
     const types = S.kbType === "all" ? TYPE_ORDER : [S.kbType];
@@ -214,10 +258,28 @@ function renderTree() {
       const ps = S.tree.pages.filter(p => p.type === t && (!filter || p.title.toLowerCase().includes(filter)));
       if (!ps.length) continue;
       if (types.length > 1) html += '<div class="group sticky">' + TYPE_ZH[t] + " · " + ps.length + "</div>";
-      html += ps.map(p => rowFile(p.path, p.title)).join("");
+      html += rowsHtml(ps.map(p => rowFile(p.path, p.title)));
     }
     el.innerHTML = html || T('<div class="hint">沒有符合的頁面。</div>');
-  } else if (S.sideTab === "results") renderResults(el);
+  } else if (S.sideTab === "results") renderResults(el, filter);
+  vObserve();
+}
+
+// Search results (Enter in the search box): knowledge-base pages (Jev ranks them by meaning, else keywords),
+// then your own notes and journal by keywords in their text (searched on this Mac only).
+function renderResults(el, filter) {
+  const r = S.results;
+  if (!r) { el.innerHTML = '<div class="hint">' + esc(T("在上方搜尋框輸入後按 ↵。")) + "</div>"; return; }
+  if (r.loading) { el.innerHTML = '<div class="hint"><span class="spin"></span> ' + esc(r.jev ? T("Jev 正在找相關的頁…") : T("搜尋中…")) + "</div>"; return; }
+  const pick = xs => (xs || []).filter(x => x.path && !x.missing && (!filter || x.title.toLowerCase().includes(filter)));
+  const pages = pick(r.results), notes = pick(r.notes);
+  let html = r.error ? '<div class="hint">' + esc(T("Jev 沒有回應，知識庫改用關鍵字。")) + "</div>" : "";
+  if (pages.length) html += '<div class="group sticky">' + esc(T("知識庫")) + " · " + nf(pages.length) + '<span class="r-how">' + esc(r.mode === "jev" ? T("依意思") : T("依關鍵字")) + "</span></div>" +
+    rowsHtml(pages.map(x => rowFile(x.path, x.title, '<span class="r-kind">' + esc(TYPE_ZH[x.type] || "") + "</span>")));
+  if (notes.length) html += '<div class="group sticky">' + esc(T("你的筆記")) + " · " + nf(notes.length) + '<span class="r-how">' + esc(T("內文含關鍵字")) + "</span></div>" +
+    rowsHtml(notes.map(x => rowFile(x.path, x.title, inJournal(x.path) ? '<span class="r-kind">' + esc(T("日記")) + "</span>" : "")));
+  if (!pages.length && !notes.length) html += '<div class="hint">' + esc(filter ? T("沒有符合篩選的結果。") : T("「{q}」沒有找到。換個說法，或按 ⌘↵ 問 AI。").replace("{q}", r.q)) + "</div>";
+  el.innerHTML = html;
 }
 
 // ---------- 日記
@@ -277,10 +339,10 @@ async function renderQueue(el, filter) {
     const open = S.queueOpen.has(u.unit);
     html += '<div class="folder"><div class="row" data-queue-folder="' + esc(u.unit) + '"><span class="caret">' + (open ? "▾" : "▸") + '</span><span class="name">' + esc(name) +
       '</span><span class="count">' + u.files + T(" 篇") + (pr ? " · " + pr : "") + "</span></div>";
-    if (open) html += '<div class="kids">' + S.tree.raw.filter(f => f.path.startsWith(u.unit + "/")).map(f => rowFile(f.path, f.path.slice(u.unit.length + 1).replace(/\.md$/, ""), dot(f))).join("") + "</div>";
+    if (open) html += '<div class="kids">' + rowsHtml(S.tree.raw.filter(f => f.path.startsWith(u.unit + "/")).map(f => rowFile(f.path, f.path.slice(u.unit.length + 1).replace(/\.md$/, ""), dot(f)))) + "</div>";
     html += "</div>";
   }
-  el.innerHTML = html;
+  el.innerHTML = html; vObserve();
 }
 
 // ---------- 附件
@@ -342,10 +404,10 @@ $("#tree").addEventListener("auxclick", e => {
   const row = e.target.closest(".row[data-path]");
   if (row && e.button === 1) { e.preventDefault(); openAny(row.dataset.path, { newTab: true, background: true }); }
 });
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
-  S.sideTab = b.dataset.tab; if (S.sideTab !== "results") store.set("side-tab", S.sideTab);
+function setSideTab(name) {                                   // the left column's place: journal, notes, attachments, knowledge base
+  S.sideTab = name; if (name !== "results") store.set("side-tab", name);
   $("#filter").value = ""; renderTree(); $("#tree").scrollTop = 0;
-}));
+}
 $("#sub").addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -356,7 +418,7 @@ $("#sub").addEventListener("click", e => {
 let filterTimer;
 $("#filter").addEventListener("input", () => { clearTimeout(filterTimer); filterTimer = setTimeout(renderTree, 150); });
 
-$("#journal-btn").onclick = async () => {
+async function openToday() {
   try {
     const r = await api("/api/journal", {});
     await refreshTree();
@@ -364,7 +426,7 @@ $("#journal-btn").onclick = async () => {
     await openNote(r.path, { edit: true });
     toast(r.created ? T("建立了今天的日記。日記不送 Jev。") : T("打開今天的日記。"));
   } catch (e) { toast(T("沒辦法建立日記：") + e.message); }
-};
+}
 
 // ---------- moving, importing and deleting files (raw/ only; wiki pages belong to the AI)
 
@@ -414,6 +476,7 @@ async function moveFile(path, dir) {
   try {
     const r = await api("/api/move", { path, dir });
     for (const t of S.tabs) if (t.path === path) { t.path = r.path; }
+    lockMoved(path, r.path);
     if (tab() && tab().path === r.path) history.replaceState(Object.assign({}, history.state, { path: r.path }), "", "#" + encodeURIComponent(r.path));
     if (dir && dir !== ROOT() && S.sideTab === "raw") S.open.add(dir);
     await refreshTree();
@@ -484,21 +547,54 @@ async function htmlToNote(path, btn) {
 }
 
 // right-click menu on files and tabs
-function showMenu(x, y, items) {
+function showMenu(x, y, items, from, instant, src) {    // from: the trigger point it grows out of (default x, y); instant: a right-click menu, no entry motion
   const m = $("#menu");
+  m.classList.toggle("instant", !!instant);
   m.innerHTML = items.map((it, i) => it ? '<button data-i="' + i + '"' + (it.danger ? ' class="danger"' : "") + ">" + esc(it.label) + "</button>" : "<hr>").join("");
   m.hidden = false;
-  const r = m.getBoundingClientRect();
-  m.style.left = Math.min(x, innerWidth - r.width - 8) + "px"; m.style.top = Math.min(y, innerHeight - r.height - 8) + "px";
+  const r = { width: m.offsetWidth, height: m.offsetHeight };   // its real size (the entry animation starts it scaled)
+  if (x == null) x = from[0] - r.width;                           // x null: right edge lines up with the trigger
+  const left = Math.max(8, Math.min(x, innerWidth - r.width - 8)), top = Math.min(y, innerHeight - r.height - 8);
+  m.style.left = left + "px"; m.style.top = top + "px";
+  const [fx, fy] = from || [x, y], clamp = (v, hi) => Math.max(0, Math.min(hi, v));
+  m.style.transformOrigin = clamp(fx - left, r.width) + "px " + clamp(fy - top, r.height) + "px";   // grows out of its trigger
   m.onclick = e => { const b = e.target.closest("button"); if (b) { m.hidden = true; items[+b.dataset.i].fn(); } };
+  const ev = window.event, tg = ev && ev.target && ev.target.closest ? ev.target : null;
+  MENU.src = src || (!instant && tg ? tg.closest("button, [data-act], .icon-btn") : null);   // the button that opened it: pressing it again closes the menu
+  MENU.skip = null;
 }
-document.addEventListener("mousedown", e => { if (!e.target.closest("#menu")) $("#menu").hidden = true; });
+const MENU = { src: null, skip: null };
+document.addEventListener("mousedown", e => {
+  const m = $("#menu");
+  MENU.skip = !m.hidden && MENU.src && MENU.src.isConnected && MENU.src.contains(e.target) ? MENU.src : null;
+  if (!e.target.closest("#menu")) m.hidden = true;
+});
+document.addEventListener("click", e => {          // the click after that press (or Enter / Space on the button) must not open the menu again
+  const m = $("#menu"), s = MENU.skip || (!m.hidden && e.detail === 0 && MENU.src && MENU.src.isConnected && MENU.src.contains(e.target) ? MENU.src : null);
+  MENU.skip = null;
+  if (s && s.contains(e.target)) { m.hidden = true; e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.addEventListener("click", e => { const b = e.target.closest("[data-more]"); if (b) { b.nextElementSibling.hidden = false; b.remove(); } });
 document.addEventListener("scroll", () => ($("#menu").hidden = true), true);
+// press feedback for taps: with tap-to-click, :active lasts ~0ms, so a pointer press also gets .pressed, kept at least PRESS_MS (never for the keyboard)
+const PRESS_MS = 120;
+let pressEl = null, pressAt = 0, pressTimer = 0;
+function pressEnd() { clearTimeout(pressTimer); if (pressEl) pressEl.classList.remove("pressed"); pressEl = null; }
+document.addEventListener("pointerdown", e => {
+  pressEnd();
+  if (e.button !== 0 || e.ctrlKey) return;                       // left button only: ctrl-click is a right-click on a Mac
+  const b = e.target.closest && e.target.closest("button, [role=button]");
+  if (!b || b.disabled || b.getAttribute("aria-disabled") === "true") return;
+  pressEl = b; pressAt = performance.now(); b.classList.add("pressed");
+}, true);
+function pressUp() { if (pressEl) { clearTimeout(pressTimer); pressTimer = setTimeout(pressEnd, Math.max(0, PRESS_MS - (performance.now() - pressAt))); } }
+document.addEventListener("pointerup", pressUp, true);
+document.addEventListener("pointercancel", pressUp, true);       // a drag or scroll that takes over the pointer ends the press too
 tree.addEventListener("contextmenu", e => {
   const f = e.target.closest(".row[data-folder]");
   if (f && !S.tree.read_only) {
     e.preventDefault();
-    showMenu(e.clientX, e.clientY, [{ label: T("在這裡新增筆記"), fn: () => newNote(f.dataset.folder) }]);
+    showMenu(e.clientX, e.clientY, [{ label: T("在這裡新增筆記"), fn: () => newNote(f.dataset.folder) }], null, true);
     return;
   }
   const r = e.target.closest(".row[data-path]");
@@ -511,7 +607,7 @@ tree.addEventListener("contextmenu", e => {
     if (/\.md$/.test(p)) items.push({ label: T("版本紀錄…"), fn: () => showHistory(p) });
     items.push({ label: T("刪除…"), danger: true, fn: () => deleteFile(p) });
   }
-  showMenu(e.clientX, e.clientY, items);
+  showMenu(e.clientX, e.clientY, items, null, true);
 });
 
 // ============================================================ tabs
@@ -520,7 +616,7 @@ function renderTabbar() {
   const bar = $("#tabbar");
   bar.hidden = S.tabs.length === 0;
   bar.innerHTML = S.tabs.map((t, i) => '<div class="tab' + (i === S.active ? " on" : "") + '" draggable="true" data-i="' + i + '" title="' + esc(t.path || "") + '">' +
-    (t.kind === "compare" ? T('<span class="tab-kind">比較</span>') : t.kind === "file" ? '<span class="tab-kind file">' + fileKind(t.path)[1] + "</span>" : "") + '<span class="tab-title">' + esc(t.title) + "</span>" +
+    (t.kind === "compare" ? T('<span class="tab-kind">比較</span>') : t.kind === "file" ? '<span class="tab-kind file">' + fileKind(t.path)[1] + "</span>" : "") + '<span class="tab-title">' + esc(t.title) + "</span>" + (t.kind === "note" && S.locked.has(t.path) ? '<svg class="tab-lock" viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : "") +
     (t.dirty ? T('<span class="tab-dirty" title="還沒儲存">●</span>') : "") + '<button class="tab-x" data-close="' + i + T('" title="關閉">×</button></div>')).join("");
 }
 
@@ -541,7 +637,7 @@ $("#tabbar").addEventListener("contextmenu", e => {
   const i = +el.dataset.i, t = S.tabs[i];
   showMenu(e.clientX, e.clientY, [{ label: T("關閉"), fn: () => closeTab(S.tabs.indexOf(t)) },
     { label: T("關閉其他分頁"), fn: () => { for (let j = S.tabs.length - 1; j >= 0; j--) if (S.tabs[j] !== t && !S.tabs[j].dirty) closeTab(j); } },
-    { label: T("關閉右邊的分頁"), fn: () => { for (let j = S.tabs.length - 1; j > S.tabs.indexOf(t); j--) if (!S.tabs[j].dirty) closeTab(j); } }]);
+    { label: T("關閉右邊的分頁"), fn: () => { for (let j = S.tabs.length - 1; j > S.tabs.indexOf(t); j--) if (!S.tabs[j].dirty) closeTab(j); } }], null, true);
 });
 // drag a tab to reorder; the active tab stays active wherever it goes
 let dragTab = null;
@@ -576,10 +672,16 @@ $("#tabbar").addEventListener("drop", e => {
 });
 $("#tabbar").addEventListener("dragend", () => { dragTab = null; renderTabbar(); });
 
+// the right column keeps what it shows while the next one loads; a spinner only if it takes over 400ms
+let panelWait = 0;
+function panelSpin(html) { const n = ++panelWait; setTimeout(() => { if (panelWait === n) $("#panel").innerHTML = html; }, 400); }
+const SCROLL_AT = new Map();   // "kind:path" → where you were, so a note opened again comes back to the same place
 function stash() {
   const t = tab();
   if (!t) return;
   t.scroll = $(".center").scrollTop;
+  t.peek = false;
+  if (t.path) SCROLL_AT.set(t.kind + ":" + t.path, t.scroll);
   const ed = $("#editor");
   if (t.editing && ed) t.editText = Wys.value(ed);
   if (t.dirty && !t.external) saveTab(t, true);    // leaving the tab: save it (the text is taken now)
@@ -601,11 +703,6 @@ function navRecord() {
     history.pushState(st, "", url);
   }
   try { sessionStorage.setItem("nav-max", NAV.max); } catch (e) {}
-  renderNav();
-}
-function renderNav() {
-  $("#nav-back").disabled = NAV.i <= 0;
-  $("#nav-fwd").disabled = NAV.i >= NAV.max;
 }
 window.addEventListener("popstate", async e => {
   const st = e.state;
@@ -617,10 +714,14 @@ window.addEventListener("popstate", async e => {
       if (i !== S.active) activate(i, false);
       if (st.path && S.tabs[i].path !== st.path) await openNote(st.path);   // that tab went on to another note
     } else if (st.path) await openNote(st.path);                           // the tab was closed since
-  } finally { NAV.restoring = false; renderNav(); }
+  } finally { NAV.restoring = false; }
 });
-$("#nav-back").onclick = () => history.back();
-$("#nav-fwd").onclick = () => history.forward();
+// back and forward between notes: ⌘[ and ⌘] (the buttons left with the rail; a desktop app has no browser buttons)
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+  if (e.key === "[") { e.preventDefault(); history.back(); }
+  else if (e.key === "]") { e.preventDefault(); history.forward(); }
+});
 
 function activate(i, push = true) {
   if (i === S.active && $("#view").dataset.tab === String(tab() && tab().id)) return;
@@ -650,10 +751,10 @@ const openAny = (path, opt) => openNote(path, opt);
 async function openNote(path, opt = {}) {
   const kind = /\.md$/i.test(path) ? "note" : "file";
   const existing = S.tabs.findIndex(t => t.kind === kind && t.path === path);
-  if (existing >= 0) { if (!opt.background) activate(existing); if (opt.edit) startEdit(); return; }
+  if (existing >= 0) { if (!opt.background) activate(existing); if (opt.edit) startEdit(true); return; }
   const t = { id: ++tabSeq, kind, path, title: kind === "note" ? baseName(path) : path.split("/").pop(), note: null, loading: kind === "note" };
   const cur = tab();
-  if (opt.newTab || !cur || cur.dirty || cur.editing || cur.kind !== "note") {
+  if (opt.newTab || !cur || cur.dirty || cur.kind !== "note") {
     S.tabs.push(t);
     if (!opt.background) { stash(); S.active = S.tabs.length - 1; }
   } else { stash(); t.id = cur.id; S.tabs[S.active] = t; }       // same tab, new note: keeps its id for back/forward
@@ -665,7 +766,7 @@ async function openNote(path, opt = {}) {
   t.loading = false;
   if (t.note) t.title = t.note.page ? t.note.page.title : (splitFrontmatter(t.note.text).fm.title || baseName(path));
   renderTabbar();
-  if (tab() === t) { renderView(); loadPanel(); if (opt.edit) startEdit(); }
+  if (tab() === t) { renderView(); loadPanel(); if (opt.edit) startEdit(true); }
 }
 
 function openCompare(s) {
@@ -686,6 +787,8 @@ function openCompare(s) {
 
 const RENDER_MAX = 250000;
 
+// "+22": the rest of a long list (aliases, tags), shown in place on click
+const moreBtn = (rest, sep) => rest.length ? '<button class="link-btn more-items" data-more="1" title="' + T("顯示全部") + '">+' + rest.length + '</button><span class="more-rest" hidden>' + sep + rest.join(sep) + "</span>" : "";
 function headHtml(n, t) {
   const { fm } = splitFrontmatter(n.text);
   const title = n.page ? n.page.title : (fm.title || baseName(n.path));
@@ -694,24 +797,22 @@ function headHtml(n, t) {
   if (n.page) {
     chips.push(T('<span class="chip ai">AI 整理 · ') + esc(TYPE_ZH[n.page.type] || n.page.type) + "</span>");
     if (n.page.updated) chips.push(T("更新 ") + esc(n.page.updated));
-    if (n.page.aliases.length) chips.push(T("又名 ") + n.page.aliases.slice(0, 6).map(esc).join(T("、")));
+    if (n.page.aliases.length) chips.push(T("又名 ") + n.page.aliases.slice(0, 6).map(esc).join(T("、")) + moreBtn(n.page.aliases.slice(6).map(esc), T("、")));
   } else {
     chips.push(T('<span class="chip">你的筆記</span>'));
-    if (fm.author) chips.push(esc(fm.author.replace(/[\[\]"]/g, "")));
     if (fm.source && /^https?:/.test(fm.source)) chips.push('<a href="' + esc(fm.source) + T('" target="_blank" rel="noopener">原文</a>'));
-    if (fm.pdf) {
-      const rel = attachmentRel(fm.pdf.replace(/^\[\[|\]\]$/g, ""));
-      if (rel) chips.push(attLink(rel, T("原始 PDF")));
+    if (fm.pdf && !(t && t.editing)) {                      // tidying changes how the text is shown: reading only
       chips.push(T('<button class="link-btn" data-act="pdf-layout" title="PDF 轉出來的筆記常有斷行、頁首頁尾和圖中文字。整理只影響顯示，檔案不變。">') + (S.pdfTidy ? T("顯示原始排版") : T("整理排版")) + "</button>");
     }
     if (n.private) chips.push(T('<span class="chip todo" title="日記只留在這台電腦：不送給 Jev，也不會整理進知識庫。">私人日記</span>'));
   }
   const fmm = n.text.match(/^---\n([\s\S]*?)\n---/);         // tags, from the note's properties
   const tags = fmm ? (Props.parse(fmm[1]).find(p => /^tags?$/.test(p.key || "") && p.kind === "list") || { items: [] }).items : [];
-  if (tags.length) chips.push(tags.slice(0, 8).map(x => '<span class="tag">#' + esc(String(x).replace(/^#/, "")) + "</span>").join(" "));
+  const tagHtml = x => '<span class="tag">#' + esc(String(x).replace(/^#/, "")) + "</span>";
+  if (tags.length && n.page) chips.push(tags.slice(0, 8).map(tagHtml).join(" ") + moreBtn(tags.slice(8).map(tagHtml), " "));
   const folder = n.path.split("/").slice(0, -1).filter((x, i) => !(i === 0 && x === "raw"));   // the notes folder goes unsaid
   if (!n.private && folder.length) chips.push("<span>" + esc(folder.join(" / ")) + "</span>");
-  return (renamable ? T('<h1 class="renamable" data-act="rename" title="點一下改名">') : "<h1>") + esc(title) + '</h1><div class="meta">' + chips.join("<span>·</span>") + "</div>" +
+  return (renamable ? T('<h1 class="renamable" data-act="rename" title="點一下改名">') : "<h1>") + esc(title) + '</h1><div class="meta">' + chips.map(c => '<span class="mc">' + c + "</span>").join("") + "</div>" +
     (n.page && n.page.summary ? '<p class="summary">' + esc(n.page.summary) + "</p>" : "");
 }
 
@@ -727,19 +828,24 @@ function bodyHtml(n, full) {
 function renderView() {
   const v = $("#view"), t = tab();
   v.dataset.tab = t ? String(t.id) : "";
+  clearTimeout(renderView.spin);
   if (!t) {
+    v.dataset.shown = ""; panelWait++;
     v.innerHTML = T('<div class="empty"><h2>從左邊打開一篇筆記</h2><p class="muted">⌘／Ctrl＋點擊在新分頁打開。</p></div>');
     $("#panel").innerHTML = T('<div class="panel-empty muted">打開筆記後，這裡會出現連結和建議。</div>');
     return;
   }
-  if (t.kind === "compare") return renderCompare(v, t);
-  if (t.kind === "file") return renderFile(v, t);
-  if (t.loading) { v.innerHTML = '<p class="muted pad"><span class="spin"></span></p>'; return; }
+  if (t.kind === "compare" || t.kind === "file") { v.dataset.shown = ""; return t.kind === "compare" ? renderCompare(v, t) : renderFile(v, t); }
+  if (t.loading) {   // keep the last note on screen while this one loads; a spinner only if it takes over 400ms
+    renderView.spin = setTimeout(() => { if (tab() === t && t.loading) { v.innerHTML = '<p class="muted pad"><span class="spin"></span></p>'; v.dataset.shown = ""; } }, 400);
+    return;
+  }
+  const shown = t.kind + ":" + t.path, isNew = v.dataset.shown !== shown;
   if (t.error) { v.innerHTML = '<p class="muted pad">' + esc(t.error) + "</p>"; return; }
   const n = t.note;
   let tools = "";
-  if (n.editable) tools = '<div class="note-tools">' + (t.editing ? T('<button data-act="preview" class="primary" title="離開編輯（修改會自動儲存）">完成</button><button data-act="revert" title="回到這次開始編輯前的內容">還原這次編輯</button>') :
-    T('<button data-act="edit">編輯</button>') + (t.dirty ? T('<button data-act="save" class="primary">儲存</button><button data-act="revert">放棄修改</button>') : "")) + T('<button data-act="more" class="ghost more" title="更多：版本、刪除">⋯</button>') + '<span class="muted save-msg">' + esc(t.msg || (t.editing ? T("修改會自動儲存 · 拖進或貼上檔案會存成附件") : "")) + "</span></div>";
+  if (n.editable && !t.editing && !S.locked.has(t.path) && !t.peek) { t.editing = true; t.msg = ""; t.editBase = t.editText ?? n.text; }   // editable notes open ready to type in
+  if (n.editable) tools = '<div class="note-tools">' + T('<button data-act="more" class="ghost more" title="更多：版本、刪除">⋯</button>') + '<span class="muted save-msg">' + esc(t.msg || (t.editing ? T("修改會自動儲存 · 拖進或貼上檔案會存成附件") : "")) + "</span></div>";
   if (t.external) tools += T('<div class="banner">這篇在別處被改過。<button data-act="reload">載入新版本</button>（你這裡的修改會不見）</div>');
   v.innerHTML = '<div class="note-head">' + headHtml(n, t) + "</div>" + tools +
     (t.editing ? '<div id="editor" class="editor wys" contenteditable="true" spellcheck="false"></div>' : '<article id="note" class="note">' + bodyHtml(n, t.full) + "</article>");
@@ -750,8 +856,11 @@ function renderView() {
     ed._open = name => { const rel = resolveLink(name) || attachmentRel(name); if (rel) openNote(rel, { newTab: true }); };
     ed.before(Wys.bar(ed, pickAttachments));
   }
-  $(".center").scrollTop = t.scroll || 0;
+  $(".center").scrollTop = t.scroll ?? SCROLL_AT.get(shown) ?? 0;
+  v.dataset.shown = shown;
+  if (isNew) v.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });   // a different note fades in; opacity only, so Reduce Motion keeps it; never blocks clicks or typing
   if (t.renameNow) { t.renameNow = false; startTitleRename(t); }
+  if (S.panelFor === t.path) propCard();                    // reading ↔ editing changes what the card offers
   updateAICtx();
 }
 
@@ -775,7 +884,7 @@ function renderFile(v, t) {
   const info = assetsData && assetsData.files.find(f => f.path === t.path);
   let body;
   if (kind === T("圖片")) body = '<img class="file-img" src="' + u + '" alt="">';
-  else if (kind === "PDF") body = '<iframe class="file-frame" src="' + u + '"></iframe>';
+  else if (kind === "PDF") body = '<iframe class="file-frame" src="' + u + (t.page ? "#page=" + t.page : "") + '"></iframe>';
   else if (kind === T("網頁")) {
     const made = info && info.note;
     body = '<div class="to-note">' + (made
@@ -796,10 +905,38 @@ function renderFile(v, t) {
     (!S.tree.read_only ? T('<span>·</span><a data-act="delete">刪除</a>') : "") + '</div></div><div class="file-body">' + body + "</div>";
 }
 
-function startEdit() {
+function startEdit(focus) {
   const t = tab();
   if (!t || t.kind !== "note" || !t.note || !t.note.editable) return;
-  t.editing = true; t.msg = ""; t.editBase = t.editText ?? t.note.text; renderView(); $("#editor").focus();
+  t.peek = false;
+  if (!t.editing) { t.editing = true; t.msg = ""; t.editBase = t.editText ?? t.note.text; renderView(); }
+  if (focus && $("#editor")) $("#editor").focus();
+}
+// to reading: save what's left, then show the note as text
+async function stopEdit(t) {
+  const ed = tab() === t ? $("#editor") : null;
+  if (t.editing && ed) t.editText = Wys.value(ed);
+  t.editing = false;
+  if (t.dirty && !t.external) await saveTab(t);
+  if (t.editText != null) t.note = Object.assign({}, t.note, { text: t.editText });
+  if (tab() === t) renderView();
+}
+// back to the text from before this editing session (the menu offers it only when there is something to go back to)
+async function revertEdit(t) {
+  if (t.editing) {
+    const now = $("#editor") ? Wys.value($("#editor")) : liveText(t);
+    if (now === t.editBase) return;
+    if (!confirm(T("回到這次開始編輯前的內容？（之前的內容也可以從「版本」找回）"))) return;
+    t.editText = t.editBase; t.dirty = true; t.editing = false;
+    await saveTab(t);
+    t.note = Object.assign({}, t.note, { text: t.editText }); renderView();
+  } else if (!t.dirty || confirm(T("放棄還沒儲存的修改？"))) reloadTab(t);
+}
+function lockSave() { store.set("locked-notes", [...S.locked]); }
+function lockMoved(from, to) { if (S.locked.delete(from)) { S.locked.add(to); lockSave(); } }   // a locked note keeps its lock when renamed or moved
+async function toggleLock(t) {
+  if (S.locked.has(t.path)) { S.locked.delete(t.path); lockSave(); t.peek = false; renderTabbar(); if (tab() === t) renderView(); }
+  else { S.locked.add(t.path); lockSave(); t.peek = false; await stopEdit(t); renderTabbar(); }
 }
 
 let RENAMING = null;           // a rename in flight: a save waits for it, so it goes to the new name
@@ -846,6 +983,7 @@ async function saveTab(t, auto) {
       const d = new Date();
       t.msg = T(auto ? "已自動儲存 " : "已儲存 ") + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
       renderTabbar(); showSaveMsg(t);
+      if (tab() === t && !t.propEdit) propCard();          // not while its form is being typed in
       if (!t.editing) loadPanel(true);
     } catch (e) {
       t.msg = T("沒存成：") + e.message;
@@ -863,6 +1001,7 @@ async function reloadTab(t) {
   try {
     const n = await api("/api/note?path=" + encodeURIComponent(t.path));
     Object.assign(t, { note: n, dirty: false, editText: undefined, external: false });
+    if (t.editing) t.editBase = n.text;
     if (!t.editing) t.msg = "";
     if (tab() === t) { renderTabbar(); renderView(); loadPanel(true); }
   } catch (e) {}
@@ -876,33 +1015,22 @@ $("#view").addEventListener("click", e => {
   const o = e.target.closest("[data-open]");
   if (o) { openNote(o.dataset.open, { newTab: true }); return; }
   if (e.target.closest("[data-show-all]")) { tab().full = true; renderView(); return; }
+  const pk = tab();
+  if (pk && pk.peek && e.target.closest("#note") && !e.target.closest("a, button") && !String(getSelection())) { startEdit(true); return; }   // marks shown from the right column: a click goes back to typing
   const b = e.target.closest("[data-act]");
   if (!b) return;
   const t = tab();
   const act = b.dataset.act;
-  if (act === "edit") startEdit();
-  else if (act === "preview") (async () => {          // Done: save what's left, then show the note
-    const text = Wys.value($("#editor"));
-    t.editText = text; t.editing = false;
-    if (t.dirty && !t.external) await saveTab(t);
-    t.note = Object.assign({}, t.note, { text: t.editText }); renderView();
-  })();
-  else if (act === "save") save();
-  else if (act === "revert" && t.editing) (async () => {   // back to the text from before this editing began
-    const now = Wys.value($("#editor"));
-    if (now === t.editBase) { t.editing = false; t.dirty = false; t.msg = ""; renderView(); return; }
-    if (!confirm(T("回到這次開始編輯前的內容？（之前的內容也可以從「版本」找回）"))) return;
-    t.editing = false; t.editText = t.editBase; t.dirty = true;
-    await saveTab(t);
-    t.note = Object.assign({}, t.note, { text: t.editText }); renderView();
-  })();
-  else if (act === "revert") { if (!t.dirty || confirm(T("放棄還沒儲存的修改？"))) { t.editing = false; reloadTab(t); } }
+  if (act === "save") save();
   else if (act === "reload") reloadTab(t);
   else if (act === "next-hl") nextHighlight();
   else if (act === "delete") deleteFile(t.path);
   else if (act === "more") {
     const r = b.getBoundingClientRect();
-    showMenu(r.right - 180, r.bottom + 4, [{ label: T("以前的版本…"), fn: () => showHistory(t.path) }, { label: T("刪除（移到垃圾桶）"), fn: () => deleteFile(t.path) }]);
+    const ed = $("#editor"), back = t.editing ? (ed ? Wys.value(ed) : liveText(t)) !== t.editBase : t.dirty;
+    const lk = S.locked.has(t.path);
+    showMenu(null, r.bottom + 4, [{ label: (lk ? "✓ " : "") + T("鎖定這篇（唯讀）"), fn: () => toggleLock(t) }, null].concat(back ? [{ label: t.editing ? T("還原這次編輯") : T("放棄修改"), fn: () => revertEdit(t) }] : [],
+      [{ label: T("以前的版本…"), fn: () => showHistory(t.path) }, { label: T("刪除（移到垃圾桶）"), fn: () => deleteFile(t.path) }]), [r.right, r.bottom]);
   }
   else if (act === "history") showHistory(t.path);
   else if (act === "rename") startTitleRename(t);
@@ -994,6 +1122,7 @@ view.addEventListener("paste", e => {
 // ---------- highlight names in a note
 
 let hlIndex = -1;
+const scrollMotion = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");   // Reduce Motion: jump, don't glide
 function highlight(names, root, scroll = true) {
   root = root || $("#note");
   if (!root) return 0;
@@ -1019,14 +1148,14 @@ function highlight(names, root, scroll = true) {
     frag.append(tx.slice(last)); node.replaceWith(frag);
   }
   hlIndex = 0;
-  if (first && scroll) first.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (first && scroll) first.scrollIntoView({ behavior: scrollMotion(), block: "center" });
   return count;
 }
 function nextHighlight() {
   const marks = [...document.querySelectorAll("#view mark.hl")];
   if (!marks.length) return;
   hlIndex = (hlIndex + 1) % marks.length;
-  marks[hlIndex].scrollIntoView({ behavior: "smooth", block: "center" });
+  marks[hlIndex].scrollIntoView({ behavior: scrollMotion(), block: "center" });
 }
 
 // ============================================================ right panel
@@ -1060,13 +1189,13 @@ async function loadPanel(force) {
   if (!t) return;
   if (t.kind === "compare") { renderComparePanel(t); return; }
   if (t.kind === "file") { renderFilePanel(t); return; }
-  if (!t.note) { el.innerHTML = '<p class="muted"><span class="spin"></span></p>'; return; }
+  if (!t.note) { panelSpin('<p class="muted"><span class="spin"></span></p>'); return; }
   const path = t.path;
   if (!force && S.panelFor === path && panelData) return renderPanel(panelData);
-  el.innerHTML = T('<p class="muted"><span class="spin"></span> 找連結…</p>');
+  panelSpin(T('<p class="muted"><span class="spin"></span> 找連結…</p>'));
   let p;
   try { p = await api("/api/panel?path=" + encodeURIComponent(path)); }
-  catch (e) { el.innerHTML = '<p class="muted">' + esc(e.message) + "</p>"; return; }
+  catch (e) { panelWait++; el.innerHTML = '<p class="muted">' + esc(e.message) + "</p>"; return; }
   if (!tab() || tab().path !== path) return;
   S.panelFor = path; panelData = p;
   renderPanel(p);
@@ -1075,8 +1204,9 @@ async function loadPanel(force) {
 
 async function renderFilePanel(t) {
   const el = $("#panel");
-  el.innerHTML = '<p class="muted"><span class="spin"></span></p>';
-  try { await loadAssets(true); } catch (e) { el.innerHTML = '<p class="muted">' + esc(e.message) + "</p>"; return; }
+  panelSpin('<p class="muted"><span class="spin"></span></p>');
+  try { await loadAssets(true); } catch (e) { panelWait++; el.innerHTML = '<p class="muted">' + esc(e.message) + "</p>"; return; }
+  if (tab() === t) panelWait++;
   if (tab() !== t) return;
   const f = assetsData.files.find(x => x.path === t.path);
   const used = f ? f.used_by : [];
@@ -1088,6 +1218,7 @@ async function renderFilePanel(t) {
 }
 
 function renderComparePanel(t) {
+  panelWait++;
   const s = t.s;
   $("#panel").innerHTML = T("<h3>正在比較</h3>") + suggestionCard(s).replace('<button data-compare="' + esc(s.key) + T('">並排比較</button>'), "") +
     T('<div class="note-line">看完兩邊：如果真的衝突，請 AI 在 <a data-path="') + esc(s.topic.path) + '">' + esc(s.topic.title) +
@@ -1095,6 +1226,7 @@ function renderComparePanel(t) {
 }
 
 function renderPanel(p) {
+  panelWait++;
   const el = $("#panel"), isRaw = mine(p.path);
   let html = "";
   const sec = n => { html += (html ? "</div>" : "") + '<div class="psec" data-sec="' + n + '">'; };
@@ -1156,7 +1288,76 @@ function renderPanel(p) {
   el.innerHTML = html;
   const c = $("#check-now");
   if (c) c.onclick = () => runCheck(p.path);
+  propCard();
 }
+
+// ---------- your note's properties as a card at the top of 這篇筆記 (prototype pick 側邊卡, 2026-11-28)
+// Names lead somewhere: the author to their page in the knowledge base, the book to its note, the pages into the PDF.
+// 修改 turns the card into the form; it edits the editor's own properties block (hidden in the note), so changes save
+// and undo like any other edit.
+const propLink = v => { const m = String(v || "").match(/^\[\[([^\]|#^]+)(?:\|([^\]]*))?\]\]$/); return m ? { path: m[1].trim(), name: (m[2] || m[1].split("/").pop()).trim() } : null; };
+function propRows(text) {
+  const m = text.match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return "";
+  const P = {};
+  for (const p of Props.parse(m[1])) if (p.key) P[p.key] = p.kind === "list" ? p.items : p.kind === "text" ? p.value : null;
+  const list = k => [].concat(P[k] || []).map(x => String(x).replace(/^\[\[|\]\]$/g, "").trim()).filter(Boolean);
+  const few = (xs, html, sep) => xs.slice(0, 3).map(html).join(sep) + moreBtn(xs.slice(3).map(html), sep);   // a long list: three, then "+22"
+  const person = a => {
+    const pg = (S.tree.pages || []).find(x => x.type === "entity" && (x.title === a || (x.aliases || []).includes(a)));
+    return pg ? '<button class="prop-link" data-prop-open="' + esc(pg.path) + '" title="' + esc(T("打開知識庫裡的人物頁")) + '">' + esc(a) + "</button>"
+      : '<span title="' + esc(T("知識庫還沒有這個人的頁面")) + '">' + esc(a) + "</span>";
+  };
+  const book = propLink(P.book), pdfL = propLink(P.pdf) || (P.pdf ? { path: String(P.pdf) } : null);
+  const pdf = pdfL ? (pdfL.path.includes("/") ? pdfL.path : attachmentRel(pdfL.path)) : null;
+  const pages = P.pages ? String(P.pages) : "", first = parseInt(pages, 10) || 1;
+  const url = [].concat(P.source || [], P.url || []).find(v => /^https?:\/\//.test(v));
+  const row = (k, v) => v ? "<dt>" + esc(T(k)) + "</dt><dd>" + v + "</dd>" : "";
+  return row("作者", few(list("author"), person, T("、"))) +
+    row("書", book ? '<button class="prop-link" data-prop-open="' + esc(book.path.endsWith(".md") ? book.path : book.path + ".md") + '" title="' + esc(T("打開整本書的筆記")) + '">' + esc(book.name) + "</button>" : "") +
+    row("頁碼", pages ? (pdf ? '<button class="prop-link" data-prop-pdf="' + esc(pdf) + '" data-page="' + first + '" title="' + esc(T("打開 PDF 的第 {n} 頁").replace("{n}", first)) + '">p.' + esc(pages) + "</button>" : "p." + esc(pages)) : "") +
+    row("PDF", pdf && !pages ? '<button class="prop-link" data-prop-pdf="' + esc(pdf) + '" data-page="1">' + esc(baseName(pdf)) + "</button>" : "") +
+    row("發布日期", few(list("published"), esc, T("、"))) +
+    row("原文", url ? '<a class="prop-link" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)) + "</a>" : "") +
+    row("別名", few(list("aliases"), esc, T("、"))) +
+    row("標籤", few(list(P.tags ? "tags" : "tag"), x => '<span class="tag">#' + esc(x.replace(/^#/, "")) + "</span>", " ")) +
+    row("說明", P.description ? esc(String(P.description)) : "");
+}
+function propCard() {
+  const el = $("#panel"), t = tab();
+  if (!el) return;
+  const old = el.querySelector(".prop-card"); if (old) old.remove();
+  if (!t || t.kind !== "note" || !t.note || t.note.page) return;
+  const canEdit = t.editing && $("#editor");
+  if (!canEdit) t.propEdit = false;
+  const rows = t.propEdit ? "" : propRows(liveText(t));
+  if (!rows && !canEdit) return;                            // reading a note without properties: no card
+  const btn = canEdit ? '<button type="button" class="prop-edit">' + esc(t.propEdit ? T("完成") : T("修改")) + "</button>" : "";
+  el.insertAdjacentHTML("afterbegin", '<div class="prop-card' + (t.propEdit ? " editing" : "") + '"><div class="prop-head"><h3>' + esc(T("屬性")) + "</h3>" + btn + "</div>" +
+    (t.propEdit ? '<div class="prop-form"></div>' : rows ? "<dl>" + rows + "</dl>" : '<p class="muted prop-none">' + esc(T("沒有屬性")) + "</p>") + "</div>");
+  if (t.propEdit) {                                         // the form: the editor's own properties block, seen from here
+    const ed = $("#editor"), fm = Wys.propsBlock(ed), box = el.querySelector(".prop-form");
+    fm._pp.open = true; fm._pp.raw = false;
+    Props.mount(box, "", { state: fm._pp, before: () => fm._ppBefore(), after: () => fm._ppAfter(), open: name => ed._open && ed._open(name) });
+    if (!fm._pp.props.some(p => p.key)) { const nb = box.querySelector(".pp-new"); if (nb) nb.click(); }   // none yet: start the first
+  }
+}
+function propEdit(on) {
+  const t = tab(); if (!t) return;
+  t.propEdit = on;
+  if (on && rightHidden()) showRight("note"); else if (on && S.rtab !== "note") showRight("note");
+  propCard();
+}
+async function openPdfAt(rel, page) {
+  await openNote(rel, { newTab: true });
+  const t = S.tabs.find(x => x.path === rel);
+  if (t && t.page !== page) { t.page = page; if (tab() === t) renderView(); }
+}
+document.addEventListener("click", e => {
+  const o = e.target.closest("[data-prop-open]"); if (o) { openNote(o.dataset.propOpen, { newTab: e.metaKey || e.ctrlKey }); return; }
+  const p = e.target.closest("[data-prop-pdf]"); if (p) { openPdfAt(p.dataset.propPdf, +p.dataset.page); return; }
+  if (e.target.closest(".prop-edit")) propEdit(!tab().propEdit);
+});
 
 function noteAttachments(text) {
   const out = new Set();
@@ -1198,7 +1399,8 @@ $("#panel").addEventListener("click", async e => {
   const m = e.target.closest(".mention");
   if (m) {
     if (e.target.closest(".t")) { openNote(m.dataset.path, { newTab: e.metaKey || e.ctrlKey }); return; }
-    if (tab() && tab().editing) { toast(T("預覽模式才能標出位置。")); return; }
+    const ct = tab();
+    if (ct && ct.editing) { ct.peek = true; await stopEdit(ct); }   // marks need the reading view; a click in the note goes back to editing
     if (!highlight(JSON.parse(m.dataset.names))) openNote(m.dataset.path, { newTab: e.metaKey || e.ctrlKey });
   }
 });
@@ -1321,28 +1523,24 @@ document.addEventListener("keydown", e => {
 async function ask(q) {
   if (!q) return;
   const jev = jevUsable();
-  S.results = { loading: true, jev };
-  document.querySelector('.tabs button[data-tab="results"]').hidden = false;
-  S.sideTab = "results"; renderTree();
+  S.results = { loading: true, jev, q };
+  if (L.leftOff) toggleSide("left");                         // the results show in the left column
+  S.sideTab = "results"; $("#filter").value = ""; renderTree(); $("#tree").scrollTop = 0;
   const cached = jev ? JEV_CACHE.get(q) : null;
-  try { S.results = cached && !cached.error ? Object.assign({}, cached) : await api("/api/search?q=" + encodeURIComponent(q) + (jev ? "" : "&mode=bm25")); }
-  catch (e) { S.results = { mode: "bm25", results: [], error: e.message }; }
+  const url = "/api/search?notes=1&q=" + encodeURIComponent(q);
+  try {
+    if (cached && !cached.error) S.results = Object.assign({}, cached, { notes: (await api(url + "&mode=notes")).notes });   // pages already ranked while typing
+    else S.results = await api(url + (jev ? "" : "&mode=bm25"));
+  } catch (e) { S.results = { mode: "bm25", results: [], notes: [], error: e.message }; }
   S.results.q = q;
   if (S.sideTab === "results") renderTree();
 }
 
-function renderJevState() {
-  const el = $("#jev-state");
-  if (!S.tree.jev) { el.className = "jev-state off"; el.textContent = T("沒有連接 Jev：找頁面只比對名稱和關鍵字"); return; }
-  el.className = "jev-state " + (S.jevOn ? "on" : "off");
-  el.innerHTML = T('<button id="jev-toggle" title="Jev 是做小判斷的 AI。關掉後，筆記內容完全不送給 Jev：搜尋改成比對關鍵字，新筆記也不會自動排整理順序。">Jev：') + (S.jevOn ? T("開") : T("關")) + "</button>" +
-    (S.tree.read_only ? T(' <span class="chip">唯讀</span>') : "");
-  $("#jev-toggle").onclick = () => {
-    S.jevOn = !S.jevOn; store.set("jev-on", S.jevOn); renderJevState();
-    api("/api/jev/pause", { paused: !S.jevOn }).catch(() => {});
-    toast(S.jevOn ? T("Jev 開：搜尋、找連結、排整理順序都請 Jev 判斷。") : T("Jev 關：筆記內容不再送給 Jev。搜尋改成比對關鍵字，新筆記不會自動排順序。"));
-    if (panelData && tab() && tab().kind === "note") renderPanel(panelData);
-  };
+function toggleJev() {                                       // from Settings
+  S.jevOn = !S.jevOn; store.set("jev-on", S.jevOn);
+  api("/api/jev/pause", { paused: !S.jevOn }).catch(() => {});
+  toast(S.jevOn ? T("Jev 開：搜尋、找連結、排整理順序都請 Jev 判斷。") : T("Jev 關：筆記內容不再送給 Jev。搜尋改成比對關鍵字，新筆記不會自動排順序。"));
+  if (panelData && tab() && tab().kind === "note") renderPanel(panelData);
 }
 
 // ============================================================ live updates
@@ -1372,7 +1570,7 @@ async function poll() {
     for (const t of S.tabs) {
       if (t.kind !== "note" || !t.note || c.mtimes[t.path] == null) continue;
       if (t.saving || Math.abs(c.mtimes[t.path] - t.note.mtime) < 0.001) continue;   // its own save, in flight
-      if (t.dirty || t.editing) { if (!t.external) { t.external = true; if (tab() === t) renderView(); } }
+      if (t.dirty) { if (!t.external) { t.external = true; if (tab() === t) renderView(); } }
       else reloadTab(t);
     }
   } catch (e) {}
@@ -1384,13 +1582,52 @@ async function poll() {
 
 const L = { left: store.get("w-left", 280), right: store.get("w-right", 340), leftOff: store.get("off-left", false), rightOff: store.get("off-right", false),
   cmp: store.get("w-cmp", 0.5) };
+// Under NARROW px the right column hides itself so the note keeps its room; opening it then lasts until the window widens.
+const NARROW = 1000;
+const isNarrow = () => innerWidth < NARROW;
+function rightHidden() { return L.rightOff || (isNarrow() && !L.peek); }
+let wasNarrow = isNarrow();
+addEventListener("resize", () => { const n = isNarrow(); if (n !== wasNarrow) { wasNarrow = n; L.peek = false; applyLayout(); } });
+// the line you are reading stays put when a column opens, closes or is dragged
+let readAnchor = null;   // reused while you haven't scrolled, so closing and reopening a column comes back exactly
+function grabReadLine() {
+  const c = $(".center"), note = $("#note") || $("#editor");
+  if (!c || !note || c.scrollTop < 1 || !document.caretRangeFromPoint) return null;
+  if (readAnchor && Math.abs(c.scrollTop - readAnchor.scroll) < 1 && readAnchor.node.isConnected) return readAnchor;
+  const bar = $("#tabbar"), top = Math.max(c.getBoundingClientRect().top, bar ? bar.getBoundingClientRect().bottom : 0), x = note.getBoundingClientRect().left + (parseFloat(getComputedStyle(note).paddingLeft) || 0) + 4;   // inside the text, past the editor's padding
+  for (const dy of [24, 36, 52, 76]) {     // the first line you can read, just under the tab bar
+    const rg = document.caretRangeFromPoint(x, top + dy);
+    if (!rg || !note.contains(rg.startContainer)) continue;
+    const n = rg.startContainer;
+    if (n.nodeType === 3 && n.length) {
+      const r = document.createRange(), o = Math.min(rg.startOffset, n.length - 1);
+      r.setStart(n, o); r.setEnd(n, o + 1);
+      const b = r.getBoundingClientRect();
+      if (b.height) return { box: r, node: n, y: b.top };   // keep the node: a range moves elsewhere when the note re-renders
+    } else {
+      const el = n.nodeType === 1 ? n : n.parentElement;
+      if (el && el !== note) return { box: el, node: el, y: el.getBoundingClientRect().top };
+    }
+  }
+  return null;
+}
+function holdReadLine(a) {
+  if (!a) return;
+  const c = $(".center");
+  c.scrollTop += a.box.getBoundingClientRect().top - a.y;   // the page scrolls in whole pixels: within 1px
+  readAnchor = Object.assign(a, { scroll: c.scrollTop });
+}
+let slideGen = 0;
 function applyLayout() {
+  const anchor = slideGen ? null : grabReadLine();     // while a column slides, the slide holds the line itself
   const c = $("#cols");
-  c.style.setProperty("--lw", (L.leftOff ? 0 : L.left) + "px");
-  c.style.setProperty("--rw", (L.rightOff ? 0 : L.right) + "px");
-  c.classList.toggle("left-off", L.leftOff); c.classList.toggle("right-off", L.rightOff);
-  document.documentElement.style.setProperty("--cmp-a", (L.cmp * 100).toFixed(1) + "%");
+  // set on the grid itself, not through an inherited variable: a variable makes every row in the tree recompute its style on each drag frame
+  c.style.gridTemplateColumns = (L.leftOff ? 0 : L.left) + "px 5px minmax(0, 1fr) 5px " + (rightHidden() ? 0 : L.right) + "px";
+  c.classList.toggle("left-off", L.leftOff); c.classList.toggle("right-off", rightHidden());
+  const cmpA = (L.cmp * 100).toFixed(1) + "%";
+  if (cmpA !== applyLayout.cmpA) { applyLayout.cmpA = cmpA; document.documentElement.style.setProperty("--cmp-a", cmpA); }   // only when the compare split moves
   if (typeof syncToggles === "function") syncToggles();
+  holdReadLine(anchor);
 }
 function saveLayout() {
   store.set("w-left", L.left); store.set("w-right", L.right); store.set("off-left", L.leftOff); store.set("off-right", L.rightOff); store.set("w-cmp", L.cmp);
@@ -1421,16 +1658,47 @@ $("#view").addEventListener("pointerdown", e => {
   dragGutter(g, e, ev => { L.cmp = Math.min(Math.max((ev.clientX - box.left) / box.width, 0.2), 0.8); applyLayout(); });
 });
 $("#view").addEventListener("dblclick", e => { if (e.target.closest(".cmp-g")) { L.cmp = 0.5; applyLayout(); saveLayout(); } });
-function toggleSide(side) { L[side + "Off"] = !L[side + "Off"]; applyLayout(); saveLayout(); }
+function toggleSide(side) {
+  const slide = !matchMedia("(prefers-reduced-motion: reduce)").matches && innerWidth > 760;
+  const cols = $("#cols"), off = () => (side === "left" ? L.leftOff : rightHidden()), closing = !off();
+  const anchor = slide ? grabReadLine() : null, gen = slide ? ++slideGen : 0;   // no slide: applyLayout holds the line itself
+  const col = $(side === "left" ? ".left" : ".right");
+  if (slide) {
+    cols.style.transition = "grid-template-columns 180ms cubic-bezier(0.23, 1, 0.32, 1)"; document.body.classList.add("sliding");   // the user chose this over instant (prototype, 2026-11-28)
+    // like Notion: the column keeps its full width and slides behind the edge instead of being squeezed (left hugs its right edge)
+    col.style.width = L[side] + "px"; col.style.justifySelf = side === "left" ? "unsafe end" : "start";
+  }
+  if (side === "right" && isNarrow()) { if (L.rightOff) L.rightOff = false; L.peek = rightHidden(); }
+  else L[side + "Off"] = !L[side + "Off"];
+  applyLayout(); saveLayout();
+  if (!slide) return;
+  if (closing) cols.classList.remove(side + "-off");      // stay visible while it slides shut
+  const end = performance.now() + 190;
+  const finish = () => {
+    if (gen !== slideGen) return;                          // a newer toggle took over (CSS retargets from where it is), or already done
+    cols.style.transition = ""; document.body.classList.remove("sliding");
+    // both columns: a slide of the other column that this one took over never ran its own finish
+    for (const c of document.querySelectorAll("#cols > .left, #cols > .right")) c.style.width = c.style.justifySelf = "";
+    cols.classList.toggle("left-off", L.leftOff); cols.classList.toggle("right-off", rightHidden());
+    slideGen = 0; holdReadLine(anchor);
+  };
+  const step = () => {
+    if (gen !== slideGen) return;
+    holdReadLine(anchor);
+    if (performance.now() < end) requestAnimationFrame(step); else finish();
+  };
+  requestAnimationFrame(step);
+  setTimeout(finish, 260);                                 // frames pause in a hidden window; the slide still ends
+}
 $("#toggle-left").onclick = () => toggleSide("left");
 $("#toggle-right").onclick = () => toggleSide("right");
-$("#view-btn").onclick = () => showViewSettings();
 document.addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && (e.key === "\\" || e.code === "Backslash")) { e.preventDefault(); toggleSide(e.shiftKey ? "right" : "left"); }
 });
 function syncToggles() {
-  $("#toggle-left").classList.toggle("on", !L.leftOff); $("#toggle-right").classList.toggle("on", !L.rightOff);
-  $("#toggle-left").setAttribute("aria-pressed", String(!L.leftOff)); $("#toggle-right").setAttribute("aria-pressed", String(!L.rightOff));
+  $("#toggle-left").classList.toggle("on", !L.leftOff); $("#toggle-right").classList.toggle("on", !rightHidden());
+  $("#toggle-left").setAttribute("aria-pressed", String(!L.leftOff)); $("#toggle-right").setAttribute("aria-pressed", String(!rightHidden()));
+  railSync();
 };
 applyLayout();
 
@@ -1444,13 +1712,10 @@ applyLayout();
   $("#vault-where").classList.toggle("prot", !!S.tree.protected);
   $("#brand").title = T("正在使用：") + where + (S.tree.protected ? T("\n這個筆記庫在 protected.txt 裡：只能看，不能改。") : "") + T("\n點一下切換筆記庫");
   document.title = S.tree.vault + " · Lumen";
-  renderJevState();
-  $("#journal-btn").hidden = $("#new-btn").hidden = !!S.tree.read_only;
   if (!["journal", "raw", "assets", "wiki"].includes(S.sideTab)) S.sideTab = "raw";
   renderTree();
   NAV.i = (history.state && history.state.i) || 0;
   if (history.state && history.state.tab != null) history.replaceState(Object.assign({}, history.state, { tab: null }), "");
-  renderNav();
   const h = decodeURIComponent(location.hash.slice(1));
   if (h) openNote(h);
   poll();
@@ -1468,7 +1733,6 @@ async function newNote(dir) {
     if (t) { t.renameNow = true; renderView(); }
   } catch (e) { toast(T("沒辦法新增：") + e.message); }
 }
-$("#new-btn").onclick = () => newNote();
 
 // the title of a note whose title is its file name: click, type, Enter
 function startTitleRename(t) {
@@ -1518,6 +1782,7 @@ async function renameJob(path, name) {
   try {
     const r = await api("/api/rename", { path, name });
     if (!r.renamed) return;
+    lockMoved(path, r.path);
     for (const t of S.tabs) if (t.path === path) {
       t.path = r.path; t.title = t.kind === "note" ? baseName(r.path) : r.path.split("/").pop();
       if (t.note) { t.note = Object.assign({}, t.note, { path: r.path }); reloadTab(t); }   // its `title:` may have changed
@@ -1643,7 +1908,7 @@ function renderStart() {
   el.innerHTML = '<div class="start-card">' + (v.current ? T('<button class="start-close" data-s="close" title="回到筆記">×</button>') : "") +
     "<h1>" + (v.current ? T("切換筆記庫") : T("歡迎使用 Lumen")) + "</h1>" +
     T('<p class="muted">筆記庫就是電腦上的一個資料夾，裡面放你的筆記（.md 檔）。Obsidian 的筆記庫也能直接打開。AI 不會改你的筆記；它整理出來的頁放在這個資料夾裡的 <code>wiki</code> 子資料夾。</p>') +
-    (rows ? T('<div class="group">最近用過</div><div class="vault-list">') + rows + "</div>" : "") +
+    (rows ? T('<div class="group">最近用過') + (v.vaults.some(x => x.path !== v.current) ? T('<button class="link-btn" data-forget-all="1" title="資料夾本身不動">清空清單</button>') : "") + '</div><div class="vault-list">' + rows + "</div>" : "") +
     '<div class="start-acts"><button data-s="create" class="' + (mode === "create" ? "primary" : "") + T('">＋ 建立新的筆記庫</button><button data-s="open" class="') + (mode === "open" ? "primary" : "") + T('">打開一個資料夾…</button></div>') +
     '<div id="start-pane"></div></div>';
 }
@@ -1679,6 +1944,7 @@ async function switchVault(action, body) {
 $("#start").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.openVault) return switchVault("/api/vault/open", { path: b.dataset.openVault });
+  if (b.dataset.forgetAll) { await api("/api/vault/forget", { all: true }); startState.v = await api("/api/vaults"); renderStart(); return; }
   if (b.dataset.forget) { await api("/api/vault/forget", { path: b.dataset.forget }); startState.v = await api("/api/vaults"); renderStart(); return; }
   if (b.dataset.browse) return browse(b.dataset.browse);
   const s = b.dataset.s;
@@ -1701,7 +1967,7 @@ $("#brand").addEventListener("click", async e => {
   try { v = await api("/api/vaults"); } catch (err) { return; }
   const r = $("#brand").getBoundingClientRect();
   // only what matters now: this vault and the last few others (same-named ones show their folder), one row for
-  // the rest; the languages behind one row
+  // the rest. Display, language, Jev and connecting AI live in Settings (the gear at the bottom of the rail).
   const recent = v.vaults.filter(x => x.exists && x.path !== v.current).slice(0, 3);
   const cur = v.vaults.find(x => x.path === v.current);
   const shown = (cur ? [cur] : []).concat(recent);
@@ -1710,14 +1976,8 @@ $("#brand").addEventListener("click", async e => {
   const items = shown.map(x => ({ label: (x.path === v.current ? "✓ " : T("　 ")) + x.name + (dup(x.name) ? "（" + where(x) + "）" : ""),
     fn: () => x.path !== v.current && switchVault("/api/vault/open", { path: x.path }) }));
   items.push({ label: T("　 ") + T("其他筆記庫…"), fn: () => showStart() }, null,
-    { label: T("✦ 連接 AI…"), fn: () => showConnect() },
-    { label: T("✦ 請 AI 檢查知識庫…"), fn: () => startAgent("lint", {}) },
-    { label: T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) }, null,
-    { label: T("顯示設定…"), fn: () => showViewSettings() },
-    { label: T("語言") + T("：") + LANGS[LANG] + " ›", fn: () => setTimeout(() => showMenu(r.left, r.bottom + 4, [
-      ...Object.entries(LANGS).map(([k, name]) => ({ label: (k === LANG && chosenLang() ? "✓ " : T("　 ")) + name, fn: () => k !== LANG && setLang(k) })),
-      null, { label: (chosenLang() ? T("　 ") : "✓ ") + T("跟隨系統"), fn: () => chosenLang() && setLang("") }]), 0) });
-  showMenu(r.left, r.bottom + 4, items);
+    { label: T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
+  showMenu(r.right + 6, r.top, items, [r.right, r.top + r.height / 2], false, $("#brand"));   // the vault sits in the rail: the menu opens beside it
 });
 
 // ============================================================ ask AI (Claude Code, answers only)
@@ -1801,11 +2061,12 @@ function questionLike(raw) {
 }
 
 function showRight(name) {
-  if (L.rightOff) toggleSide("right");
+  if (rightHidden()) toggleSide("right");
   S.rtab = name;
   document.querySelectorAll(".rtabs button").forEach(b => b.classList.toggle("on", b.dataset.rtab === name));
   $("#panel").hidden = name !== "note"; $("#ai").hidden = name !== "ai";
   if (name === "ai") { if (!$("#ai").innerHTML) renderAI(); updateAICtx(); }
+  railSync();
 }
 document.querySelector(".rtabs").addEventListener("click", e => { const b = e.target.closest("[data-rtab]"); if (b) showRight(b.dataset.rtab); });
 
@@ -1910,22 +2171,31 @@ function planHtml(plan) {
   if (plan.notes) h += T('<h4>其他說明</h4><p class="muted">') + esc(plan.notes) + "</p>";
   return h + "</div>";
 }
+const AG_SEEN = new Map();   // turn id → status last rendered; a new stage (plan ready, done) enters once
+const AG_ENTER = new Map();  // turn id → time the entrance started: renders in the same moment (pollAgent renders twice) keep it
 function agentHtml(t) {
   const name = { ingest: T("整理筆記"), analysis: T("存進知識庫"), lint: T("檢查知識庫") }[t.task] || T("工作");
   let h = '<div class="ai-turn ag"><div class="ai-q">✦ ' + esc(TS(t.label) || name) + "</div>";
+  const prev = AG_SEEN.get(t.id); AG_SEEN.set(t.id, t.status);
+  if (prev !== undefined && prev !== t.status && (t.status === "waiting" || t.status === "done")) AG_ENTER.set(t.id, performance.now());
+  const enter = performance.now() - (AG_ENTER.get(t.id) || -1e9) < 32;   // within one frame of the stage change; later re-renders don't replay it
+  const open = () => '<div class="ag-stage' + (enter ? " ag-enter" : "") + '">';
   if (t.model) h += '<div class="ai-ctxline">' + esc(cap(t.model)) + T("，") + esc(EFFORT_NAME[t.effort] || t.effort) + (t.jev ? T(" · Jev 開") : T(" · Jev 關")) + "</div>";
   h += '<div class="ai-a">';
   if (t.status === "starting") h += T('<div class="muted"><span class="spin"></span> 準備…</div>');
   if (t.status === "planning") h += T('<div class="muted"><span class="spin"></span> AI 正在讀這篇，規劃怎麼整理…</div>');
   h += stepsHtml(t, "plan");
+  let s1 = h.length;
   if (t.message) h += md(t.message);
   if (t.plan !== undefined && t.status !== "planning" && t.status !== "starting" && t.task && (t.message || t.plan)) h += planHtml(t.plan);
   if (t.status === "waiting") h += T('<p class="note-line">上面是 AI 打算怎麼做，還沒動手。想改的話寫在下面，不寫也可以。</p><textarea class="ag-note" rows="2" placeholder="例如：不要新增 X 頁；整篇都讀"></textarea>') +
     '<div class="ai-acts"><button class="primary" data-ag-go="' + esc(t.id) + T('">開始整理</button><button data-ag-cancel="') + esc(t.id) + T('">取消</button></div>') +
     T('<p class="muted small">AI 只會改知識庫裡的頁，不會動你的筆記。做完會列出改了哪些頁，不滿意可以全部還原。</p>');
+  if (t.status === "waiting") h = h.slice(0, s1) + open() + h.slice(s1) + "</div>";
   if (t.status === "acting") h += T('<div class="muted"><span class="spin"></span> AI 正在寫摘要、補進相關的頁…</div>');
   h += stepsHtml(t, "act");
   if (t.status === "acting" && t.live) h += '<div class="muted small">' + esc(t.live.slice(-200)) + "</div>";
+  let s2 = h.length;
   if (t.status === "done" || ((t.status === "stopped" || t.status === "error") && (t.changes || []).length)) {
     if (t.report && t.status === "done") h += md(t.report);
     const ch = t.changes || [];
@@ -1939,6 +2209,7 @@ function agentHtml(t) {
     h += T('<p class="muted small">這篇很長，一次整理一部分（第 ') + (t.part.i + 1) + T(" 部分，共 ") + t.part.n + T("），每部分的重點抓得比整篇一次完整。</p>") +
       '<div class="ai-acts"><button class="primary" data-ag-next="' + esc(t.part.path) + '" data-ag-part="' + t.part.next.i + T('">整理下一部分：') + esc(t.part.next.name) + "</button></div>";
   else if (t.status === "done" && t.part && !t.part.next) h += T('<p class="muted small">這篇的 ') + t.part.n + T(" 個部分都整理過了。</p>");
+  if (t.status === "done") h = h.slice(0, s2) + open() + h.slice(s2) + "</div>";
   if (t.status === "error") h += T('<div class="banner">沒有完成：') + esc(TS(t.error || "")) + (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機打 <code>claude</code> 登入後再試。") : "") + "</div>";
   if (t.status === "stopped") h += T('<div class="ai-meta">已停止。') + ((t.changes || []).length ? "" : "") + "</div>";
   if (t.status === "cancelled") h += T('<div class="ai-meta">沒有執行。</div>');
@@ -2010,7 +2281,7 @@ function renderAI() {
     '<div class="ai-conv" id="ai-conv">' + conv + "</div>" +
     '<div class="ai-composer"><div id="ai-at" class="ai-at" hidden></div><div id="ai-ctx" class="ai-ctx"></div>' +
     T('<textarea id="ai-input" rows="2" placeholder="接著問…（Enter 送出，Shift+Enter 換行，@ 加入檔案）"></textarea>') +
-    T('<div class="ai-send-row"><select id="ai-model" title="回答用的模型">') + aiModels().map(([v, l]) => '<option value="' + v + '"' + (v === aiModel() ? " selected" : "") + ">" + l + "</option>").join("") +
+    T('<div class="ai-send-row"><select id="ai-model" title="回答用的模型">').replace('<div class="ai-send-row">', '<div class="ai-send-row"><button class="ai-opt" id="ai-opt" type="button"></button>') + aiModels().map(([v, l]) => '<option value="' + v + '"' + (v === aiModel() ? " selected" : "") + ">" + l + "</option>").join("") +
     "</select>" +
     T('<select id="ai-effort" title="AI 回答前要想多久。選「自動」時，照你在問題裡的要求；沒說的話，由 Jev 依問題難度決定。">') + AI_EFFORTS.map(([v, l]) => '<option value="' + v + '"' + (v === aiEffort() ? " selected" : "") + ">" + l + "</option>").join("") +
     T('</select><button class="primary" id="ai-send">送出</button></div><div id="ai-sends" class="muted"></div></div>');
@@ -2031,6 +2302,7 @@ function updateAICtx() {
     att.map(a => '<span class="chip ctx at">@' + esc(a.title) + ' <button data-at-off="' + esc(a.path) + T('" title="不要用這個檔案當背景">×</button></span>')).join("");
   $("#ai-sends").textContent = T("會送給 ") + (isGpt(aiModel()) ? "ChatGPT" : "Claude") + T("：問題、相關的頁") + (ctx && !ctx.private ? T("、背景筆記") : "") +
     (att.length ? T("、@ 的檔案") : "") + T("、這段對話。日記不送。");
+  aiOptLabel();
 }
 
 $("#ai").addEventListener("click", e => {
@@ -2399,3 +2671,74 @@ async function connectClick(e) {
     store.set("connect-seen", true);
   } catch (e) {}
 })();
+
+// ============================================================ rail: the strip on the far left
+// One button per place (journal, notes, files, wiki), asking AI and settings; the vault sits on top. Each place's
+// own action (today's entry, a new note, checking the wiki) sits in the left column's header, not in a shared "+".
+// Clicking the place you're already in folds the left column, like most editors. (Chosen in the prototype, 2026-11-28.)
+function railSync() {
+  const rail = $("#rail");
+  if (!rail || !S.tree) return;
+  rail.querySelectorAll("[data-go]").forEach(b => {
+    const g = b.dataset.go, on = g === "ai" ? !rightHidden() && S.rtab === "ai" : !L.leftOff && S.sideTab === g;
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+  });
+  $("#lhead-name").textContent = { journal: T("日記"), raw: T("筆記"), assets: T("附件"), wiki: T("知識庫"), results: T("搜尋") }[S.sideTab] || "";
+  const act = { journal: [T("＋ 今天"), T("打開今天的日記，沒有就照模板建立")], raw: [T("＋ 新筆記"), T("在筆記最上層新增一篇（右鍵點資料夾可以加在那裡）")],
+    wiki: [T("✦ 檢查"), T("請 AI 檢查知識庫：矛盾、斷掉的連結、缺的頁")] }[S.sideTab];
+  const b = $("#lhead-act");
+  b.hidden = !act || !!S.tree.read_only;
+  if (act) { b.textContent = act[0]; b.title = act[1]; }
+}
+$("#rail").addEventListener("click", e => {
+  const b = e.target.closest("[data-go]");
+  if (!b) return;
+  const go = b.dataset.go;
+  if (go === "ai") { if (!rightHidden() && S.rtab === "ai") toggleSide("right"); else showRight("ai"); return; }
+  if (!L.leftOff && S.sideTab === go) { toggleSide("left"); return; }
+  if (L.leftOff) toggleSide("left");
+  if (S.sideTab !== go) setSideTab(go);
+  railSync();
+});
+$("#lhead-act").onclick = () => {
+  if (S.sideTab === "journal") openToday();
+  else if (S.sideTab === "raw") newNote();
+  else if (S.sideTab === "wiki") startAgent("lint", {});
+};
+// Settings: how it looks, the language, Jev, connecting AI. Nothing about files or vaults.
+$("#set-btn").onclick = e => {
+  const r = e.currentTarget.getBoundingClientRect(), at = items => showMenu(r.right + 6, r.top, items, [r.right, r.top + r.height / 2]);
+  const lang = () => at(Object.entries(LANGS).map(([k, name]) => ({ label: (k === LANG && chosenLang() ? "✓ " : T("　 ")) + name, fn: () => k !== LANG && setLang(k) }))
+    .concat([null, { label: (chosenLang() ? T("　 ") : "✓ ") + T("跟隨系統"), fn: () => chosenLang() && setLang("") }]));
+  const items = [{ label: T("外觀…"), fn: () => showViewSettings() }, { label: T("語言") + T("：") + LANGS[LANG] + " ›", fn: () => setTimeout(lang, 0) }, null];
+  if (S.tree && S.tree.jev) items.push({ label: S.jevOn ? T("Jev：開，點一下關掉") : T("Jev：關，點一下打開"), fn: toggleJev });
+  items.push({ label: T("連接 AI…"), fn: () => showConnect() });
+  at(items);
+};
+// The AI box's one options button: model and thinking, with what gets sent in its tooltip
+function aiOptLabel() {
+  const b = $("#ai-opt"), m = $("#ai-model"), ef = $("#ai-effort");
+  if (!b || !m || !ef) return;
+  const name = sel => (sel.options[sel.selectedIndex] || { textContent: "" }).textContent;
+  b.textContent = name(m).replace(/（.*?）|\(.*?\)/g, "").trim() + " · " + name(ef) + " ▾";
+  b.title = $("#ai-sends").textContent;
+}
+$("#ai").addEventListener("click", e => {
+  const b = e.target.closest("#ai-opt");
+  if (!b) return;
+  const m = $("#ai-model"), ef = $("#ai-effort"), r = b.getBoundingClientRect();
+  const pick = (sel, v) => { sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); aiOptLabel(); };
+  const opts = sel => [...sel.options].map(o => ({ label: (o.selected ? "✓ " : T("　 ")) + o.textContent, fn: () => pick(sel, o.value) }));
+  showMenu(r.left, r.top, opts(m).concat([null], opts(ef)), [r.left + r.width / 2, r.top]);
+  const menu = $("#menu");   // the box sits at the bottom of the window: open upward, growing out of the button
+  menu.style.top = Math.max(8, r.top - menu.offsetHeight - 4) + "px";
+  menu.style.transformOrigin = Math.round(r.left + r.width / 2 - menu.offsetLeft) + "px 100%";
+});
+railSync();
+
+// Narrow windows: side columns sit over the note, so tapping the note closes them, and they start closed
+const SMALL = matchMedia("(max-width: 760px)");
+function narrowClose() { if (!L.leftOff) toggleSide("left"); if (!rightHidden()) toggleSide("right"); }
+$(".center").addEventListener("pointerdown", () => { if (SMALL.matches) narrowClose(); });
+SMALL.addEventListener("change", () => { if (SMALL.matches) narrowClose(); });
+if (SMALL.matches) narrowClose();
