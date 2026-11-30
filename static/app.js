@@ -1440,18 +1440,39 @@ function quickScore(e, q) {
 
 // With Jev on, a pause in typing (0.45 s) asks Jev too; its answer replaces the list's top group.
 const JEV_CACHE = new Map();
-let jevTimer, jevSeq = 0;
+// the same words with other marks, width or capitals are the same question (the server files answers the same way)
+const jevKey = s => { const t = s.normalize("NFKC").toLowerCase().replace(/[，。、！？；：…「」『』《》〈〉“”‘’"(),!?;:]|\.(?=\s|$)/g, " ").split(/\s+/).filter(Boolean).join(" ").replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g, "$1"); return t || s.trim(); };
+// each box numbers its searches, so the server can drop what it has not sent yet for words that have since changed
+const JTURN = { id: Math.random().toString(36).slice(2, 10), n: {}, busy: {} };
+async function jevTurn(box, run) {
+  const n = JTURN.n[box] = (JTURN.n[box] || 0) + 1, name = JTURN.id + "-" + box;
+  JTURN.busy[box] = n;
+  try { return await run(name, n); } finally { if (JTURN.busy[box] === n) delete JTURN.busy[box]; }
+}
+function jevStop(box) {
+  if (!JTURN.busy[box]) return;
+  delete JTURN.busy[box];
+  api("/api/search/stop", { box: JTURN.id + "-" + box, turn: ++JTURN.n[box] }).catch(() => {});
+}
+const jevSearch = (box, url) => jevTurn(box, (name, n) => api(url + "&box=" + name + "&turn=" + n));
+const jevKeep = r => r && !r.error && r.mode === "jev";        // only an answer is remembered, never a failure
+let jevFail = null;                                            // the last failure, shown until the words change
+let jevTimer, jevSeq = 0, jevAsked = "";
 const jevReady = raw => jevUsable() && raw.length >= (/[\u3400-\u9fff]/.test(raw) ? 2 : 3);
 function jevQuick(raw) {
   clearTimeout(jevTimer);
-  if (!jevReady(raw) || JEV_CACHE.has(raw)) return;
+  if (jevFail && jevFail.raw !== raw) jevFail = null;
+  if (jevAsked !== jevKey(raw)) jevStop("top");
+  if (!jevReady(raw) || JEV_CACHE.has(jevKey(raw)) || jevFail || JTURN.busy.top) return;
   jevTimer = setTimeout(async () => {
     const seq = ++jevSeq;
+    jevAsked = jevKey(raw);
     let r;
-    try { r = await api("/api/search?q=" + encodeURIComponent(raw)); } catch (e) { r = { error: e.message }; }
-    JEV_CACHE.set(raw, r);
+    try { r = await jevSearch("top", "/api/search?q=" + encodeURIComponent(raw)); } catch (e) { r = { error: e.message }; }
+    if (jevKeep(r)) JEV_CACHE.set(jevKey(raw), r);
+    else if (r.mode !== "stale" && input.value.trim() === raw) jevFail = Object.assign({ raw }, r);
     if (JEV_CACHE.size > 50) JEV_CACHE.delete(JEV_CACHE.keys().next().value);
-    if (seq === jevSeq && input.value.trim() === raw && document.activeElement === input) renderQuick(true);
+    if (r.mode !== "stale" && seq === jevSeq && jevKey(input.value.trim()) === jevKey(raw) && document.activeElement === input) renderQuick(true);
   }, 450);
 }
 
@@ -1461,7 +1482,7 @@ function renderQuick(keepSel) {
   quickSel = -1;
   if (!q) { quick.hidden = true; return; }
   const hits = QINDEX.map(e => quickScore(e, q)).filter(Boolean).sort((a, b) => b.score - a.score);
-  const useJev = jevReady(raw), jr = useJev ? JEV_CACHE.get(raw) : null;
+  const useJev = jevReady(raw), jr = useJev ? JEV_CACHE.get(jevKey(raw)) || (jevFail && jevFail.raw === raw ? jevFail : null) : null;
   const wiki = hits.filter(h => h.e.kind === "wiki").slice(0, useJev ? 4 : 7), notes = hits.filter(h => h.e.kind !== "wiki").slice(0, useJev ? 3 : 5);
   const row = h => '<div class="qi" data-path="' + esc(h.e.path) + '"><span class="qt">' + esc(h.e.title) + "</span>" +
     (h.via ? '<span class="via">' + esc(h.via) + "</span>" : "") + '<span class="muted">' +
@@ -1526,7 +1547,7 @@ async function ask(q) {
   S.results = { loading: true, jev, q };
   if (L.leftOff) toggleSide("left");                         // the results show in the left column
   S.sideTab = "results"; $("#filter").value = ""; renderTree(); $("#tree").scrollTop = 0;
-  const cached = jev ? JEV_CACHE.get(q) : null;
+  const cached = jev ? JEV_CACHE.get(jevKey(q)) : null;
   const url = "/api/search?notes=1&q=" + encodeURIComponent(q);
   try {
     if (cached && !cached.error) S.results = Object.assign({}, cached, { notes: (await api(url + "&mode=notes")).notes });   // pages already ranked while typing
@@ -1548,7 +1569,7 @@ function toggleJev() {                                       // from Settings
 async function refreshTree() {
   const t = await api("/api/tree");
   const first = !S.tree; S.tree = t; window.TREE = t;
-  if (first && !AI.turns.length) { const last = store.get(lastChatKey(), null); if (last) openChat(last); }
+  if (first && !AI.turns.length) { const last = store.get(lastChatKey(), null); (last ? openChat(last) : Promise.resolve()).then(() => api("/api/agent/running")).then(r => resumeAgent(r.id)).catch(() => {}); }
   // the switch lives in the app's settings; the first time, it takes the state this browser had
   if (typeof t.jev_paused === "boolean") S.jevOn = !t.jev_paused;
   else if (t.jev) api("/api/jev/pause", { paused: !S.jevOn }).catch(() => {});
@@ -2008,6 +2029,7 @@ function saveChat() {
 async function openChat(id) {
   try {
     const c = await api("/api/chat?id=" + encodeURIComponent(id));
+    if (id !== AI.id) AI.turns.forEach(leave);
     AI.turns = (c.turns || []).map(t => Object.assign(t, { restored: true }));
     AI.id = id; AI.saved = id + JSON.stringify(c.turns); AI.list = null; AI.ctx = undefined; AI.attach = [];
     store.set(lastChatKey(), id);
@@ -2025,24 +2047,28 @@ function chatListHtml() {
     esc(c.title || T("（沒有標題）")) + '</span><span class="muted small">' + when(c.updated) + "</span></button>" +
     '<button class="ghost chat-del" data-chat-del="' + esc(c.id) + T('" title="刪除這段對話（移到垃圾桶）">×</button></div>')).join("") + "</div>";
 }
-const CLAUDE_MODELS = [["auto", T("Claude：自動（Jev 選）")], ["haiku", T("Claude Haiku：快、省")], ["sonnet", T("Claude Sonnet：一般")], ["opus", T("Claude Opus：最強、最耗額度")]];
+const CLAUDE_MODELS = [["auto", T("Claude：自動（Jev 選）")], ["haiku", T("Claude Haiku：快、省")], ["sonnet", T("Claude Sonnet：一般")], ["opus", T("Claude Opus：深入、耗額度")], ["fable", T("Claude Fable：最強、最耗額度")]];
 const GPT_TIER = { fast: T("快、省"), balanced: T("一般"), strong: T("最強、最耗額度") };
 let GPT_MODELS = [];          // the models the user's ChatGPT plan offers, from its catalogue (costs no usage)
 const isGpt = m => String(m || "").startsWith("chatgpt");
-const CONN = { known: false, claude: false, chatgpt: false };   // which AIs are connected: the menu offers only those
+const CONN = { known: false, claude: false, chatgpt: false, fable: false, extra: false };   // fable: this Claude plan can use it (the server says)   // which AIs are connected: the menu offers only those
 function setConn(st) {
-  const was = CONN.known + "," + CONN.claude + "," + CONN.chatgpt;
-  Object.assign(CONN, { known: true, claude: !!st.claude.connected, chatgpt: !!st.chatgpt.connected });
-  if (was !== CONN.known + "," + CONN.claude + "," + CONN.chatgpt && $("#ai-model")) renderAI();
+  const was = CONN.known + "," + CONN.claude + "," + CONN.chatgpt + "," + CONN.fable + "," + CONN.extra;
+  Object.assign(CONN, { known: true, claude: !!st.claude.connected, chatgpt: !!st.chatgpt.connected, fable: !!st.claude.fable, extra: !!st.claude.fable_extra });
+  if (!CONN.fable && aiModel() === "fable") setPref("aiModel", "auto");        // the plan can't use it: back to 自動
+  if (was !== CONN.known + "," + CONN.claude + "," + CONN.chatgpt + "," + CONN.fable + "," + CONN.extra && $("#ai-model")) renderAI();
 }
 function aiModels() {
   const gpt = [["chatgpt", T("ChatGPT：自動（Jev 選）")]].concat(GPT_MODELS.map(m =>
     ["chatgpt:" + m.slug, "ChatGPT " + m.name + T("：") + GPT_TIER[m.tier] + (m.legacy ? T("（舊版）") : "")]));
   if (CONN.known && !CONN.claude && !CONN.chatgpt) return [[aiModel(), T("還沒連接 AI")]];
-  const all = (!CONN.known || CONN.claude ? CLAUDE_MODELS : []).concat(!CONN.known || CONN.chatgpt ? gpt : []);
+  const all = (!CONN.known || CONN.claude ? claudeModels() : []).concat(!CONN.known || CONN.chatgpt ? gpt : []);
   if (!all.some(([v]) => v === aiModel()) && isGpt(aiModel()) && CONN.chatgpt) all.push([aiModel(), "ChatGPT " + aiModel().slice(8)]);
   return all;
 }
+// Fable is listed only for a plan that can use it, as ChatGPT's models are listed from the plan's own catalogue
+const usableModel = () => aiModel() === "fable" && !CONN.fable ? "auto" : aiModel();      // a saved Fable the plan can't use is 自動
+const claudeModels = () => CLAUDE_MODELS.filter(([v]) => v !== "fable" || CONN.fable).map(([v, l]) => [v, v === "fable" && CONN.extra ? T("Claude Fable：最強、可能另外收費") : l]);
 async function loadGptModels() {
   try { GPT_MODELS = (await api("/api/connect/chatgpt/models")).list || []; } catch (e) { GPT_MODELS = []; }
   if ($("#ai-model")) renderAI();
@@ -2077,42 +2103,50 @@ function aiContext() {
   return { path: t.path, title: t.title, private: !!t.note.private };
 }
 
-async function askAI(q) {
+// a Fable run was refused: ask again whether this plan can use it (the server remembers a refusal)
+async function refreshFable() { try { setConn(await api("/api/connect/status")); } catch (e) {} }
+// opt (from a suggested model): the model for this question only, with the same background and files as before
+async function askAI(q, opt) {
   q = String(q || "").trim();
   if (!q) return;
-  input.value = ""; quick.hidden = true; input.blur();
-  if ($("#ai-input")) $("#ai-input").value = "";
+  if (!opt) { input.value = ""; quick.hidden = true; input.blur(); }
+  if ($("#ai-input") && !opt) $("#ai-input").value = "";
   showRight("ai");
   AI.list = null;
-  const turn = { q, ctx: aiContext(), attach: AI.attach.slice(), status: "finding", sources: [], text: "" };
+  const turn = { q, ctx: opt ? opt.ctx : aiContext(), attach: opt ? opt.attach : AI.attach.slice(), status: "finding", sources: [], text: "" };
   AI.turns.push(turn); renderAI();
   const jev = jevUsable();
-  let r = jev ? JEV_CACHE.get(q) : null;
+  let r = jev ? JEV_CACHE.get(jevKey(q)) : null;
   try { if (!r || r.error) r = await api("/api/search?q=" + encodeURIComponent(q) + (jev ? "" : "&mode=bm25")); }
   catch (e) { r = { mode: "bm25", results: [], error: e.message }; }
+  if (turn.early) return;
   turn.mode = r.mode; turn.searchError = r.error; turn.sources = (r.results || []).slice(0, 8);
   turn.status = "asking"; renderAI();
   const history = AI.turns.filter(t => t !== turn && t.status === "done").map(t => ({ q: t.q, a: t.text }));
   try {
-    const gpt = isGpt(aiModel());
+    const pick = opt ? opt.model : usableModel(), gpt = isGpt(pick);
     const a = await api("/api/ai/ask", { q, context: turn.ctx && !turn.ctx.private ? turn.ctx.path : null, attach: turn.attach.map(x => x.path),
       sources: turn.sources.map(x => x.path), history, provider: gpt ? "chatgpt" : "claude",
-      model: aiModel(), effort: aiEffort(), jev: !!jevUsable() });
+      model: pick, effort: aiEffort(), jev: !!jevUsable() });
     Object.assign(turn, { id: a.id, used: a.used, ctxUsed: a.context, attUsed: a.attached || [], choice: a.choice, status: "writing" });
   } catch (e) {
     turn.status = "error"; turn.error = e.message; renderAI();
     if (e.data && e.data.connect) showConnect();
     return;
   }
+  if (turn.early) { turn.status = "stopped"; stopTurn(turn); return renderAI(); }
   renderAI();
+  let miss = 0;
   while (turn.status === "writing") {
     await new Promise(res => setTimeout(res, 250));
     let p;
-    try { p = await api("/api/ai/poll?id=" + turn.id); } catch (e) { turn.status = "error"; turn.error = e.message; break; }
+    try { p = await api("/api/ai/poll?id=" + turn.id); miss = 0; }
+    catch (e) { if (!(e.data) && ++miss < 20) continue; turn.status = "error"; turn.error = e.message; break; }
     const changed = p.text !== turn.text || p.status !== "running";
     if (p.model !== turn.model || p.why !== turn.why || p.retried !== turn.retried || !!p.held !== !!turn.held) Object.assign(turn, { model: p.model, effort: p.effort, why: p.why, retried: p.retried, held: p.held }), renderAI();
+    turn.suggest = p.suggest || null;
     turn.text = p.text; turn.seconds = p.seconds; turn.tokens = p.tokens; turn.quota = p.quota;
-    if (p.status !== "running") { turn.status = p.status; turn.error = p.error; }
+    if (p.status !== "running") { turn.status = p.status; turn.error = p.error; if (p.status === "error" && p.model === "fable") refreshFable(); }
     if (changed) renderAI();
   }
   renderAI();
@@ -2123,7 +2157,7 @@ const AGENT_STEPS = 6;
 async function startAgent(task, extra) {
   if (S.tree.read_only) return toast(T("這個筆記庫只能看，不能改。"));
   showRight("ai");
-  const m = aiModel(), e = aiEffort(), gpt = isGpt(m);
+  const m = usableModel(), e = aiEffort(), gpt = isGpt(m);
   AI.list = null;
   const turn = { kind: "agent", task, status: "starting", steps: [] };
   AI.turns.push(turn); renderAI();
@@ -2131,17 +2165,36 @@ async function startAgent(task, extra) {
     effort: e === "auto" ? null : e, jev: !!jevUsable(), ui_lang: LANG }, extra);
   try { const r = await api("/api/agent/start", body); turn.id = r.id; }
   catch (err) {
+    if (err.data && err.data.running) resumeAgent(err.data.running);
     turn.status = "error"; turn.error = err.message; renderAI();
     if (err.data && err.data.connect) showConnect();
     return;
   }
   pollAgent(turn);
 }
+// 停止: what the button says until the run has really ended; a failed try gives the button back
+function stopTurn(t) {
+  t.stopping = true;
+  api(t.kind === "agent" ? "/api/agent/stop" : "/api/ai/stop", { id: t.id })
+    .catch(err => { t.stopping = false; toast(T("停止不了：") + err.message); renderAI(); });
+}
+const stopBtn = (attr, t) => '<div class="ai-acts"><button ' + attr + '="' + esc(t.id) + '"' + (t.stopping ? " disabled" : "") + ">" + (t.stopping ? T("停止中…") : T("停止")) + "</button></div>";
+function leave(t) {
+  if (t.kind === "agent") return;
+  if (t.status === "writing") stopTurn(t); else if (t.status === "finding" || t.status === "asking") { t.early = true; t.status = "stopped"; }
+}
+// a run this page doesn't show (reloaded, a new chat, another window): show it again, with its buttons
+function resumeAgent(id) {
+  if (!id || AI.turns.some(t => t.id === id)) return;
+  const turn = { kind: "agent", id, status: "planning", steps: [] };
+  AI.turns.push(turn); renderAI(); pollAgent(turn);
+}
 async function pollAgent(turn) {
-  let last = "";
+  let last = "", miss = 0;
   for (;;) {
     let p;
-    try { p = await api("/api/agent/poll?id=" + turn.id); } catch (e) { turn.status = "error"; turn.error = e.message; break; }
+    try { p = await api("/api/agent/poll?id=" + turn.id); miss = 0; }
+    catch (e) { if (!(e.data) && ++miss < 10) { await new Promise(res => setTimeout(res, 1000)); continue; } turn.status = "error"; turn.error = e.message; break; }   // a hiccup: the run goes on, so its stop button stays
     Object.assign(turn, p);
     const sig = p.status + p.steps.length + (p.live || "").length;
     if (sig !== last) { last = sig; renderAI(); }
@@ -2149,6 +2202,7 @@ async function pollAgent(turn) {
     await new Promise(res => setTimeout(res, 1000));
   }
   renderAI();
+  if (turn.status === "error" && turn.model === "fable") refreshFable();
   if (turn.status === "done") { await refreshTree(); }
 }
 const KIND = { created: T("新"), changed: T("改"), deleted: T("刪") };
@@ -2211,9 +2265,9 @@ function agentHtml(t) {
   else if (t.status === "done" && t.part && !t.part.next) h += T('<p class="muted small">這篇的 ') + t.part.n + T(" 個部分都整理過了。</p>");
   if (t.status === "done") h = h.slice(0, s2) + open() + h.slice(s2) + "</div>";
   if (t.status === "error") h += T('<div class="banner">沒有完成：') + esc(TS(t.error || "")) + (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機打 <code>claude</code> 登入後再試。") : "") + "</div>";
-  if (t.status === "stopped") h += T('<div class="ai-meta">已停止。') + ((t.changes || []).length ? "" : "") + "</div>";
+  if (t.status === "stopped") h += T('<div class="ai-meta">已停止。</div>');
   if (t.status === "cancelled") h += T('<div class="ai-meta">沒有執行。</div>');
-  if (["planning", "acting"].includes(t.status)) h += '<div class="ai-acts"><button data-ag-stop="' + esc(t.id) + T('">停止</button></div>');
+  if (["planning", "acting"].includes(t.status)) h += stopBtn("data-ag-stop", t);
   if (!["planning", "acting", "starting"].includes(t.status) && (t.seconds || usageHtml(t))) h += '<div class="ai-meta">' + [t.seconds ? T("花了 ") + Math.round(t.seconds) + T(" 秒") : "", usageHtml(t)].filter(Boolean).join(" · ") + "</div>";
   return h + "</div></div>";
 }
@@ -2222,12 +2276,14 @@ function turnHtml(t) {
   if (t.kind === "agent") return agentHtml(t);
   let h = '<div class="ai-turn"><div class="ai-q">' + esc(t.q) + "</div>";
   if (t.ctx) h += T('<div class="ai-ctxline">背景：') + esc(t.ctx.title) + (t.ctx.private ? T("（日記，不送出）") : "") + "</div>";
-  if (t.status === "finding") return h + T('<div class="ai-a muted"><span class="spin"></span> 找相關的頁…</div></div>');
-  if (t.status === "asking") return h + T('<div class="ai-a muted"><span class="spin"></span> 交給 Claude…</div></div>');
+  const early = '<div class="ai-acts"><button data-stop-early="' + AI.turns.indexOf(t) + '">' + T("停止") + "</button></div>";
+  if (t.status === "finding") return h + T('<div class="ai-a muted"><span class="spin"></span> 找相關的頁…</div>') + early + "</div>";
+  if (t.status === "asking") return h + T('<div class="ai-a muted"><span class="spin"></span> 交給 Claude…</div>') + early + "</div>";
   if (t.status === "writing" && !t.text) h += '<div class="ai-a muted"><span class="spin"></span> ' + (!t.model ? (t.choice === "auto" ? T("Jev 選模型…") : T("準備…")) :
     esc(cap(t.model)) + (t.held ? T(" 在寫，Jev 正在確認開頭…") : t.retried ? T(" 重新回答（第 ") + (t.retried + 1) + T(" 次）…") : T(" 想一下…"))) + "</div>";
   h += '<div class="ai-a">' + (t.text ? md(t.text) : "") + (t.status === "writing" && t.text ? '<span class="ai-caret"></span>' : "");
-  if (t.status === "error") h += T('<div class="banner">沒有回答：') + esc(TS(t.error || "")) +
+  if (t.status === "error" && t.suggest) h += suggestHtml(t);
+  else if (t.status === "error") h += T('<div class="banner">沒有回答：') + esc(TS(t.error || "")) +
     (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機打 <code>claude</code> 登入後再試。") : "") + "</div>";
   if (t.status === "stopped") h += T('<div class="ai-meta">已停止。</div>');
   const used = t.used || [];
@@ -2240,12 +2296,19 @@ function turnHtml(t) {
       used.map(u => '<a class="wl" data-path="' + esc(u.path) + '">' + esc(u.title) + "</a>").join("") + "</details>";
   }
   if (t.status !== "writing" && usageHtml(t)) h += '<div class="ai-meta">' + usageHtml(t) + "</div>";
-  if (t.status === "writing") h += '<div class="ai-acts"><button data-stop="' + esc(t.id) + T('">停止</button></div>');
+  if (t.status === "writing") h += stopBtn("data-stop", t);
   else if (t.status === "done") h += '<div class="ai-acts"><button data-save="' + AI.turns.indexOf(t) + T('" title="把這個回答整理成知識庫裡的一頁，之後搜尋得到">存進知識庫</button>') +
     (t.ctx && !t.ctx.private && mine(t.ctx.path) ? '<button data-ingest="' + esc(t.ctx.path) + T('">整理「') + esc(t.ctx.title) + T("」</button>") : "") + "</div>";
   return h + "</div></div>";
 }
 
+// Three runs gave no proper answer: say so once and offer the other models (nothing runs until one is pressed)
+function suggestHtml(t) {
+  const others = claudeModels().filter(([v]) => v !== "auto" && v !== t.suggest).map(([v]) => [v, "Claude " + cap(v) + (v === "fable" && CONN.extra ? T("（可能另外收費）") : "")])
+    .concat(CONN.chatgpt ? [["chatgpt", "ChatGPT"]] : []);
+  return '<div class="banner">' + esc(cap(t.suggest)) + T(" 試了 3 次都沒有給出正常的回答，要換一個模型嗎？") + "</div>" +
+    '<div class="ai-acts">' + others.map(([v, l]) => '<button data-retry-model="' + v + '" data-retry-turn="' + AI.turns.indexOf(t) + '">' + esc(l) + "</button>").join("") + "</div>";
+}
 const cap = m => m ? m[0].toUpperCase() + m.slice(1) : "";
 // What a run used, roughly: tokens (a compact number), and how much the account's 5-hour window went up. Both come
 // with the answer Claude Code or ChatGPT already sends; nothing extra is asked.
@@ -2313,7 +2376,14 @@ $("#ai").addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.example) return askAI(b.dataset.example);
-  if (b.dataset.stop) { api("/api/ai/stop", { id: b.dataset.stop }).catch(() => {}); return; }
+  if (b.dataset.retryModel) {                       // the same question, this model, this question only (the saved choice stays)
+    const t = AI.turns[+b.dataset.retryTurn];
+    if (t && t.suggest) { AI.turns.splice(+b.dataset.retryTurn, 1);        // the new try takes the place of the failed one
+      return askAI(t.q, { model: b.dataset.retryModel, ctx: t.ctx, attach: t.attach || [] }); }
+    return;
+  }
+  if (b.dataset.stopEarly) { const t = AI.turns[+b.dataset.stopEarly]; if (t) { t.early = true; t.status = "stopped"; renderAI(); } return; }   // before anything is asked
+  if (b.dataset.stop) { const t = AI.turns.find(x => x.id === b.dataset.stop); if (t) { stopTurn(t); renderAI(); } return; }
   if (b.dataset.save !== undefined) {
     const t = AI.turns[+b.dataset.save];
     return startAgent("analysis", { q: t.q, answer: t.text, sources: (t.used || []).map(u => u.path) });
@@ -2327,7 +2397,10 @@ $("#ai").addEventListener("click", e => {
     return;
   }
   if (b.dataset.agCancel) { const t = AI.turns.find(x => x.id === b.dataset.agCancel); api("/api/agent/stop", { id: t.id }).then(() => { t.status = "cancelled"; renderAI(); }); return; }
-  if (b.dataset.agStop) { api("/api/agent/stop", { id: b.dataset.agStop }).catch(() => {}); return; }
+  if (b.dataset.agStop) {
+    const t = AI.turns.find(x => x.id === b.dataset.agStop); if (t) { stopTurn(t); renderAI(); }
+    return;
+  }
   if (b.dataset.agDiff) return showAgentDiff(b.dataset.agId, b.dataset.agDiff);
   if (b.dataset.agUndo) {
     const t = AI.turns.find(x => x.id === b.dataset.agUndo);
@@ -2340,7 +2413,7 @@ $("#ai").addEventListener("click", e => {
   if (b.hasAttribute("data-ctx-off")) { AI.ctx = null; updateAICtx(); return; }
   if (b.dataset.atOff) { AI.attach = AI.attach.filter(a => a.path !== b.dataset.atOff); updateAICtx(); return; }
   if (b.hasAttribute("data-ctx-on")) { AI.ctx = undefined; updateAICtx(); return; }
-  if (b.hasAttribute("data-new")) { AI.turns = []; AI.ctx = undefined; AI.attach = []; AI.id = null; AI.saved = ""; AI.list = null; store.set(lastChatKey(), null); renderAI(); return; }
+  if (b.hasAttribute("data-new")) { AI.turns.forEach(leave); AI.turns = []; AI.ctx = undefined; AI.attach = []; AI.id = null; AI.saved = ""; AI.list = null; store.set(lastChatKey(), null); renderAI(); return; }
   if (b.hasAttribute("data-chats")) return showChats();
   if (b.hasAttribute("data-chats-close")) { AI.list = null; renderAI(); return; }
   if (b.dataset.chat) return openChat(b.dataset.chat);
@@ -2381,8 +2454,10 @@ function atRelated(inp) {
   clearTimeout(AT.timer);
   AT.timer = setTimeout(async () => {
     let r;
-    try { r = await api("/api/ai/related", bg.body); } catch (e) { r = { mode: "bm25", results: [] }; }
-    AT.rel[bg.key] = { mode: r.mode, results: r.results || [] };
+    try { r = await jevTurn("at", (box, turn) => api("/api/ai/related", Object.assign({ box, turn }, bg.body))); } catch (e) { r = { mode: "bm25", results: [] }; }
+    if (r.mode === "stale") return;
+    const got = AT.rel[bg.key] = { mode: r.mode, results: r.results || [] };
+    if (bg.body.jev && !jevKeep(r)) setTimeout(() => { if (AT.rel[bg.key] === got) delete AT.rel[bg.key]; }, 5000);   // a failure is shown, not remembered
     const i2 = $("#ai-input");
     if (AT.key === bg.key && i2 && AT.start >= 0 && !$("#ai-at").hidden) renderAt(i2);   // same selection: only the rows change
   }, bg.body.find ? 400 : 250);                     // typing: wait for a pause before asking Jev

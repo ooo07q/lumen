@@ -116,9 +116,55 @@ def set_off(name, off):
     write_private(_off_file(), json.dumps(sorted(cur)))
 
 
+# Fable is shown only where Anthropic says the plan can use it: the Help Center article "Claude Fable models on your plan"
+# (support.claude.com/en/articles/15424964): not on Free; Pro (on usage credits), Max, Ultra and Team: yes; Enterprise: off until
+# an admin turns it on, which nothing here can see, so it stays hidden. The plan is what `claude auth status` reports
+# (subscriptionType). Not settled (other plan, unknown plan, an API key) = hidden. A run Claude Code refuses for the model
+# hides it from then on, until the login changes.
+FABLE_PLANS = ("pro", "max", "ultra", "team")
+FABLE_EXTRA = ("pro", "team")     # Fable may cost extra here (Pro and Team standard seats: pay-as-you-go from the first use; the seat can't be seen)
+_FABLE = {"refused": set(), "key": None, "at": 0.0, "ok": False}
+
+
+def fable_allowed(d):
+    """Does `claude auth status --json` (the dict d) describe a login whose plan can use Fable?"""
+    if not d.get("loggedIn") or d.get("authMethod") != "claude.ai":
+        return False
+    if str(d.get("subscriptionType") or "").lower() not in FABLE_PLANS:
+        return False
+    key = hashlib.sha256(("%s|%s|%s" % (d.get("authMethod"), d.get("subscriptionType"), d.get("orgId"))).encode()).hexdigest()
+    _FABLE["key"] = key                                 # kept in memory only; nothing of the account is shown or stored
+    return key not in _FABLE["refused"]
+
+
+def fable_now():
+    """Fable allowed for the login right now (asks Claude Code's status, no model run; remembered for 30 s)."""
+    exe = claude_bin()
+    if not exe or is_off("claude"):
+        return False
+    if time.time() - _FABLE["at"] < 30:
+        return _FABLE["ok"]
+    try:
+        s = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, text=True, timeout=30)
+        ok = fable_allowed(json.loads(s.stdout or "{}"))
+    except Exception:                                   # noqa: BLE001
+        ok = False
+    _FABLE.update(at=time.time(), ok=ok)
+    return ok
+
+
+def fable_refused():
+    """Claude Code refused a run because this account can't use the model: hide Fable until the login changes."""
+    if not _FABLE["key"]:
+        fable_now()
+    if _FABLE["key"]:
+        _FABLE["refused"].add(_FABLE["key"])
+    _FABLE["at"] = 0.0
+
+
 def claude_status():
     exe = claude_bin()
-    out = {"installed": bool(exe), "logged_in": False}
+    out = {"installed": bool(exe), "logged_in": False, "fable": False, "fable_extra": False}
     if exe:
         try:
             v = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20)
@@ -127,11 +173,14 @@ def claude_status():
             d = json.loads(s.stdout or "{}")
             out.update({"logged_in": bool(d.get("loggedIn")), "method": d.get("authMethod"),
                         "plan": d.get("subscriptionType") or d.get("planTier"), "expires": d.get("loginExpiresAt")})
+            out["fable"] = fable_allowed(d)
+            out["fable_extra"] = str(d.get("subscriptionType") or "").lower() in FABLE_EXTRA
         except Exception as e:                   # noqa: BLE001 - reported to the page
             out["error"] = str(e)[:200]
     out["subscription"] = out.get("method") == "claude.ai"
     out["off"] = is_off("claude")
     out["connected"] = out["logged_in"] and not out["off"]
+    out["fable"] = out["fable"] and out["connected"]
     j = CLAUDE_JOB
     if j["kind"] == "login" and j["status"] == "waiting":
         p = j.get("proc")
@@ -664,13 +713,29 @@ def jev_test(key):
     return status == 200 and isinstance(r, dict) and "answers" in r, status, r
 
 
+def jev_why(status):
+    """Why a test of the key failed: only an answer about the key itself blames the key."""
+    if status in (401, 403):
+        return "Jev 不接受這把金鑰，請再檢查一次（代碼 %s）。" % status
+    if not status:
+        return "連不上 Jev，請檢查網路，再試一次。"
+    if status in (402, 429):
+        return "Jev 的額度用完，或請求太多，請稍後再試（代碼 %s）。" % status
+    if 400 <= status < 500:
+        return "Jev 沒有接受這次測試，請檢查金鑰（代碼 %s）。" % status
+    return "Jev 暫時沒有回應，請稍後再試（代碼 %s）。" % status
+
+
 def jev_save(body):
     key = str(body.get("key") or "").strip()
     if not key or len(key) > 500 or any(c.isspace() for c in key):
         return 400, {"error": "這不像一把金鑰"}
-    ok, status, r = jev_test(key)
+    try:
+        ok, status, r = jev_test(key)
+    except OSError:                              # no network, no answer in time
+        ok, status = False, 0
     if not ok:
-        return 400, {"error": "Jev 不接受這把金鑰（%s）" % (status if status != 200 else str(r)[:100])}
+        return 400, {"error": jev_why(status)}
     write_private(jev_file(), key)
     os.environ["TYPESAFE_API_KEY"] = key
     set_off("jev", False)

@@ -41,6 +41,14 @@ DATA = os.path.abspath(os.environ.get("LUMEN_DATA") or (os.path.join(VAULT, "too
                                                         else os.path.join(VAULT, ".lumen")))
 
 
+def write_whole(path, text):
+    """Write a page in one step: a run ended in the middle leaves the old page, never half a page."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def _journal():
     """The daily-notes folder (Obsidian's setting, else <notes>/journal/). Never sent to Jev."""
     try:
@@ -1271,8 +1279,7 @@ def write_index(pages=None):
     unstamp = lambda t: re.sub(r"(?m)^updated:.*$", "", t or "")
     if unstamp(new) == unstamp(old):
         return False, stamp
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(new)
+    write_whole(path, new)
     return True, stamp
 
 
@@ -1657,8 +1664,7 @@ def cmd_cite(args):
             print("=== %s%s\n%s" % (pg.rel, "  (§ %s)" % section.strip() if section.strip() else "",
                                      "\n".join(l for l in new.split("\n") if l not in pg.text.split("\n"))))
         else:
-            with open(pg.path, "w", encoding="utf-8") as f:
-                f.write(new)
+            write_whole(pg.path, new)
         pg.text = new
         changed.append(pg.name)
     print("%s %d page(s): %s" % ("would update" if args.dry_run else "updated", len(changed),

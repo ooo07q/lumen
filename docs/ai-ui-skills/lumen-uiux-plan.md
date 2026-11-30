@@ -377,6 +377,27 @@ AI：
   random while you type, thinks (Jev), glows (Claude), smiles when done, closes its eyes in the journal, dozes after 45 s.
   The user chose continuous motion on purpose ("every moment should feel the AI alive"); Reduce Motion keeps colour only.
 
+- Round 3c (2026-11-28): one help loop under all three screens instead of a separate guess on each:
+  remember (what you just asked, saved, visited or wrote about; on this Mac only, never journal text) → guess (Jev, or
+  rules on this Mac) → one next step in the same box everywhere, with 「不用」 → learn (a step turned down twice stops
+  appearing) → pass along (after an answer: write it as a note / see the page in 知識庫; after saving: see the page;
+  empty screens pick up where you left off; 知識庫 opens on the name you just wrote about).
+- The character follows the six forms of the user's "Lumen AI Bots" art: Guide (問答, lantern), Studio (筆記,
+  headphones), Explore (Jev searching, or following connections), Archive (知識庫 and looking things up, glasses and
+  book), Companion (日記 and dozing, the cat), Builder (Claude working, comparisons and plans, floating panels).
+  Changing form: old props leave in 160 ms, the body squashes slightly, new props arrive one after another; transform
+  and opacity only. Dev key A shows all six forms.
+- 3D trial (2026-11-28, branch prototype/uiux-round3, static/avatar3d.html): Guide cut from the user's 3D model of the
+  whole poster (made with Image To 3D, CC BY 4.0: credit the creator and Image To 3D; see static/avatar/CREDITS.md).
+  three.js r170 vendored, no CDN. Body and lantern are separate parts (the lantern swings as a pendulum); the painted
+  eyes are removed from the texture and replaced by glowing 3D eyes; the face is darkened to match the art.
+  Frame rate follows the display, no reduced-motion fallback (the user's choice); it pauses only when the page is hidden.
+  The first version's states looked alike, so each state now has a held pose, its own rhythm and a sign by the head:
+  idle (upright, eyes follow you) · notice (leans in, wide eyes, "!") · think/Jev (eyes dart, lantern sweeps, "…") ·
+  deep/Claude (bends over the work, narrow eyes reading, halo light races) · happy (repeated hops, ^^, stars) ·
+  sleepy (slumps, closed eyes, slow breaths, "z"). Limits: the model has no back (turns at most about 30°), no arm
+  movement (no skeleton), 4.7 MB per character. Tools to rebuild it: tools/avatar3d/ on that branch.
+
 ## Leaked Opus answers (server.py)
 
 - Test 2026-11-28 (8 real Opus runs): forcing thinking through Claude Code settings is not possible on Opus 5.5;

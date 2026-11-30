@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from collections import Counter
@@ -442,6 +443,43 @@ def is_private(rel):
     return jev.private(rel)
 
 
+# Who may see the journal: the user's own choice, per vault, everyone off until they turn it on (journal page).
+# Jev: the paragraph just written. Claude Code / ChatGPT: today's journal, when the user presses ask. Nothing else opens:
+# the organising agent, the to-do ranking and pages drawn from the journal stay closed whatever is chosen here.
+JOURNAL_WHO = ("jev", "claude", "chatgpt")
+
+
+def journal_file():
+    return os.path.join(APP, "journal-share.json")
+
+
+def journal_all():
+    try:
+        d = json.load(open(journal_file(), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def journal_share():
+    d = journal_all().get(VAULT)
+    return {k: isinstance(d, dict) and d.get(k) is True for k in JOURNAL_WHO}
+
+
+def api_journal_share(body):
+    who, on = body.get("who"), body.get("on")
+    if who not in JOURNAL_WHO or not isinstance(on, bool):
+        return 400, {"error": "不認得的選擇"}
+    d = journal_all()
+    d[VAULT] = dict(journal_share(), **{who: on})
+    tmp = journal_file() + ".%s.tmp" % secrets.token_hex(3)
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, journal_file())
+    return 200, journal_share()
+
+
 def text_sha(text):
     return hashlib.sha1(text.encode("utf-8", "ignore")).hexdigest()[:12]
 
@@ -642,7 +680,7 @@ def api_tree(q):
             "images": v.images, "journal": journal_dir(), "assets": os.path.relpath(ASSETS, VAULT),
             "attach_to": os.path.relpath(ATTACH_DIR, VAULT),
             "notes_root": wiki.RAW_REL, "read_only": READ_ONLY, "protected": PROTECTED, "vault_path": VAULT,
-            "jev": has_jev(), "jev_paused": load_settings().get("jev_paused")}
+            "jev": has_jev(), "jev_paused": load_settings().get("jev_paused"), "journal_share": journal_share()}
 
 
 def api_note(q):
@@ -867,11 +905,15 @@ def api_search(q):
     mode = q.get("mode", ["jev"])[0]
     if not question:
         return 200, {"results": []}
+    if q.get("journal", [""])[0] == "1" and not journal_share()["jev"]:   # words from the journal
+        mode = "bm25"
     if mode == "notes":                                                  # notes only (the pages came from an earlier search)
         q["notes"] = ["1"]
         code, out = 200, {}
     else:
-        code, out = api_search_pages(question, mode)
+        code, out = api_search_pages(question, mode, live_turn(q))
+        if out["mode"] == "stale":
+            return code, out
     if q.get("notes", [""])[0] == "1":                                   # the search list asks; the AI's context never does
         try:
             out["notes"] = note_search(question)
@@ -880,22 +922,142 @@ def api_search(q):
     return code, out
 
 
-def api_search_pages(question, mode):
+# Jev's answers to a search, kept per question and page and shared by every search (the list, the box, the AI's context):
+# a page is asked again only when its card changed. On disk only fingerprints and scores, never the question's words.
+SEARCH_KEEP = 200
+SEARCH_CACHE = None                 # {question print: {page card print: score}}, the last used at the end
+SEARCH_LOCK = threading.Lock()
+SEARCH_BUSY = {}                    # question print -> [lock, waiters]: the same question twice at once is asked once
+
+
+def search_print(x):
+    return hashlib.sha256(json.dumps(x, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:20]
+
+
+def search_cache():
+    global SEARCH_CACHE
+    if SEARCH_CACHE is None:
+        try:
+            with open(os.path.join(APP, "search-cache.json"), encoding="utf-8") as f:
+                SEARCH_CACHE = json.load(f)
+            assert isinstance(SEARCH_CACHE, dict)
+        except Exception:
+            SEARCH_CACHE = {}
+    return SEARCH_CACHE
+
+
+def search_keep():
+    """Written beside and swapped in, so a stop halfway leaves the old file whole."""
+    path = os.path.join(APP, "search-cache.json")
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(SEARCH_CACHE, f, separators=(",", ":"))
+        os.chmod(path + ".tmp", 0o600)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+# A box that is being typed in numbers its searches; when a newer one starts (or the page says the words changed),
+# what the older one has not sent yet is not sent. What it already got is kept.
+TURNS = {}                          # box -> its newest turn
+
+
+class Stale(Exception):
+    pass
+
+
+def live_turn(q):
+    """() -> is this search still wanted? Always, for a search that came without a box."""
+    box, turn = str(q.get("box", [""])[0])[:60], str(q.get("turn", [""])[0])
+    if not box or not turn.isdigit():
+        return lambda: True
+    turn = int(turn)
+    turn_set(box, turn)
+    return lambda: TURNS.get(box, turn) <= turn
+
+
+def turn_set(box, turn):
+    with SEARCH_LOCK:
+        TURNS[box] = max(turn, TURNS.pop(box, 0))
+        while len(TURNS) > 100:
+            del TURNS[next(iter(TURNS))]
+
+
+def api_search_stop(body):
+    box, turn = str(body.get("box") or "")[:60], body.get("turn")
+    if box and isinstance(turn, int):
+        turn_set(box, turn)
+    return 200, {"ok": True}
+
+
+def same_question(s):
+    """The question as the cache knows it: full and half width, capitals and sentence marks make no difference."""
+    s = unicodedata.normalize("NFKC", s).casefold()
+    s = " ".join(re.sub(r"[，。、！？；：…「」『』《》〈〉“”‘’\"(),!?;:]|\.(?=\s|$)", " ", s).split())
+    return re.sub(r"(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])", "", s)
+
+
+def jev_scores(question, pages, live=lambda: True):
+    """[(score, page)] for every page, asking Jev only for those it has not scored for this question."""
+    from concurrent.futures import ThreadPoolExecutor
+    old = search_print([jev.MODEL, jev.QUERY_Q, VAULT, " ".join(question.split())])      # how answers were filed before
+    key = search_print([jev.MODEL, jev.QUERY_Q, VAULT, same_question(question) or " ".join(question.split())])
+    with SEARCH_LOCK:
+        busy = SEARCH_BUSY.setdefault(key, [threading.Lock(), 0])
+        busy[1] += 1
+    try:
+        with busy[0]:
+            prints = [search_print(jev.page_card(p)) for p in pages]
+            with SEARCH_LOCK:
+                cache = search_cache()
+                have = cache.pop(key, None) or cache.get(old) or {}
+                cache[key] = have
+                while len(cache) > SEARCH_KEEP:
+                    del cache[next(iter(cache))]
+            todo = [(h, p) for h, p in zip(prints, pages) if h not in have]
+            if todo:
+                def one(chunk):
+                    if not live():
+                        raise Stale()
+                    qs = {"p%d" % i: jev.N(jev.QUERY_Q[0].format(k="p%d" % i), *jev.QUERY_Q[1:]) for i in range(len(chunk))}
+                    a = jev.ask({"question": question, "pages": {"p%d" % i: jev.page_card(p) for i, (_, p) in enumerate(chunk)}}, qs)
+                    return {h: round(jev.noul(a, "p%d" % i), 3) for i, (h, _) in enumerate(chunk)}
+                got = {}
+                try:
+                    with ThreadPoolExecutor(jev.QUERY_WORKERS) as ex:
+                        jobs = [ex.submit(one, todo[i:i + jev.QUERY_BATCH]) for i in range(0, len(todo), jev.QUERY_BATCH)]
+                    bad = None
+                    for j in jobs:              # what was answered is kept even when another request failed
+                        try:
+                            got.update(j.result())
+                        except Exception as e:
+                            bad = e if not isinstance(bad, Stale) else bad
+                    if bad:
+                        raise bad
+                finally:
+                    with SEARCH_LOCK:
+                        now = set(prints)       # scores of cards that no longer exist go
+                        fresh = {h: s for h, s in have.items() if h in now}
+                        fresh.update(got)
+                        search_cache()[key] = have = fresh
+                        search_keep()
+            return [(have[h], p) for h, p in zip(prints, pages)]
+    finally:
+        with SEARCH_LOCK:
+            busy[1] -= 1
+            if not busy[1]:
+                SEARCH_BUSY.pop(key, None)
+
+
+def api_search_pages(question, mode, live=lambda: True):
     v = V.fresh()
     pages = [p for p in v.pages if p.name in v.sendable]
     t0 = time.time()
     error = None
     if mode == "jev":
         try:
-            chunks = [pages[i:i + jev.QUERY_BATCH] for i in range(0, len(pages), jev.QUERY_BATCH)]
-
-            def one(chunk):
-                qs = {"p%d" % i: jev.N(jev.QUERY_Q[0].format(k="p%d" % i), *jev.QUERY_Q[1:]) for i in range(len(chunk))}
-                a = jev.ask({"question": question, "pages": {"p%d" % i: jev.page_card(p) for i, p in enumerate(chunk)}}, qs)
-                return [(jev.noul(a, "p%d" % i), p) for i, p in enumerate(chunk)]
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(jev.QUERY_WORKERS) as ex:
-                scored = sorted((x for r in ex.map(one, chunks) for x in r), key=lambda x: -x[0])
+            scored = sorted(jev_scores(question, pages, live), key=lambda x: -x[0])
             res = [dict(v.card(p.name), score=round(s, 2)) for s, p in scored[:20]]
             listed = {r["title"] for r in res}
             keys = jev.query_keywords(question, pages)
@@ -907,6 +1069,8 @@ def api_search_pages(question, mode):
                     if p.name not in listed and any(rx.search(wiki.zh(p.text)) for rx in rxs):
                         res.append(dict(v.card(p.name), bm25=True))
             return 200, {"mode": "jev", "results": res, "keywords": keys, "seconds": round(time.time() - t0, 1)}
+        except Stale:
+            return 200, {"mode": "stale", "results": []}
         except Exception as e:          # Jev down or no key: the search box still answers, marked weaker
             error = str(e)
     res = [dict(v.card(p.name), score=round(s, 2)) for s, p in wiki.search_pages(question, v.pages)[:20]]
@@ -1064,10 +1228,39 @@ HISTORY_GAP = 10 * 60
 HISTORY_MAX = 100
 
 
+def line_ends(full, text):
+    """`text` (its lines end in \\n) with the line ends the file on disk already uses: a note from Windows (\\r\\n) keeps
+    them. Lines at the start and the end that did not change keep their own; the others get the file's usual one."""
+    try:
+        with open(full, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return text
+    if b"\r" not in raw:
+        return text
+    old = re.findall(r"([^\r\n]*)(\r\n|\r|\n|$)", raw.decode("utf-8", "replace"))
+    if old and old[-1] == ("", "") and len(old) > 1 and old[-2][1] == "":
+        old.pop()                                        # findall's empty match after the last line
+    ends = [e for _, e in old if e]
+    usual = max(("\r\n", "\n", "\r"), key=ends.count)
+    new = text.split("\n")
+    out, n = [usual] * len(new), min(len(old), len(new))
+    a = 0
+    while a < n and old[a][0] == new[a]:
+        out[a] = old[a][1] or usual
+        a += 1
+    b = 0
+    while b < n - a and old[-1 - b][0] == new[-1 - b]:
+        out[-1 - b] = old[-1 - b][1] or usual
+        b += 1
+    out[-1] = ""
+    return "".join(x for pair in zip(new, out) for x in pair)
+
+
 def write_text(full, text):
     tmp = full + ".lumen-tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(line_ends(full, text))
     os.replace(tmp, full)
 
 
@@ -1644,7 +1837,8 @@ def ai_prompt(body):
     parts, used, total = [], [], 0
     ctx = safe_rel(body.get("context") or "")
     ctx_used = None
-    if ctx and ctx.endswith(".md") and not is_private(ctx):
+    who = "chatgpt" if body.get("provider") == "chatgpt" else "claude"
+    if ctx and ctx.endswith(".md") and (not is_private(ctx) or (body.get("journal") is True and journal_share()[who])):
         text = open(os.path.join(VAULT, ctx), encoding="utf-8", errors="ignore").read()
         p = v.by_rel.get(ctx)
         if not p or p.name in v.sendable:
@@ -1690,6 +1884,8 @@ def ai_prompt(body):
 # A last check on the answer: stray markup instead of an answer (seen with Opus: "<budget:…>",
 # "<reasoning_effort>…", "<thinking_mode>…") means it is asked again.
 JUNK = re.compile(r"^\s*</?[a-z]+_[a-z_]+>|<(budget:|reasoning_effort>|thinking_mode>)")
+
+
 # Opus sometimes writes its plan in English instead of answering ("Need Traditional Chinese answer. Cite page
 # titles…"). Jev judges the start of every answer (see leak_check); this pattern is the fallback when Jev is off.
 LEAK = re.compile(r"(?:^|[。．.!?！？\n]\s*)(?:Need|Let me|The user|I need|I should|I'll|I will|I must|Okay|OK,|So the|Cite|Must|"
@@ -1704,17 +1900,17 @@ def bad_start(text, msg):
     return bool(JUNK.search(head[:300]) or (CJK.search(q) and LEAK.search(head[:200])))
 
 
-LEAK_Q = {"leak": {"type": "noul", "instructions":
-    "`answer_start` is the first part of a reply a model is writing to `question` for the user. Is it the model's own "
-    "planning, notes to itself, restated instructions, or stray markup (such as <budget:…> or <thinking_mode>) "
-    "instead of the answer itself?", "criteria": {
-    "true": "It is planning, self-notes, instructions or markup, at least in part (e.g. 'Need Traditional Chinese "
-            "answer. Cite page titles…', 'The user asks…', 'Let me check').",
-    "false": "It reads as the start of the answer, written to the user (headings, a bold summary, direct statements, "
-             "quotes from the notes, and telling the user what their notes do or don't cover, such as '你的筆記沒有"
-             "直接談這件事', are all fine)."}}}
+RELATED_Q = {"related": {"type": "noul", "instructions":
+    "`question` is what a user asked the assistant in their notes app; `reply` is what the assistant has written so far. "
+    "Is `reply` an answer to `question` written to the user (even if only begun, or saying the user's notes do not "
+    "cover it), rather than the model talking to itself (planning, restating its instructions, notes to itself), stray "
+    "markup, or garbled text?",
+    "criteria": {"true": "It answers the question, to the user.",
+                 "false": "It is self-talk, restated instructions, markup or garbled text, not an answer to the user."}}}
+SURE = 0.8                           # how sure Jev must be, either way, before anything is decided
 SENTENCE_END = re.compile(r"[。！？!?.\n]")
 SENTENCE = re.compile(r"[^。！？!?.\n]*(?:[。！？!?.]+|\n+|$)")
+LOOK_MAX = 3                        # Jev reads at most the first three sentences of one run; still unsure then: stopped
 START_MAX = 12                      # sentences Jev can point at as the start; a leak is always at the beginning
 
 
@@ -1727,58 +1923,58 @@ def sentences(text):
     return out
 
 
+def look(text, n=LOOK_MAX):
+    """(the first n sentences of text, how many of them are complete): all Jev is ever shown of one run."""
+    end = done = 0
+    for off, s in sentences(text)[:n]:
+        end = off + len(s)
+        done += s[-1:] in "。！？!?.\n"
+    return text[:end], done
+
+
 def start_q(parts):
     """Jev choice: which numbered sentence is the first one written for the user ("none": not yet)."""
-    crit = {str(i + 1): "Sentence %d is the first one that is part of the answer for the user." % (i + 1)
-            for i in range(len(parts))}
-    crit["none"] = ("None of them: every sentence so far is the model talking to itself (planning such as 'Need "
-                    "Traditional Chinese answer', 'The user asks…', 'Let me check'), restated instructions, markup or "
-                    "garbled text.")
+    crit = {str(i + 1): "Sentence %d is the first one said to the user." % (i + 1) for i in range(len(parts))}
+    crit["none"] = "None: every sentence so far is self-talk, instructions, markup or garbled text."
     return {"type": "choice", "instructions":
-            "`sentences` are the numbered sentences a model has written so far in reply to `question`. A model "
-            "sometimes writes notes to itself or garbled text before the real answer. Which sentence is the first one "
-            "said to the user? Anything said to the user counts as answer: a heading, a summary, a fact, or telling "
-            "the user what their notes do or don't cover (e.g. '你的筆記沒有直接談這件事。').", "criteria": crit}
+            "`sentences` are what the assistant has written so far in reply to `question`. Which is the first sentence said "
+            "to the user (a heading, a fact, a summary, or telling the user their notes do not cover it all count)?",
+            "criteria": crit}
+
+
+def may(job, who):
+    """Whether `who` may still see this run: an answer drawn from the journal follows the user's switches as they are now,
+    so a switch turned off half way counts at once."""
+    return not job.get("private") or journal_share()[who]
 
 
 def leak_check(job, text, msg, final=False):
-    """(verdict, cut) for the start of an answer: "leak", "ok" or "unsure"; cut = where the answer starts.
-    Jev gets two questions in one call (about 0.3 s, no Claude tokens): is this planning or markup, and which
-    sentence starts the real answer. So an opening Jev is unsure about is usually settled without waiting or asking
-    Claude again: "the answer starts at sentence 1" shows it all, "it starts at sentence 3" shows it from there.
-    Claude is asked again only when the text so far is all planning. final: the answer is complete, so an unsure
-    verdict is settled by which way Jev leans. Without Jev, or when Jev fails, the JUNK/LEAK patterns decide."""
-    if job.get("jev") and not jev_paused():
+    """(verdict, cut) for what has been written so far: "ok", "leak" or "unsure"; cut = where the answer starts.
+    Jev is asked how far the text is an answer to the question, written to the user (its relation to the question, not
+    what the text looks like). At least SURE that it is: shown, from the sentence Jev is sure the answer starts at. At
+    least SURE that it isn't: asked again. In between: the next sentence is read first, and an answer that is complete
+    and still in between is asked again (final). Without Jev, or when Jev fails, the JUNK/LEAK patterns decide."""
+    if job.get("jev") and not jev_paused() and may(job, "jev"):
         try:
             q = msg.rsplit("問題：", 1)[-1].strip()
             parts = sentences(text)[:START_MAX]
-            a = jev.ask(json.dumps({"question": q, "answer_start": text,
+            a = jev.ask(json.dumps({"question": q, "reply": text,
                                     "sentences": ["%d. %s" % (i + 1, t.strip()) for i, (_, t) in enumerate(parts)]},
-                                   ensure_ascii=False), dict(LEAK_Q, start=start_q(parts)))
-            p = jev.noul(a, "leak")
-            c, cp = jev.choice(a, "start")
-            if c and c != "none":
-                cut = parts[int(c) - 1][0]
-                if cut == 0 and p >= jev.YES:          # "the answer starts at once" but "it is planning": not settled
-                    return ("leak" if final else "unsure"), 0
-                return "ok", cut
-            if p <= jev.NO:
-                return "ok", 0
-            if p >= jev.YES:
+                                   ensure_ascii=False), dict(RELATED_Q, start=start_q(parts)))
+            p = jev.noul(a, "related")
+            if p >= SURE:
+                c = a["start"]["choice"]
+                sure = float(a["start"]["probabilities"].get(c, 0)) >= SURE
+                return "ok", (parts[int(c) - 1][0] if c != "none" and sure else 0)
+            if p <= 1 - SURE or final:
                 return "leak", 0
-            probs = {k: float(v) for k, v in a["start"]["probabilities"].items()}
-            if probs.get("none", 1) <= jev.NO and p < 0.5:  # clear that the answer has begun, leaning "not a leak"
-                best = max((k for k in probs if k != "none"), key=probs.get)
-                return "ok", parts[int(best) - 1][0]
-            if final:
-                return ("leak" if p >= 0.5 or c == "none" else "ok"), 0
             return "unsure", 0
         except Exception:
             pass
     return ("leak" if bad_start(text, msg) else "ok"), 0
 
 
-MODELS = ("haiku", "sonnet", "opus")
+MODELS = ("haiku", "sonnet", "opus", "fable")   # what a person can pick; Jev's auto (route) only ever returns the first three
 EFFORTS = ("low", "medium", "high")
 
 # "Auto" asks Jev two questions about the question and the pages the app found (titles and summaries only),
@@ -1811,7 +2007,22 @@ ROUTE_WHY = ["查一個事實", "說明一兩頁的內容", "要連結、比較�
 
 def ai_model():
     m = str(load_settings().get("ai_model") or "auto")
+    if m == "fable" and not connect.fable_now():          # saved before the plan changed: back to auto
+        return "auto"
     return m if m in MODELS + ("auto",) else "auto"
+
+
+NO_FABLE = "你的方案不能用 Fable，請換一個模型。"
+FABLE_REFUSED = re.compile(r"fable.{0,200}(not (?:be )?(?:available|enabled|allowed|supported|found)|unavailable|no access|"
+                           r"(?:don't|do not|doesn't|does not) (?:have|exist)|may not exist|usage credits|disabled|not .{0,20}plan)|"
+                           r"(?:not (?:be )?(?:available|enabled|allowed)|no access|may not exist|don't have access).{0,200}fable",
+                           re.I | re.S)
+
+
+def note_refusal(job):
+    """A run Claude Code refused because the account can't use Fable: Fable is hidden from then on (until the login changes)."""
+    if job.get("model") == "fable" and job.get("error") and not job.get("stopped") and FABLE_REFUSED.search(str(job["error"])):
+        connect.fable_refused()
 
 
 def route(job):
@@ -1819,7 +2030,7 @@ def route(job):
     ("簡單說", "仔細想"); then Jev's judgment of the question; without Jev, Sonnet at medium."""
     mc, ec = job["choice"], job["effort_choice"]
     a, why = None, []
-    if (mc == "auto" or ec == "auto") and job["jev"]:
+    if (mc == "auto" or ec == "auto") and job["jev"] and may(job, "jev"):
         try:
             a = jev.ask(json.dumps(job["route_state"], ensure_ascii=False), ROUTE_Q)
         except Exception:
@@ -1854,8 +2065,8 @@ def route(job):
 
 def run_once(job, msg, cwd):
     """One Claude Code run. Returns "retry" when the answer starts with stray markup or the model's own planning
-    (seen with Opus when it skips thinking). Jev checks the whole answer so far at each sentence end until it is sure
-    (no length limit: only Jev's confidence decides); the text
+    (seen with Opus when it skips thinking). Jev checks the text so far at each of the first three sentence ends until it
+    is sure; still unsure after the third, the run is stopped like a leak; the text
     is held back until Jev is sure it is an answer, and the run is stopped the moment Jev calls it a leak, so a bad run costs
     little and never shows. Answering without a thinking block is not a sign on its own: most of those answers are
     fine (2026-11-28 test)."""
@@ -1866,14 +2077,18 @@ def run_once(job, msg, cwd):
     proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8")
     job["proc"] = proc
+    if job["stopped"]:
+        proc.kill()
     proc.stdin.write(msg)
     proc.stdin.close()
     started, buf = {}, [""]
     # open → clear (shown from chk["cut"]) or leak (stopped). While open the text is held: job["held"] tells the app
-    chk = {"state": "open", "busy": False, "shown": False, "leak": False, "cut": 0}
+    chk = {"state": "open", "busy": False, "shown": False, "leak": False, "cut": 0, "upto": 0}
 
-    def check(text):
+    def check(text, upto):
         r, cut = leak_check(job, text, msg)
+        if r == "unsure" and upto >= LOOK_MAX:           # still unsure after the third sentence: stopped like a leak
+            r = "leak"
         if r == "leak":
             chk["leak"], chk["state"] = True, "leak"
             try:
@@ -1883,7 +2098,7 @@ def run_once(job, msg, cwd):
         elif r == "ok":
             chk["state"], chk["cut"], chk["shown"] = "clear", cut, True
             job["text"], job["held"] = buf[0][cut:].lstrip(), False
-        chk["busy"] = False                              # unsure: check again at the next sentence
+        chk["busy"] = False                              # unsure: check again at the next sentence (three at most)
 
     for line in proc.stdout:
         try:
@@ -1903,8 +2118,10 @@ def run_once(job, msg, cwd):
                 elif buf[0].strip():
                     job["held"] = True
                 if chk["state"] == "open" and not chk["busy"] and SENTENCE_END.search(t):
-                    chk["busy"] = True
-                    threading.Thread(target=check, args=(buf[0],), daemon=True).start()
+                    head, done = look(buf[0])                # never more than the first three sentences, however slow the verdict
+                    if done > chk["upto"]:
+                        chk["busy"], chk["upto"] = True, done
+                        threading.Thread(target=check, args=(head, done), daemon=True).start()
         elif d.get("type") == "rate_limit_event":
             quota_from_claude(job, d)
         elif d.get("type") == "result":
@@ -1928,12 +2145,12 @@ def run_once(job, msg, cwd):
         err = (proc.stderr.read() or "").strip()
         job["error"] = err[-400:] or "Claude Code 結束時出錯（代碼 %s）" % proc.returncode
     if not job["stopped"] and not job["error"] and chk["state"] == "open" and buf[0]:
-        r, cut = leak_check(job, buf[0], msg, final=True)  # complete but never settled: Jev's lean decides
+        r, cut = leak_check(job, look(buf[0])[0], msg, final=True)  # complete but never settled: asked again
         if r == "leak":
             job["text"] = ""
             return "junk"
         chk["cut"] = cut
-    if not job["error"]:
+    if not job["error"] and not (job["stopped"] and not chk["shown"]):   # stopped before Jev was sure: what was held back stays hidden
         job["text"] = buf[0][chk["cut"]:].lstrip()
     return "ok"
 
@@ -2017,6 +2234,10 @@ def run_chatgpt(job, msg):
     req = urllib.request.Request(connect.RESOURCE + "/responses", data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                                           "Accept": "text/event-stream"})
+    if not may(job, "chatgpt"):
+        raise RuntimeError("日記已經不給 ChatGPT 看，所以沒有回答。")
+    if ended(job):                                # stopped while Jev picked the model: nothing is sent
+        return
     try:
         r = urllib.request.urlopen(req, timeout=300, context=connect._ssl())
         quota_from_gpt(job, r.headers)
@@ -2026,6 +2247,8 @@ def run_chatgpt(job, msg):
             raise RuntimeError(GPT_LIMIT)
         raise RuntimeError("ChatGPT 回應 %s：%s" % (e.code, raw[:300]))
     job["proc"] = r                               # stop closes it
+    if ended(job, r):
+        return
     done = False
     for line in r:
         if job["stopped"]:
@@ -2054,7 +2277,7 @@ def run_chatgpt(job, msg):
         raise RuntimeError("ChatGPT 的回答中斷了，請再問一次。")
 
 
-RETRY_MAX = 5                       # a ceiling so a bad streak can't keep using your quota
+RUNS_MAX = 3                        # one run and two re-asks; then the app suggests another model (it never switches by itself)
 
 
 def run_ai(job, msg):
@@ -2069,19 +2292,23 @@ def run_ai(job, msg):
         job["model"], job["effort"], job["why"] = route(job)
         tries = 0
         while not job["stopped"]:
+            if not may(job, "claude"):      # switched off: the journal is not handed over (again)
+                job["text"], job["error"] = "", "日記已經不給 Claude 看，所以沒有回答。"
+                break
             job["text"], job["error"], job["held"] = "", None, False
             r = run_once(job, msg, cwd)
             if r == "ok" or job["stopped"] or job["error"]:
                 break
             tries += 1
             job["retried"] = tries
-            if tries >= RETRY_MAX:          # the model stays the one Jev (or you) chose; a bad run is stopped early
-                job["text"], job["error"] = "", "Claude 沒有給出正常的回答，請再問一次。"
+            if tries >= RUNS_MAX:           # the model stays the one Jev (or you) chose; nothing more runs until the user presses
+                job["text"], job["error"], job["suggest"] = "", "Claude 沒有給出正常的回答，請再問一次。", job["model"]
                 break
     except StopIteration:
         pass
     except Exception as e:                        # not installed, not logged in, killed…
         job["error"] = None if job["stopped"] else str(e)
+    note_refusal(job)
     job["status"] = "stopped" if job["stopped"] else "error" if job["error"] else "done"
     job["seconds"] = round(time.time() - job["started"], 1)
 
@@ -2103,15 +2330,19 @@ def api_ai_ask(body):
         choice = m.split(":", 1)[1] if m.startswith("chatgpt:") else "auto"
     else:
         choice = body.get("model") if body.get("model") in MODELS + ("auto",) else ai_model()
+        if choice == "fable" and not connect.fable_now():
+            return 400, {"error": NO_FABLE}
     effort_choice = body.get("effort") if body.get("effort") in EFFORTS + ("auto",) else "auto"
     v = V.fresh()
     pages = [{"title": u["title"], "summary": str(v.by_rel[u["path"]].fm.get("summary", ""))[:300]} for u in used]
     state = {"question": str(body.get("q") or "")[:2000],
              "open_note": "、".join(([ctx_used["title"]] if ctx_used else []) + [a["title"] for a in attached]),
              "earlier": [str(h.get("q") or "")[:500] for h in (body.get("history") or [])][-2:], "pages": pages}
+    # an answer drawn from the journal: Jev may read none of it (its start, the note's title) unless it may see the journal too
+    jev_ok = not (ctx_used and is_private(ctx_used["path"])) or journal_share()["jev"]
     job = AI_JOBS[jid] = {"provider": provider, "bin": exe, "choice": choice, "effort_choice": effort_choice, "model": None, "effort": None, "why": "", "text": "",
                           "status": "running", "error": None, "stopped": False, "started": time.time(), "proc": None,
-                          "jev": bool(body.get("jev")) and has_jev(), "route_state": state}
+                          "jev": bool(body.get("jev")) and has_jev() and jev_ok, "private": bool(ctx_used and is_private(ctx_used["path"])), "route_state": state, "q": state["question"]}
     for k in [k for k, j in AI_JOBS.items() if j["status"] != "running" and time.time() - j["started"] > 3600]:
         AI_JOBS.pop(k, None)
     threading.Thread(target=run_ai, args=(job, msg), daemon=True).start()
@@ -2123,7 +2354,7 @@ def api_ai_poll(q):
     if not job:
         return 404, {"error": "沒有這個回答"}
     return 200, {"text": job["text"], "status": job["status"], "error": job["error"], "seconds": job.get("seconds"),
-                 "model": job["model"], "effort": job["effort"], "why": job["why"], "retried": job.get("retried", 0), "held": bool(job.get("held")),
+                 "model": job["model"], "effort": job["effort"], "why": job["why"], "retried": job.get("retried", 0), "held": bool(job.get("held")), "suggest": job.get("suggest"),
                  "tokens": job.get("tokens"), "quota": job.get("quota")}
 
 
@@ -2169,7 +2400,9 @@ def api_ai_related(body):
         question = " | ".join(([typed] if typed else []) + bits)
         if body.get("jev"):
             question = "Which wiki pages are most related to this? " + question
-    code, r = api_search({"q": [question], "mode": ["jev" if body.get("jev") else "bm25"]})
+    code, r = api_search({"q": [question], "mode": ["jev" if body.get("jev") else "bm25"], "box": [body.get("box", "")], "turn": [body.get("turn", "")]})
+    if r.get("mode") == "stale":
+        return code, r
     out = [{"path": x["path"], "title": x["title"], "type": x.get("type", ""), "score": x.get("score")} for x in r.get("results", [])
            if x.get("path") and x["path"] not in skip and not is_private(x["path"])
            and x["path"] in v.by_rel and v.by_rel[x["path"]].name in v.sendable
@@ -2191,11 +2424,16 @@ def api_ai_stop(body):
     job = AI_JOBS.get(str(body.get("id") or ""))
     if job and job["status"] == "running":
         job["stopped"] = True
-        if job["proc"]:
+        p = job["proc"]
+        if hasattr(p, "pid"):
             try:
-                job["proc"].kill() if hasattr(job["proc"], "kill") else job["proc"].close()
-            except Exception:                     # noqa: BLE001 - already closed
+                p.kill()
+            except OSError:
                 pass
+        else:
+            kill_proc(p)
+        job["status"] = "stopped"                 # over at once, even while Jev or the connection still answers
+        job["seconds"] = round(time.time() - job["started"], 1)
     return 200, {"ok": True}
 
 
@@ -2358,13 +2596,60 @@ def activity(block):
     return name
 
 
+def kill_proc(p):
+    """Stop what a run has running: Claude Code or a tool server (with its whole process group), or an open response."""
+    if not p:
+        return
+    if not hasattr(p, "pid"):                      # ChatGPT: the open response; the loop stops itself
+        import socket
+        try:                                       # closing it from this thread would wait for the reader; this wakes it
+            p.fp.raw._sock.shutdown(socket.SHUT_RDWR)
+        except Exception:                          # noqa: BLE001 - already closed
+            pass
+        return
+    import signal
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except OSError:
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
+def ended(job, r=None):
+    """Was this run stopped? (then the response it was waiting for is let go)"""
+    if job["stopped"] and r is not None:
+        kill_proc(r)
+        r.close()
+    return job["stopped"]
+
+
+def stop_all():
+    """The app is closing: nothing it started goes on using the plan."""
+    for j in list(AI_JOBS.values()) + list(AGENT_JOBS.values()):
+        if j.get("status") in ("running", "planning", "acting"):
+            j["stopped"] = True
+            for p in [j.get("proc")] + list(j.get("helpers") or []):
+                kill_proc(p)
+
+
+def helper(job, env):
+    """A tool server for this run, which 停止 can end while the app is still gathering the material."""
+    if job["stopped"]:
+        raise RuntimeError("stopped")
+    t = NotesTools(env, job)
+    return t
+
+
 def run_agent_phase(job, phase, message):
+    if job["stopped"]:                             # stopped while the material was gathered: no AI is started
+        return
     if job["provider"] == "chatgpt":
         return run_gpt_agent_phase(job, phase, message)
     import subprocess
     cwd = os.path.join(APP, "agent")
     os.makedirs(cwd, exist_ok=True)
-    job["status"] = "planning" if phase == "plan" else "acting"
     job["text"] = ""
     try:
         env = dict(os.environ, MCP_TOOL_TIMEOUT="900000")
@@ -2372,6 +2657,8 @@ def run_agent_phase(job, phase, message):
                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
                                 start_new_session=True)   # its own process group: stopping it stops the tools too
         job["proc"] = proc
+        if job["stopped"]:                         # stopped in the moment it was starting
+            kill_proc(proc)
         proc.stdin.write(message)
         proc.stdin.close()
         pending = {}
@@ -2415,19 +2702,25 @@ def run_agent_phase(job, phase, message):
         if proc.returncode and not job["error"] and not job["stopped"]:
             job["error"] = (proc.stderr.read() or "").strip()[-400:] or "Claude Code 結束時出錯（代碼 %s）" % proc.returncode
     except Exception as e:
-        job["error"] = str(e)
+        if not job["stopped"]:
+            job["error"] = str(e)
 
 
 class NotesTools:
     """The app's tool server (tools/agent_mcp.py), driven by the app itself: for ChatGPT, whose tool calls the app
     runs, and for gathering what a lean run is handed."""
 
-    def __init__(self, env):
+    def __init__(self, env, job=None):
         import subprocess
+        self.job = job
         self.proc = subprocess.Popen([sys.executable, MCP_SCRIPT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env,
                                      start_new_session=True)
         self.n = 0
+        if job is not None:
+            job.setdefault("helpers", []).append(self.proc)
+            if job["stopped"]:
+                kill_proc(self.proc)
         self.rpc("initialize", {"protocolVersion": "2024-11-05"})
         self.tools = self.rpc("tools/list", {})["tools"]
 
@@ -2456,6 +2749,10 @@ class NotesTools:
             self.proc.kill()
         except OSError:
             pass
+        try:
+            self.proc.wait(timeout=5)             # so nothing is left behind in the process list
+        except Exception:                         # noqa: BLE001
+            pass
 
 
 def lean_context(job):
@@ -2463,7 +2760,7 @@ def lean_context(job):
     existing pages most related to it, all through the app's tools (so the journal never comes along)."""
     if job["task"] != "ingest":
         return ""
-    t = NotesTools(dict(mcp_env(job, "plan"), LUMEN_AGENT_FILES="1"))
+    t = helper(job, dict(mcp_env(job, "plan"), LUMEN_AGENT_FILES="1"))
     try:
         rel = job["path"]
         parts = []
@@ -2480,7 +2777,7 @@ def lean_context(job):
             "part of the note" if pl0 else "note", os.path.basename(rel)[:-3], re.sub(r"\s+", " ", text0)[:1500])
 
         def find_pages():
-            t2 = NotesTools(dict(mcp_env(job, "plan"), LUMEN_AGENT_FILES="1"))
+            t2 = helper(job, dict(mcp_env(job, "plan"), LUMEN_AGENT_FILES="1"))
             try:
                 found_box["r"] = t2.call("jev_query", {"question": q, "n": 10}) if job["jev"] else \
                     t2.call("search", {"query": q[:300], "n": 10})
@@ -2697,12 +2994,16 @@ def gpt_request(job, conv, effort="medium", schema=None):
     req = urllib.request.Request(connect.RESOURCE + "/responses", data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                                           "Accept": "text/event-stream", "session_id": key})
+    if ended(job):
+        return ""
     try:
         r = urllib.request.urlopen(req, timeout=300, context=connect._ssl())   # a stalled stream fails in 5 min
         quota_from_gpt(job, r.headers)
     except urllib.error.HTTPError as e:
         raise RuntimeError(gpt_error(e.read().decode("utf-8", "replace")))
     job["proc"] = r
+    if ended(job, r):
+        return ""
     text, done = "", False
     for line in r:
         if job["stopped"]:
@@ -2760,7 +3061,7 @@ def gpt_lean_phase(job, phase, message):
         job["steps"][-1]["ok"] = bool(out)
         job["text"] = text
         return
-    t = NotesTools(dict(mcp_env(job, "act"), LUMEN_AGENT_FILES="1"))
+    t = helper(job, dict(mcp_env(job, "act"), LUMEN_AGENT_FILES="1"))
     try:
         # the pages the plan will change or asks to read, that weren't in the material: read them now
         given = set(re.findall(r"## `(wiki/[^`]+\.md)`", json.dumps(job["conv"][0], ensure_ascii=False)))
@@ -2788,6 +3089,8 @@ def gpt_lean_phase(job, phase, message):
         for attempt in range(2):
             job["steps"].append({"phase": "act", "what": "ChatGPT 寫修改" if attempt == 0 else "ChatGPT 修正", "ok": None})
             out = gpt_request(job, job["conv"], "medium", CHANGES_SCHEMA)
+            if job["stopped"]:
+                return
             job["conv"].append({"role": "assistant", "content": [{"type": "output_text", "text": out}]})
             try:
                 ch = json.loads(out)
@@ -2895,7 +3198,8 @@ def run_gpt_agent_phase(job, phase, message):
         try:
             return gpt_lean_phase(job, phase, message)
         except Exception as e:                    # noqa: BLE001 - shown to the user
-            job["error"] = str(e)
+            if not job["stopped"]:
+                job["error"] = str(e)
             return
     import urllib.request
     import urllib.error
@@ -2904,7 +3208,7 @@ def run_gpt_agent_phase(job, phase, message):
     tools = None
     try:
         if not (job["mode"] == "lean" and phase == "plan"):
-            tools = NotesTools(mcp_env(job, phase))
+            tools = helper(job, mcp_env(job, phase))
         fns = [{"type": "function", "name": t["name"], "description": t["description"], "parameters": t["inputSchema"],
                 "strict": False} for t in (tools.tools if tools else [])]
         instructions = open(os.path.join(AGENT_DIR, "instructions.md"), encoding="utf-8").read()
@@ -2929,6 +3233,8 @@ def run_gpt_agent_phase(job, phase, message):
             except urllib.error.HTTPError as e:
                 raise RuntimeError(gpt_error(e.read().decode("utf-8", "replace")))
             job["proc"] = r
+            if ended(job, r):
+                return
             calls, done = [], False
             for line in r:
                 if job["stopped"]:
@@ -2977,7 +3283,8 @@ def run_gpt_agent_phase(job, phase, message):
                 job["conv"].append({"type": "function_call_output", "call_id": c["call_id"], "output": out})
         raise RuntimeError("ChatGPT 用了太多步還沒做完，停下來了。")
     except Exception as e:
-        job["error"] = str(e)
+        if not job["stopped"]:
+            job["error"] = str(e)
     finally:
         if tools:
             tools.close()
@@ -3043,7 +3350,7 @@ def asks_whole(plan, job):
 
 def agent_plan(job):
     with AGENT_LOCK:
-        if job["task"] == "ingest":
+        if job["task"] == "ingest" and not job["stopped"]:
             if job.get("whole"):
                 ingest_task(job)
             else:
@@ -3055,7 +3362,7 @@ def agent_plan(job):
         handed = job["mode"] == "lean" or (job["mode"] == "app" and job["task"] == "ingest")
         if handed and job["mode"] == "app":
             msg += "\n\n" + APP_HANDED_TEXT
-        if handed:
+        if handed and not job["stopped"]:
             job["steps"].append({"phase": "plan", "what": "Jev 挑重點、找相關的頁", "ok": None})
             try:
                 msg += "\n\n" + lean_context(job)
@@ -3064,6 +3371,7 @@ def agent_plan(job):
                 msg += "\n\n(The app couldn't gather the material: %s)" % e
                 job["steps"][-1]["ok"] = False
         run_agent_phase(job, "plan", msg + "\n\nPhase: plan.")
+    note_refusal(job)
     if job["stopped"]:
         job["status"] = "stopped"
     elif job["error"]:
@@ -3096,6 +3404,7 @@ def agent_act(job, note):
         job["outside"] = sorted(r for r in set(outside) | set(now) if outside.get(r) != now.get(r))
         job["report"] = job["text"]
         V.fresh()
+    note_refusal(job)
     job["status"] = "stopped" if job["stopped"] else "error" if job["error"] else "done"
     if job["status"] == "done" and job.get("part") and job.get("changes"):
         try:
@@ -3154,6 +3463,8 @@ def choose_part(job):
         parts = note_parts(rel, job["jev"])
         job["steps"][-1]["ok"] = True
     except Exception:                                       # noqa: BLE001 - Jev failing: headings or even portions
+        if job["stopped"]:
+            return
         parts = note_parts(rel, False)
         job["steps"][-1]["ok"] = False
     if parts:
@@ -3276,7 +3587,8 @@ def api_agent_start(body):
     if provider == "chatgpt" and not connect.gpt_status()["connected"]:
         return 400, {"error": "還沒連接 ChatGPT。", "connect": True}
     if any(j["status"] in ("planning", "acting") for j in AGENT_JOBS.values()):
-        return 409, {"error": "另一個工作還在進行，等它結束或停止它。"}
+        j = next(j for j in list(AGENT_JOBS.values()) if j["status"] in ("planning", "acting"))
+        return 409, {"error": "另一個工作還在進行，等它結束或停止它。", "running": j["id"] if j["vault"] == VAULT else None}
     task = body.get("task")
     v = V.fresh()
     if task == "ingest":
@@ -3318,6 +3630,8 @@ def api_agent_start(body):
             return 400, {"error": "ChatGPT 沒有列出可用的模型"}
     else:
         model = body.get("model") if body.get("model") in MODELS else "sonnet"
+        if model == "fable" and not connect.fable_now():
+            return 400, {"error": NO_FABLE}
     effort = body.get("effort") if body.get("effort") in EFFORTS else ("medium" if task == "analysis" else "high")
     import uuid
     jid = secrets.token_hex(6)
@@ -3415,6 +3729,12 @@ def api_agent_poll(q):
     return (200, agent_view(job)) if job else (404, {"error": "沒有這個工作"})
 
 
+def api_agent_running(q):
+    """The tidy-up that is running (or waiting for an OK) in this vault: a page that was reloaded shows it again, with its buttons."""
+    js = [j for j in AGENT_JOBS.values() if j["vault"] == VAULT and j["status"] in ("planning", "waiting", "acting")]
+    return 200, {"id": js[-1]["id"] if js else None}
+
+
 def api_agent_approve(body):
     job = agent_job(body)
     if not job or job["status"] != "waiting":
@@ -3434,17 +3754,11 @@ def api_agent_stop(body):
         job["status"] = "cancelled"
     elif job["status"] in ("planning", "acting"):
         job["stopped"] = True
-        if job["proc"] and not hasattr(job["proc"], "pid"):   # ChatGPT: the open response; the loop stops itself
-            try:
-                job["proc"].close()
-            except Exception:                     # noqa: BLE001 - already closed
-                pass
-        elif job["proc"]:
-            import signal
-            try:
-                os.killpg(job["proc"].pid, signal.SIGKILL)  # Claude Code and the tool server it started
-            except OSError:
-                job["proc"].kill()
+        for p in [job["proc"]] + list(job.get("helpers") or []):
+            kill_proc(p)
+        if job["status"] == "planning":            # nothing was changed yet: it is over at once, even while Jev still answers
+            job["status"] = "stopped"
+            job["seconds"] = round(time.time() - job["started"], 1)
     return 200, {"ok": True}
 
 
@@ -3678,10 +3992,10 @@ def api_chat_delete(body):
 GET = {"/api/tree": api_tree, "/api/changes": api_changes, "/api/note": api_note, "/api/panel": api_panel,
        "/api/search": api_search, "/api/queue": api_queue, "/api/history": api_history,
        "/api/attachments": api_attachments, "/api/t2s": api_t2s, "/api/ai/poll": api_ai_poll,
-       "/api/agent/poll": api_agent_poll, "/api/agent/diff": api_agent_diff,
+       "/api/agent/poll": api_agent_poll, "/api/agent/running": api_agent_running, "/api/agent/diff": api_agent_diff,
        "/api/chats": api_chats, "/api/chat": api_chat}
-POST = {"/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
-        "/api/journal": api_journal, "/api/attach": api_attach, "/api/move": api_move,
+POST = {"/api/search/stop": api_search_stop, "/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
+        "/api/journal": api_journal, "/api/journal/share": api_journal_share, "/api/attach": api_attach, "/api/move": api_move,
         "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/restore": api_restore, "/api/import": api_import,
         "/api/new": api_new, "/api/rename": api_rename, "/api/history/restore": api_history_restore,
         "/api/reveal": api_reveal, "/api/ai/ask": api_ai_ask, "/api/ai/stop": api_ai_stop, "/api/ai/related": api_ai_related, "/api/jev/pause": api_jev_pause,
@@ -3880,10 +4194,17 @@ def main():
     sys.stdout.flush()
     if ARGS.open:
         webbrowser.open(url)
+    def quit_now(*_):
+        raise KeyboardInterrupt
+    import signal
+    signal.signal(signal.SIGTERM, quit_now)
+    signal.signal(signal.SIGHUP, quit_now)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        stop_all()
 
 
 if __name__ == "__main__":
