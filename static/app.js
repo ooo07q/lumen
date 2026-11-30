@@ -92,7 +92,7 @@ function showViewSettings() {
     "<h4>" + T("外觀") + '</h4><div class="vrow">' + opt("theme", "auto", T("跟隨系統")) + opt("theme", "light", T("淺色")) + opt("theme", "dark", T("深色")) + "</div>" +
     "<h4>" + T("內文字級") + '</h4><div class="vrow">' + opt("size", "s", T("小")) + opt("size", "m", T("中")) + opt("size", "l", T("大")) + "</div>" +
     "<h4>" + T("內文寬度") + '</h4><div class="vrow">' + opt("width", "s", T("窄")) + opt("width", "m", T("中")) + opt("width", "l", T("寬")) + "</div>" +
-    "<h4>" + T("右欄顯示") + '</h4><div class="vrow wrap">' + PANEL_SECS.map(([k, l]) => box("sec:" + k, l, !VIEW.hide.includes(k))).join("") + box("summaries", T("這頁的摘要"), VIEW.summaries) + "</div>" +
+    "<h4>" + T("筆記下面顯示") + '</h4><div class="vrow wrap">' + PANEL_SECS.map(([k, l]) => box("sec:" + k, l, !VIEW.hide.includes(k))).join("") + box("summaries", T("這頁的摘要"), VIEW.summaries) + "</div>" +
     "<h4>" + T("說明文字") + '</h4><div class="vrow">' + box("help", T("顯示功能說明（熟悉之後可以關掉）"), VIEW.help) + "</div></div>";
   dialog(T("顯示設定"), html, T("完成"));
   $("#modal-cancel").hidden = true;
@@ -1510,7 +1510,7 @@ function renderQuick(keepSel) {
   const aiRow = T('<div class="qi ai-row" data-ai="1"><span class="qt">✦ 問 AI：「') + esc(raw) + T('」</span><span class="muted">⌘↵</span></div>');
   const asking = questionLike(raw);
   if (asking) html = aiRow + html; else html += aiRow;
-  html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("在左欄列出 Jev 的完整結果（前 20 頁）") : jevUsable() ? T("用 Jev 找和「") + esc(raw) + T("」相關的頁") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
+  html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("列出 Jev 的完整結果（前 20 頁）") : jevUsable() ? T("用 Jev 找和「") + esc(raw) + T("」相關的頁") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
   quick.innerHTML = html;
   quick.hidden = false;
   const items = [...quick.querySelectorAll(".qi")];
