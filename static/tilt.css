@@ -1,0 +1,14 @@
+/* Knowledge-map tilt. tilt.js sets --tf (and --sx/--sy/--lx/--ly) and adds .tilt-on only while a card is off flat. */
+@media (min-width: 761px) {
+  /* the spring writes every frame, so no CSS transform transition here (style.css gives buttons one) */
+  .k-nb.tilt-on { transform: translate(-50%, -50%) var(--tf, ); transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease; }
+  .k-nb.tilt-on:active, .k-nb.tilt-on.pressed { transform: translate(-50%, -50%) var(--tf, ) scale(.97); }
+  .k-core.tilt-on {
+    transform: translate(-50%, -50%) var(--tf, );
+    box-shadow: calc(var(--sx, 0) * 1px) calc(8px + var(--sy, 0) * 1px) 28px rgba(0, 0, 0, .08);
+    background-image: radial-gradient(circle at var(--lx, 50%) var(--ly, 30%), rgba(255, 255, 255, .035), transparent 70%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-nb.tilt-on, .k-core.tilt-on { transform: translate(-50%, -50%); }
+}

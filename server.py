@@ -274,7 +274,7 @@ def open_vault(path):
         PROTECTED = _protected(path)
         READ_ONLY = PROTECTED or READ_ONLY
         RO_ERR = ("這是受保護的筆記庫，只能看不能改" if PROTECTED
-                  else "唯讀模式（用 --read-only 啟動），不能改")
+                  else "這個筆記庫只能看，不能改")
         ASSETS = wiki.ATTACH                               # the attachments folder (the 附件 section; no notes in it)
         ATTACH_DIR = wiki.ATTACH                           # where new attachments go (Obsidian's setting)
         TRASH = os.path.join(VAULT, ".trash")                       # Obsidian's own trash folder
@@ -686,7 +686,7 @@ def api_tree(q):
 def api_note(q):
     rel = safe_rel(q.get("path", [""])[0])
     if not rel or not rel.endswith(".md"):
-        return 404, {"error": "no such note"}
+        return 404, {"error": "找不到這篇筆記"}
     v = V.fresh()
     text = open(os.path.join(VAULT, rel), encoding="utf-8", errors="ignore").read()
     out = {"path": rel, "text": text, "raw": is_raw(rel), "private": is_private(rel),
@@ -742,7 +742,7 @@ def recorded(p):
 def api_panel(q):
     rel = safe_rel(q.get("path", [""])[0])
     if not rel:
-        return 404, {"error": "no such note"}
+        return 404, {"error": "找不到這篇筆記"}
     v = V.fresh()
     text = open(os.path.join(VAULT, rel), encoding="utf-8", errors="ignore").read()
     fm, _, _ = wiki.parse_frontmatter(text)
@@ -775,7 +775,7 @@ def api_panel(q):
     else:
         p = v.by_rel.get(rel)
         if not p:
-            return 404, {"error": "not a wiki page"}
+            return 404, {"error": "這不是 Lumen AI 的頁"}
         linked = {v.resolve.get(l.lower(), l) for l in p.links}
         k = ("wiki", rel, text_sha(p.text), v.sig)
         if k not in _MENTIONS:
@@ -900,6 +900,376 @@ def note_search(question, n=20):
     return [{"path": rel, "title": os.path.splitext(os.path.basename(rel))[0], "score": round(sc, 2)} for sc, rel in out[:n]]
 
 
+def api_home_brain(q):
+    """For the main screens: concepts and people with their connections, and what grew lately."""
+    v = V.fresh()
+    kinds = ("concept", "entity")
+    nodes = []
+    for p in v.pages:
+        if p.type not in kinds:
+            continue
+        inn = v.inbound.get(p.name, set())
+        srcs = [n for n in inn if n in v.by and v.by[n].type == "source"]
+        outs = {v.resolve.get(l.lower()) for l in set(p.links)}
+        nb = sorted({x for x in outs if x and x != p.name and x in v.by and v.by[x].type in kinds} |
+                    {x for x in inn if x in v.by and v.by[x].type in kinds})
+        nodes.append({"title": p.name, "path": p.rel, "type": p.type, "summary": (lambda t: t if len(t) <= 200 else t[:200].rstrip() + "…")(str(p.fm.get("summary", ""))),
+                      "sources": len(srcs), "links": len(inn), "neighbors": [{"title": x, "path": v.by[x].rel} for x in nb[:16]]})
+    nodes.sort(key=lambda n: -(n["sources"] * 2 + n["links"]))
+    raw_of = {}
+    for rel, sname in v.source_of.items():
+        raw_of.setdefault(sname, []).append(rel)
+    recent = []
+    for p in sorted([p for p in v.pages if p.type == "source"], key=lambda p: -os.path.getmtime(p.path))[:8]:
+        outs = []
+        for l in p.links:
+            t = v.resolve.get(l.lower())
+            if t and t in v.by and v.by[t].type in kinds and t not in outs:
+                outs.append(t)
+        notes = sorted(raw_of.get(p.name, []))
+        recent.append({"title": p.name, "path": p.rel, "notes": notes[:2], "nnotes": len(notes),
+                       "pages": [{"title": t, "path": v.by[t].rel} for t in outs[:6]], "npages": len(outs)})
+    count = {}
+    for p in v.pages:
+        count[p.type] = count.get(p.type, 0) + 1
+    return 200, {"nodes": nodes[:60], "count": count, "recent": recent}
+
+
+def api_home_node(q):
+    """For the map: one page in focus: summary, neighbors, and which of your notes it grew from."""
+    v = V.fresh()
+    p = v.by_rel.get(q.get("path", [""])[0])
+    if not p:
+        return 404, {"error": "沒有這一頁"}
+    kinds = ("concept", "entity")
+    inn = v.inbound.get(p.name, set())
+    outs = {v.resolve.get(l.lower()) for l in set(p.links)}
+    nb = sorted({x for x in outs if x and x != p.name and x in v.by and v.by[x].type in kinds} |
+                {x for x in inn if x in v.by and v.by[x].type in kinds}, key=lambda x: -len(v.inbound.get(x, ())))
+    srcs = sorted([n for n in inn if n in v.by and v.by[n].type == "source"], key=lambda n: -os.path.getmtime(v.by[n].path))
+    raw_of = {}
+    for rel, sname in v.source_of.items():
+        raw_of.setdefault(sname, []).append(rel)
+    s = str(p.fm.get("summary", ""))
+    return 200, {"title": p.name, "path": p.rel, "type": p.type, "summary": s if len(s) <= 240 else s[:240].rstrip() + "…",
+                 "neighbors": [{"title": x, "path": v.by[x].rel, "type": v.by[x].type} for x in nb[:10]], "nneighbors": len(nb),
+                 "sources": [{"title": n, "path": v.by[n].rel, "notes": sorted(raw_of.get(n, []))[:1]} for n in srcs[:5]],
+                 "nsources": len(srcs)}
+
+
+def api_home_graph(q):
+    """For the map: every concept and person and what it links to, so the map can follow each key without asking anyone."""
+    v = V.fresh()
+    kinds = ("concept", "entity")
+    out = {}
+    for p in v.pages:
+        if p.type in kinds:
+            s = str(p.fm.get("summary", ""))
+            out[p.name] = {"path": p.rel, "title": p.name, "type": p.type, "summary": s if len(s) <= 200 else s[:200].rstrip() + "…", "n": set(), "links": len(v.inbound.get(p.name, ())),
+                           "sources": len([x for x in v.inbound.get(p.name, ()) if x in v.by and v.by[x].type == "source"])}
+    for p in v.pages:
+        for l in set(p.links):
+            t = v.resolve.get(l.lower())
+            if p.name in out and t in out and t != p.name:
+                out[p.name]["n"].add(out[t]["path"])
+                out[t]["n"].add(out[p.name]["path"])
+    by = {x["path"]: x for x in out.values()}
+    for x in out.values():
+        x["n"] = sorted(x["n"], key=lambda r: -by[r]["links"])
+    return 200, {"nodes": sorted(out.values(), key=lambda x: -x["links"])}
+
+
+def meet_pages(v, m):
+    """The 2-4 pages the user named and up to 8 pages that may join them; only pages Jev may see."""
+    m = m if isinstance(m, dict) else {}
+    get = lambda k, n: [p for p in (v.by_rel.get(x) for x in (m.get(k) or [])[:n]) if p and p.name in v.sendable]
+    names, cand = get("names", 4), get("cand", 8)
+    return (names, cand) if len(names) > 1 and len(names) == len((m.get("names") or [])[:4]) else (names, [])
+
+
+def meet_text(p, names, most=2400):
+    """What a page says about these things: its summary, then the paragraphs that name them, taken in turn for each thing."""
+    paras = [x.strip() for x in re.split(r"\n\s*\n|\n(?=\s*[-*] )", p.body) if x.strip()]
+    words = [[w.lower() for w in [n.name] + [str(a) for a in n.aliases] if len(w) > 1] for n in names]
+    own = [[i for i, x in enumerate(paras) if any(w in x.lower() for w in ws)] for ws in words]
+    out, seen, left = [str(p.fm.get("summary", ""))], set(), most
+    for r in range(max([len(o) for o in own] + [0])):
+        for o in own:
+            if r < len(o) and o[r] not in seen and left > 0:
+                seen.add(o[r])
+                out.append(paras[o[r]][:min(600, left)])
+                left -= len(out[-1])
+    return "\n\n".join(out)
+
+
+# ---- several things in one sentence (km-relate.js). All of it on this Mac: which pages are meant, and which pages' own
+# text says something about more than one of them. Jev only reads the best of these, in the pause it already has.
+REL_TAIL = re.compile(r"(之間)?的?(關係|關聯|關連|連結|差別|差異|不同|異同|共同點|相似|影響)?(是|有|在)?(什麼|甚麼|哪些|哪裡|何|嗎|呢)?(關係|關聯|差別|不同|異同|共同點)?[？?。.!！ ]*$")
+REL_HEAD = re.compile(r"^(請|幫我|比較一下|比較|為什麼|what(?:'s| is| are)?\s+the\s+(?:relation(?:ship)?s?|connections?|differences?|links?)\s+(?:between|of|among)\s+|how\s+(?:does|do|is|are)\s+|compare\s+)", re.I)
+REL_SPLIT = re.compile(r"\s+(?:and|vs\.?|versus|with|relates?\s+to|related\s+to)\s+|\s*(?:[,，、&+/]|和|與|跟|及|以及|還有)\s*", re.I)
+_REL = {}
+
+
+REL_SKIP = re.compile(r"^#+\s*(sources?|connections?|related|open questions|tensions|update|wiki pages|pages|see also|sources behind)\b", re.I)
+
+
+def rel_paras(body):
+    """What a page says, paragraph by paragraph; its lists of links, sources and questions, and notes on how it was read, left out."""
+    out, skip = [], False
+    for x in re.split(r"\n\s*\n|\n(?=\s*(?:[-*>|]|\d+\.|#) ?)", body):
+        x = x.strip()
+        if x.startswith("#"):
+            skip = bool(REL_SKIP.match(x))
+        elif x and not skip and not x.startswith(">"):
+            bare = re.sub(r"\[\[[^\]]*\]\]", "", x)
+            if len(x) >= 40 and len(bare) >= len(x) * .45:
+                out.append(x)
+    return out
+
+
+def rel_names(v):
+    """Every name a concept or person goes by, lower case -> pages, most linked first."""
+    if _REL.get("v") is not v:
+        d = {}
+        for p in sorted((p for p in v.pages if p.type in ("concept", "entity") and p.name in v.sendable), key=lambda p: -len(v.inbound.get(p.name, ()))):
+            for n in dict.fromkeys([p.name] + [str(a) for a in p.aliases]):
+                d.setdefault(n.strip().lower(), []).append(p)
+        low = [(p, rel_paras(p.body)) for p in v.pages if p.name in v.sendable and p.name not in wiki.SPECIAL and p.type in ("concept", "entity", "source", "analysis")]
+        _REL.update(v=v, d=d, low=[(p, ps, [x.lower() for x in ps]) for p, ps in low])
+    return _REL["d"], _REL["low"]
+
+
+def rel_find(v, w):
+    """The pages one part of the sentence may mean: its whole name, else names that begin with it or hold it."""
+    d, _ = rel_names(v)
+    w = re.sub(r"^(the|a|an)\s+", "", w.strip().lower())
+    cjk = bool(re.search(r"[\u3400-\u9fff]", w))
+    if len(w) < 2:
+        return []
+    got = list(d.get(w, []))
+    # in Chinese the kind comes last: 消極自由 is a 自由, 自由能 is not
+    near = [(not (cjk and n.endswith(w)), not n.startswith(w), p) for n, ps in d.items() if n != w and (w in n if cjk else n.startswith(w + " ")) for p in ps]
+    links = lambda p: len(v.inbound.get(p.name, ()))
+    for _, _, p in sorted(near, key=lambda x: (x[0], x[1], -links(x[2]))):
+        if p not in got:
+            got.append(p)
+    return got[:4] if cjk or not d.get(w) else got[:1]
+
+
+def rel_parts(v, q):
+    """The things a sentence names, in its order: [(word, pages)]; fewer than two when it is about one thing."""
+    d, _ = rel_names(v)
+    s = " ".join(q.split())
+    low = s.lower().rstrip("？?。.!！ ")
+    if low in d or any(n.startswith(low) for n in d):
+        return []                                        # one page's own name ("Positive and Negative Liberty")
+    s = REL_TAIL.sub("", REL_HEAD.sub("", s.strip(" ？?")).strip())
+    held, parts = [], []
+    for n in sorted((n for n in d if len(n) > 4 and REL_SPLIT.search(n) and n in s.lower()), key=len, reverse=True):
+        i = s.lower().find(n)
+        if i >= 0:
+            s = s[:i] + "\x00%d\x00" % len(held) + s[i + len(n):]
+            held.append(n)
+    for w in REL_SPLIT.split(s):
+        w = re.sub("\x00(\\d+)\x00", lambda m: held[int(m.group(1))], w or "").strip()
+        w = re.sub(r"\s+(relate|related|connected|differ)$", "", w, flags=re.I)
+        ps = rel_find(v, w) if w else []
+        if ps and not any(ps[0] is x[1][0] for x in parts):
+            parts.append((w, ps))
+    return parts[:4] if len(parts) > 1 else []
+
+
+# what a word of yours is called in pages written in the other language (a short list, only the commonest)
+REL_GLOSS = {"自由": "freedom liberty autonomy", "freedom": "liberty autonomy", "美": "beauty", "美感": "beauty aesthetic", "幸福": "happiness", "正義": "justice", "公平": "fairness",
+             "平等": "equality", "民主": "democracy", "權力": "power", "知識": "knowledge", "真理": "truth", "道德": "morality", "倫理": "ethics", "死亡": "death", "時間": "time",
+             "意識": "consciousness", "理性": "reason rationality", "科學": "science", "藝術": "art", "語言": "language", "愛": "love", "人工智慧": "artificial intelligence"}
+
+
+def rel_list(p, word=""):
+    g = REL_GLOSS.get(word.lower(), "") if word else ""
+    return [w for w in dict.fromkeys([p.name.lower()] + [str(a).strip().lower() for a in p.aliases] + ([g] if g == "artificial intelligence" else g.split())) if len(w) > 1]
+
+
+def rel_words(p, word=""):
+    ws = rel_list(p, word)
+    return re.compile("|".join(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(w) if re.match(r"[ -~]", w) else re.escape(w) for w in sorted(ws, key=len, reverse=True)))
+
+
+def rel_hits(v, t, word=""):
+    """{page: ([its paragraphs that name this thing, the telling ones first], how much that counts)}; kept, so it is read once."""
+    keep = _REL.setdefault("hits", {}) if _REL.get("hv") is v else _REL.update(hv=v, hits={}) or _REL["hits"]
+    key = t.rel + "|" + word
+    if key in keep:
+        return keep[key]
+    ws, rx, d = rel_list(t, word), rel_words(t, word), {}
+    strict = t.type == "concept" and re.fullmatch(r"[A-Za-z]+", t.name) and t.name[1:].islower()   # an everyday word (Taste): only a link means the page
+    for p, paras, low in rel_names(v)[1]:
+        if p is t:
+            continue
+        h = [i for i, x in enumerate(low) if any(w in x for w in ws) and rx.search(x)]
+        if not h:
+            continue
+        bare = lambda i: len(paras[i]) < 40 or re.match(r"[-*\s]*(\(?see|related|compare|cf)\b", low[i])
+        h.sort(key=bool_key(bare, low, t))
+        linked = any(v.resolve.get(l.lower()) == t.name for l in p.links)
+        if strict and not linked:
+            continue
+        d[p.name] = (h, 1 if bare(h[0]) else 3 if linked else 1)
+    keep[key] = d
+    return d
+
+
+def bool_key(bare, low, t):
+    link = "[[" + t.name.lower()
+    return lambda i: (bool(bare(i)), link not in low[i], i)
+
+
+def rel_quote(para, rxs):
+    """The sentence of a paragraph that names these things (as it is written, without the markup)."""
+    t = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", para)
+    t = re.sub(r"^\s*(?:[-*>]\s*)+|\*\*|\[!\w+\]\s*|\*\(inference\)\*|\|", " ", t)
+    ss = [x.strip() for x in re.split(r"(?<=[.。!?！？;；])\s+", re.sub(r"\s+([,.;:)])", r"\1", " ".join(t.replace("*", "").split()))) if x.strip() and not re.match(r"\(?see\b", x.strip(), re.I)]
+    best = max(ss, key=lambda x: (sum(1 for r in rxs if r.search(x.lower())), len(x) > 30), default="")
+    m = next((r.search(best.lower()) for r in rxs if r.search(best.lower())), None)
+    if len(best) > 170 and m:
+        a = max(0, min(m.start() - 60, len(best) - 168))
+        a = best.rfind(" ", 0, a) + 1 if a else 0
+        best = ("…" if a else "") + best[a:a + 168].strip() + ("…" if a + 168 < len(best) else "")
+    return best
+
+
+def api_home_relate(q):
+    """For km-relate.js: the things one sentence names and the pages that say something about them. Nothing is sent anywhere."""
+    v = V.fresh()
+    parts = rel_parts(v, q.get("q", [""])[0][:400])
+    pick = [x for x in q.get("pick", [""])[0].split("|") if x]
+    things = []
+    for w, ps in parts:
+        p = next((x for x in ps if x.rel in pick), ps[0])
+        if not any(p is t["p"] for t in things):
+            things.append({"word": w, "p": p, "alts": [x for x in ps if x is not p]})
+    if len(things) < 2:
+        return 200, {"things": [], "pages": []}
+    # a word with more than one reading: the reading that some page joins to the other things comes first (unless you chose)
+    for t in things:
+        rest = [x["p"] for x in things if x is not t]
+        fits = lambda p: sum(len([n for n in rel_hits(v, p, t["word"]) if n in rel_hits(v, x["p"], x["word"]) and n not in (p.name, x["p"].name)]) for x in things if x is not t)
+        if t["alts"] and not any(x.rel in pick for x in [t["p"]] + t["alts"]) and not fits(t["p"]):
+            p = next((x for x in t["alts"] if x not in rest and fits(x)), None)
+            if p:
+                t["alts"], t["p"] = [t["p"]] + [x for x in t["alts"] if x is not p], p
+    rx = [rel_words(t["p"], t["word"]) for t in things]
+    own, out = {t["p"].name for t in things}, []
+    maps = [rel_hits(v, t["p"], t["word"]) for t in things]
+    for p, paras, low in rel_names(v)[1]:
+        got = [m.get(p.name) for m in maps]
+        me = [t["p"] is p for t in things]
+        n = sum(1 for h, m in zip(got, me) if h or m)
+        if n < 2:
+            continue
+        hit = [h[0] if h else [] for h in got]
+        sets = [set(h) for h in hit]
+        same = max((sum(1 for s in sets if i in s) for i in set().union(*sets)), default=0)
+        # a link means the page it names; the bare word may mean something else (taste: a flavour)
+        w = sum(0 if not h else h[1] for h in got)
+        out.append((n, same, w * 10 + sum(min(len(h), 4) for h in hit), p, paras, hit, sets, me))
+    out.sort(key=lambda x: (x[3].name in own, -(x[2] // 10) - (x[1] > 1), -x[0], -x[1], -x[2], -len(v.inbound.get(x[3].name, ()))))
+    pages = []
+    pairs = [(i, j) for i in range(len(things)) for j in range(i + 1, len(things))]
+    keep = out[:8]                                       # the best overall, and the best for every pair
+    for i, j in pairs:
+        for x in sorted((x for x in out if x[5][i] and x[5][j] and x[3].name not in own), key=lambda x: (not (x[6][i] & x[6][j]), -x[2]))[:2]:
+            if x not in keep:
+                keep.append(x)
+    for n, same, tot, p, paras, hit, sets, me in keep[:14]:
+        c = [r for r in rx]
+        co = {}
+        for i, j in pairs:
+            both = [x for x in hit[i] if x in sets[j]]
+            if both:
+                co["%d-%d" % (i, j)] = rel_quote(paras[both[0]], [rx[i], rx[j]])
+        pages.append({"path": p.rel, "title": p.name, "type": p.type, "summary": str(p.fm.get("summary", ""))[:200], "n": n, "same": same, "own": p.name in own,
+                      "each": [(rel_quote(paras[next((x for x in h if sum(x in z for z in sets) > 1), h[0])], [c[i]]) or None) if h else None for i, h in enumerate(hit)], "both": co})
+    card = lambda p: {"path": p.rel, "title": p.name, "type": p.type}
+    return 200, {"things": [dict(card(t["p"]), word=t["word"], alts=[card(x) for x in t["alts"]]) for t in things], "pages": pages}
+
+
+def help_pages(v, text, n=28, group=50):
+    """The pages that may help someone typing this: Jev picks from groups of names, all in as few requests as it can."""
+    from concurrent.futures import ThreadPoolExecutor
+    ps = [p for p in v.pages if p.name in v.sendable]
+    groups = [list(range(i, min(i + group, len(ps)))) for i in range(0, len(ps), group)]
+    def one(gs):
+        return jev.ask({"text": text}, {"g%d" % j: {"type": "choice", "instructions":
+            "Which of these pages of the user's knowledge base would help them most with `text`, what they are typing?",
+            "criteria": dict({"p%d" % i: ps[i].name for i in g}, none="None of these pages helps with it.")}
+            for j, g in enumerate(gs)})
+    with ThreadPoolExecutor(4) as ex:
+        got = list(ex.map(one, [groups[i:i + 19] for i in range(0, len(groups), 19)]))
+    sc = {int(k[1:]): float(x) for r in got for q in r.values() for k, x in q["probabilities"].items() if k != "none"}
+    return [ps[i] for i in sorted(sc, key=lambda i: -sc[i])[:n]]
+
+
+NEAR_N, NEAR_LINKED = 26, 4          # 30 cards: one request (measured: linked pages fill the gap, keyword hits do not)
+NEAR_KEEP = {}
+
+
+def near_pages(v, text):
+    """The few pages worth reading closely for this text: Jev picks by name, then the pages most linked to its first picks."""
+    key = search_print([jev.MODEL, VAULT, same_question(text), len(v.pages)])
+    names = NEAR_KEEP.get(key)
+    if names is None:
+        first = help_pages(v, text, NEAR_N)
+        byn = {p.name: p for p in v.pages if p.name in v.sendable}
+        have, score = {p.name for p in first}, {}
+        for i, p in enumerate(first[:12]):
+            for x in {v.resolve.get(l.lower()) for l in p.links} | v.inbound.get(p.name, set()):
+                if x in byn and x not in have:
+                    score[x] = score.get(x, 0) + 1 / (i + 3)
+        names = [p.name for p in first] + sorted(score, key=lambda x: (-score[x], x))[:NEAR_LINKED]
+        while len(NEAR_KEEP) >= SEARCH_KEEP:
+            del NEAR_KEEP[next(iter(NEAR_KEEP))]
+        NEAR_KEEP[key] = names
+    byn = {p.name: p for p in v.pages if p.name in v.sendable}
+    return [byn[n] for n in names if n in byn]
+
+
+def api_home_km(body):
+    """For the map: the one request a pause costs: what you want, and which of these few pages you mean."""
+    v = V.fresh()
+    text = " ".join(str(body.get("text") or "").split())[:400]
+    near = [p for p in (v.by_rel.get(x) for x in (body.get("paths") or [])[:28]) if p and p.name in v.sendable]
+    if not text or not has_jev() or jev_paused() or (body.get("journal") and not journal_share()["jev"]):   # words from the journal
+        return 200, {"intent": None, "hits": []}
+    try:
+        # first the whole knowledge base, by name (one request); then those few, carefully (another).
+        # a whole page name is found on this Mac already, so it skips the first
+        pages = near if any(p.name.lower() == text.lower() for p in v.pages) else help_pages(v, text)
+        qs = {"p%d" % i: jev.N(jev.QUERY_Q[0].format(k="p%d" % i), *jev.QUERY_Q[1:]) for i in range(len(pages))}
+        state = {"question": text, "pages": {"p%d" % i: jev.page_card(p) for i, p in enumerate(pages)}}
+        names, cand = meet_pages(v, body.get("meet"))
+        words = [str(w)[:60] for w in ((body.get("meet") or {}).get("words") or [])[:4]] if isinstance(body.get("meet"), dict) else []
+        if len(names) > 1 and len(names) == len((body["meet"].get("names") or [])[:4]):   # the pages Jev itself just picked may join them too, with the names written another way
+            cand = cand + [p for p in pages if p not in names and p not in cand][:4]
+        said = lambda j: "t%d" % j + (' (the user wrote "%s")' % words[j] if len(words) == len(names) and words[j].lower() != names[j].name.lower() else "")
+        if cand:                                     # 交會: do the pages the links point at really talk about these things?
+            state["things"] = {"t%d" % i: jev.page_card(p) for i, p in enumerate(names)}
+            state["meeting"] = {"m%d" % i: {"title": p.name, "text": meet_text(p, names)} for i, p in enumerate(cand)}
+            for i in range(len(cand)):
+                for j in range(len(names)):
+                    qs["m%dt%d" % (i, j)] = jev.N("Does the text of meeting page m%d say something about the thing %s?" % (i, said(j)),
+                        "It states, explains or argues something about it.", "It does not mention it, or only names or links it in passing.")
+                qs["m%dr" % i] = jev.N("Does the text of meeting page m%d say how all the things in `things` relate to one another?" % i,
+                    "It discusses a relation between all of them.", "It treats them separately, or leaves some out.")
+        a = jev.ask(state, qs)
+        return 200, {"intent": "help", "p": 1,
+                     "meet": {"names": [p.rel for p in names], "of": [{"path": p.rel, "title": p.name, "type": p.type, "summary": str(p.fm.get("summary", ""))[:200], "each": [round(jev.noul(a, "m%dt%d" % (i, j)), 3) for j in range(len(names))],
+                                                                       "rel": round(jev.noul(a, "m%dr" % i), 3)} for i, p in enumerate(cand)]} if cand else None,
+                     "hits": sorted(({"path": p.rel, "title": p.name, "type": p.type, "p": round(jev.noul(a, "p%d" % i), 3)} for i, p in enumerate(pages)), key=lambda x: -x["p"])}
+    except Exception as e:
+        return 200, {"intent": None, "hits": [], "error": str(e)[:200]}
+
+
 def api_search(q):
     question = q.get("q", [""])[0].strip()
     mode = q.get("mode", ["jev"])[0]
@@ -911,7 +1281,7 @@ def api_search(q):
         q["notes"] = ["1"]
         code, out = 200, {}
     else:
-        code, out = api_search_pages(question, mode, live_turn(q))
+        code, out = api_search_pages(question, mode, live_turn(q), near=q.get("near", [""])[0] == "1")
         if out["mode"] == "stale":
             return code, out
     if q.get("notes", [""])[0] == "1":                                   # the search list asks; the AI's context never does
@@ -998,7 +1368,7 @@ def same_question(s):
     return re.sub(r"(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])", "", s)
 
 
-def jev_scores(question, pages, live=lambda: True):
+def jev_scores(question, pages, live=lambda: True, part=False):
     """[(score, page)] for every page, asking Jev only for those it has not scored for this question."""
     from concurrent.futures import ThreadPoolExecutor
     old = search_print([jev.MODEL, jev.QUERY_Q, VAULT, " ".join(question.split())])      # how answers were filed before
@@ -1038,7 +1408,7 @@ def jev_scores(question, pages, live=lambda: True):
                 finally:
                     with SEARCH_LOCK:
                         now = set(prints)       # scores of cards that no longer exist go
-                        fresh = {h: s for h, s in have.items() if h in now}
+                        fresh = {h: s for h, s in have.items() if part or h in now}
                         fresh.update(got)
                         search_cache()[key] = have = fresh
                         search_keep()
@@ -1050,15 +1420,23 @@ def jev_scores(question, pages, live=lambda: True):
                 SEARCH_BUSY.pop(key, None)
 
 
-def api_search_pages(question, mode, live=lambda: True):
+def api_search_pages(question, mode, live=lambda: True, near=False):
+    """near: beside what you write or the file you look at; two requests (see near_pages) instead of every page's card."""
     v = V.fresh()
     pages = [p for p in v.pages if p.name in v.sendable]
     t0 = time.time()
     error = None
     if mode == "jev":
         try:
-            scored = sorted(jev_scores(question, pages, live), key=lambda x: -x[0])
+            some = pages
+            if near:
+                if not live():
+                    raise Stale()
+                some = near_pages(v, question)
+            scored = sorted(jev_scores(question, some, live, part=near), key=lambda x: -x[0])
             res = [dict(v.card(p.name), score=round(s, 2)) for s, p in scored[:20]]
+            if near:
+                return 200, {"mode": "jev", "results": res, "keywords": [], "seconds": round(time.time() - t0, 1)}
             listed = {r["title"] for r in res}
             keys = jev.query_keywords(question, pages)
             if keys:
@@ -1207,7 +1585,7 @@ def api_save(body):
         return 403, {"error": RO_ERR}
     rel = safe_rel(body.get("path", ""))
     if not rel or not is_raw(rel) or not rel.endswith(".md"):
-        return 403, {"error": "只有你自己的筆記能存（AI 的頁面不能改）"}
+        return 403, {"error": "只有你自己的筆記能存（Lumen AI 的頁不能改）"}
     full = os.path.join(VAULT, rel)
     if body.get("mtime") and abs(os.stat(full).st_mtime - float(body["mtime"])) > 0.001:
         return 409, {"error": "這篇在別處被改過了（重新載入再改）"}
@@ -1620,7 +1998,7 @@ def api_restore(body):
     rel = os.path.normpath(str(body.get("path") or ""))
     dest_dir = raw_dir(os.path.dirname(rel))
     if not name or not os.path.isfile(src) or not dest_dir:
-        return 400, {"error": "not in the trash any more"}
+        return 400, {"error": "垃圾桶裡已經沒有這個檔案"}
     if os.path.exists(os.path.join(dest_dir, os.path.basename(rel))):
         return 409, {"error": "原位置已經有同名的檔案"}
     os.makedirs(dest_dir, exist_ok=True)
@@ -1639,14 +2017,14 @@ def api_import(body):
     try:
         data = base64.b64decode(body.get("data") or "", validate=True)
     except ValueError:
-        return 400, {"error": "bad file data"}
+        return 400, {"error": "這個檔案讀不出來，請再試一次"}
     if len(data) > ATTACH_MAX:
-        return 400, {"error": "larger than 200MB"}
+        return 400, {"error": "檔案不能超過 200 MB"}
     is_note = name.lower().endswith(".md")
     assets = os.path.realpath(ASSETS)
     dest = raw_dir(body.get("dir"))
     if not dest:
-        return 400, {"error": "bad folder"}
+        return 400, {"error": "不能放在那個資料夾"}
     if not is_note and not (dest == assets or dest.startswith(assets + os.sep)):
         dest = os.path.realpath(ATTACH_DIR)         # dropped elsewhere: where new attachments go
     if is_note and (dest == assets or dest.startswith(assets + os.sep)):
@@ -1714,7 +2092,7 @@ def api_attach(body):
     try:
         data = base64.b64decode(body.get("data") or "", validate=True)
     except ValueError:
-        return 400, {"error": "bad file data"}
+        return 400, {"error": "這個檔案讀不出來，請再試一次"}
     if not data or len(data) > ATTACH_MAX:
         return 400, {"error": "empty or larger than 200MB"}
     os.makedirs(ATTACH_DIR, exist_ok=True)
@@ -2143,7 +2521,7 @@ def run_once(job, msg, cwd):
         return "retry"
     if proc.returncode and not job["error"] and not job["stopped"]:
         err = (proc.stderr.read() or "").strip()
-        job["error"] = err[-400:] or "Claude Code 結束時出錯（代碼 %s）" % proc.returncode
+        job["error"] = err[-400:] or "Claude Code 中途停了，請再試一次（代碼 %s）。" % proc.returncode
     if not job["stopped"] and not job["error"] and chk["state"] == "open" and buf[0]:
         r, cut = leak_check(job, look(buf[0])[0], msg, final=True)  # complete but never settled: asked again
         if r == "leak":
@@ -2302,7 +2680,7 @@ def run_ai(job, msg):
             tries += 1
             job["retried"] = tries
             if tries >= RUNS_MAX:           # the model stays the one Jev (or you) chose; nothing more runs until the user presses
-                job["text"], job["error"], job["suggest"] = "", "Claude 沒有給出正常的回答，請再問一次。", job["model"]
+                job["text"], job["error"], job["suggest"] = "", "Claude Code 沒有給出正常的回答，請再問一次。", job["model"]
                 break
     except StopIteration:
         pass
@@ -2700,7 +3078,7 @@ def run_agent_phase(job, phase, message):
                     job["error"] = str(d.get("result") or d.get("subtype") or "Claude Code 回報錯誤")
         proc.wait(timeout=30)
         if proc.returncode and not job["error"] and not job["stopped"]:
-            job["error"] = (proc.stderr.read() or "").strip()[-400:] or "Claude Code 結束時出錯（代碼 %s）" % proc.returncode
+            job["error"] = (proc.stderr.read() or "").strip()[-400:] or "Claude Code 中途停了，請再試一次（代碼 %s）。" % proc.returncode
     except Exception as e:
         if not job["stopped"]:
             job["error"] = str(e)
@@ -3319,9 +3697,6 @@ def check_findings(report):
         elif ln.startswith("=") or not ln.strip():
             sec = None if ln.startswith("=") else sec
         elif sec and ln.startswith("  ") and not ln.strip().startswith(("none", "(")):
-            m = re.match(r"\s*([\d.]+)", ln)
-            if sec == "unsure" and not (m and float(m.group(1)) < 0.6):
-                continue
             out.append(("doubtful: " if sec == "unsure" else "") + ln.strip())
             continue
         else:
@@ -3607,10 +3982,10 @@ def api_agent_start(body):
         used = [v.by_rel[r].name for r in body.get("sources") or [] if r in v.by_rel and v.by_rel[r].name in v.sendable]
         text = ("Task: file this answer as an analysis page.\n\nQuestion: %s\n\nPages the answer drew on: %s\n\n"
                 "The answer:\n<answer>\n%s\n</answer>" % (q, ", ".join("[[%s]]" % u for u in used) or "(none)", answer[:30000]))
-        label = "存進知識庫：%s" % q[:40]
+        label = "存進 Lumen AI：%s" % q[:40]
     elif task == "lint":
         text = "Task: check the wiki."
-        label = "檢查知識庫"
+        label = "檢查 Lumen AI"
     else:
         return 400, {"error": "不認得的工作"}
     # Claude works with the app's tools only; ChatGPT gets the material handed over (fewest requests: its plan
@@ -3847,7 +4222,7 @@ def api_browse(q):
     parent = os.path.dirname(full)
     # iCloud Drive's Obsidian folder, where Obsidian keeps synced vaults
     icloud = os.path.expanduser("~/Library/Mobile Documents/iCloud~md~obsidian/Documents")
-    places = [{"name": "家目錄", "path": os.path.expanduser("~")}]
+    places = [{"name": "個人資料夾", "path": os.path.expanduser("~")}]
     for name, p in (("文件", "~/Documents"), ("桌面", "~/Desktop")):
         if os.path.isdir(os.path.expanduser(p)):
             places.append({"name": name, "path": os.path.expanduser(p)})
@@ -3860,9 +4235,9 @@ def api_browse(q):
 def _open(path):
     full = allowed_folder(path)
     if not full:
-        return 400, {"error": "找不到這個資料夾，或它不在家目錄裡"}
+        return 400, {"error": "找不到這個資料夾，或它不在個人資料夾裡"}
     if full in roots():
-        return 400, {"error": "請選一個專門放筆記的資料夾，不要整個家目錄"}
+        return 400, {"error": "請選一個專門放筆記的資料夾，不要整個個人資料夾"}
     open_vault(full)
     return 200, {"path": VAULT, "read_only": READ_ONLY}
 
@@ -3872,7 +4247,7 @@ def api_vault_open(body):
 
 
 def api_vault_create(body):
-    """A new vault: a folder <parent>/<name> with journal/, Attachments/, wiki/ and Obsidian settings (scaffold/).
+    """A new vault: a folder <parent>/<name> with journal/, Attachments/ and wiki/ (scaffold/).
     In an existing folder only what is missing is added; nothing is ever overwritten."""
     parent = allowed_folder(body.get("parent"))
     name = clean_name(body.get("name"))
@@ -3990,11 +4365,11 @@ def api_chat_delete(body):
 
 
 GET = {"/api/tree": api_tree, "/api/changes": api_changes, "/api/note": api_note, "/api/panel": api_panel,
-       "/api/search": api_search, "/api/queue": api_queue, "/api/history": api_history,
+       "/api/search": api_search, "/api/home/brain": api_home_brain, "/api/home/graph": api_home_graph, "/api/home/node": api_home_node, "/api/home/relate": api_home_relate, "/api/queue": api_queue, "/api/history": api_history,
        "/api/attachments": api_attachments, "/api/t2s": api_t2s, "/api/ai/poll": api_ai_poll,
        "/api/agent/poll": api_agent_poll, "/api/agent/running": api_agent_running, "/api/agent/diff": api_agent_diff,
        "/api/chats": api_chats, "/api/chat": api_chat}
-POST = {"/api/search/stop": api_search_stop, "/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
+POST = {"/api/search/stop": api_search_stop, "/api/home/km": api_home_km, "/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
         "/api/journal": api_journal, "/api/journal/share": api_journal_share, "/api/attach": api_attach, "/api/move": api_move,
         "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/restore": api_restore, "/api/import": api_import,
         "/api/new": api_new, "/api/rename": api_rename, "/api/history/restore": api_history_restore,
@@ -4070,7 +4445,7 @@ class Handler(BaseHTTPRequestHandler):
     def gate(self, path, needs_vault):
         """True if the request may go on; else the reply has been sent."""
         if not self.key_ok():
-            self.send(401, {"error": "請從 Lumen 的啟動連結開啟（網址要帶存取碼）", "nokey": True})
+            self.send(401, {"error": "請從 Lumen 的啟動連結開啟", "nokey": True})
             return False
         if path in needs_vault and VAULT is None:
             self.send(409, {"error": "還沒有打開筆記庫", "novault": True})
@@ -4079,7 +4454,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.host_ok():
-            return self.send(403, {"error": "bad host"})
+            return self.send(403, {"error": "請從 Lumen 的啟動連結開啟"})
         u = urlparse(self.path)
         if u.path in ("/", "") and "k" in parse_qs(u.query):
             k = parse_qs(u.query)["k"][0]
@@ -4153,20 +4528,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.host_ok():
-            return self.send(403, {"error": "bad host"})
+            return self.send(403, {"error": "請從 Lumen 的啟動連結開啟"})
         u = urlparse(self.path)
         if u.path not in POST and u.path not in POST_APP and u.path not in CONNECT_POST:
             return self.send(404, {"error": "not found"})
         port = self.server.server_address[1]
         if self.headers.get("Origin") not in (None, "http://127.0.0.1:%d" % port, "http://localhost:%d" % port):
-            return self.send(403, {"error": "bad origin"})
+            return self.send(403, {"error": "請從 Lumen 的啟動連結開啟"})
         if not self.gate(u.path, POST):
             return
         n = int(self.headers.get("Content-Length") or 0)
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except ValueError:
-            return self.send(400, {"error": "bad json"})
+            return self.send(400, {"error": "沒有送成功，請再試一次"})
         if u.path in CONNECT_POST:
             code, out = CONNECT_POST[u.path](body)
             return self.send(code, out)

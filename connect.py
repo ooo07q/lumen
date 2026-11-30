@@ -303,7 +303,7 @@ def _install():
             j["status"] = "done"
             claude_login()
         else:
-            j.update({"status": "error", "error": "安裝沒有完成（代碼 %s）" % p.returncode})
+            j.update({"status": "error", "error": "安裝沒有完成，請再試一次（代碼 %s）。" % p.returncode})
     except Exception as e:                       # noqa: BLE001
         j.update({"status": "error", "error": str(e)[:300], "proc": None})
 
@@ -544,7 +544,7 @@ def gpt_callback(q):
     gpt_save(d)
     if "chatgpt.tokens.use.direct" not in d["scope"].split():
         return 200, page("已登入，但沒有方案使用權", "你登入了 ChatGPT，但沒有同意讓這個 app 使用你的 ChatGPT 方案。回到 Lumen 可以再連接一次。")
-    return 200, page("已連接 ChatGPT", "可以關掉這個分頁，回到 Lumen。")
+    return 200, page("已連上 ChatGPT", "可以關掉這個分頁，回到 Lumen。")
 
 
 def page(title, text):

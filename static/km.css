@@ -1,0 +1,55 @@
+/* the knowledge base as one map, asked from the top box */
+.nx .proto-picker.km-picker { display: none !important; } body.km-at .proto-picker.km-picker:not([hidden]) { display: flex !important; }
+body.nx.proto-home.proto-v3.km-at #search-form { display: block !important; visibility: visible !important; }
+body.km-at .view, body.km-at .center { overflow: hidden; } body.km-at .view { height: 100%; }
+body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: border-box; }
+.km { position: relative; height: 100%; overflow: hidden; }
+.km svg.km-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.km-lines line { stroke: color-mix(in srgb, var(--text) 24%, var(--bg)); stroke-width: 1; } .km-lines line.on { stroke: var(--text); stroke-width: 1.5; }
+.km-n { position: absolute; left: 50%; top: 50%; will-change: transform, opacity; }
+.km-n > .km-b { transform: none; transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease; }
+.km-b { display: block; width: max-content; max-width: var(--km-w, 190px); min-height: 30px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.km-b:is(:active, .pressed) { transform: scale(.97); }
+.km-n .km-k { color: var(--muted); font-size: 11px; margin-right: 6px; }
+.km-n.hit .km-b { border-color: var(--text); } .km-n.sel .km-b { background: var(--text); color: var(--bg); border-color: var(--text); } .km-n.sel .km-k { color: inherit; }
+.km-n.ai .km-b, .km-n.note .km-b { background: var(--panel); }
+@media (hover: hover) and (pointer: fine) { .km-n:not(.sel) > .km-b:hover { background-color: var(--panel); border-color: var(--muted); } .km-n.ai:not(.sel) > .km-b:hover { background-color: var(--sel); } }
+.km-n.dot { z-index: 0; } .km-n.dot .km-b { width: 20px; min-height: 0; height: 20px; padding: 0; border: none; border-radius: 50%; background: none; display: grid; place-items: center; font-size: 0; }
+.km-n.dot .km-b::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); } .km-n:not(.dot) { z-index: 2; }
+.km-core { position: absolute; left: 50%; top: 50%; z-index: 3; width: min(400px, calc(100% - 32px)); box-sizing: border-box; padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-pop); will-change: transform; }
+.km-core .lu-slot { position: absolute; left: 14px; bottom: 100%; width: 72px; height: 72px; margin-bottom: -6px; }
+.km-core .km-t { font-size: 12px; color: var(--muted); } .km-core h1 { margin: 2px 0 6px; font: 600 22px/1.3 var(--serif); overflow-wrap: anywhere; }
+.km-core p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.km-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; } .km-acts button { min-height: 30px; font-size: 13px; } .km-acts .cost { color: var(--muted); font-size: 12px; }
+.km-sug { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; min-height: 22px; } .km-sug .tier { margin-right: 6px; } .km-sug .km-acts { margin-top: 8px; }
+.km-sug:empty { display: none; }
+.km-foot { position: absolute; left: 20px; bottom: 16px; z-index: 4; font-size: 12px; color: var(--muted); max-width: calc(50% - 210px); } .km-foot .ph-link { font-size: 12px; } .km-foot .cost { display: inline; margin-left: 6px; }
+.km-step { position: absolute; top: calc(100% + 4px); left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted); pointer-events: none; white-space: nowrap; }
+@media (max-width: 760px) { .km-b { --km-w: 130px; font-size: 12px; } .km-core { width: min(300px, calc(100% - 32px)); padding: 14px 16px; } .km-core p { -webkit-line-clamp: 2; } .km-core h1 { font-size: 18px; } .km-foot { max-width: none; right: 20px; bottom: 64px; } .km-core .lu-slot { width: 60px; height: 60px; } }
+.km-wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; }
+
+/* the comparison demo: three real maps side by side, drawn at half size, so everything in them is twice as large */
+.km-demo header.top, .km-demo body.km-at .proto-picker.km-picker.km-picker, .km-demo .km-foot, .km-demo .lu-slot, .km-demo #nx-job, .km-demo canvas, .km-demo .toast { display: none !important; }
+.km-demo .km-b { --km-w: 300px; font-size: 24px; padding: 9px 20px; border-radius: 26px; border-width: 2px; } .km-demo .km-n .km-k { font-size: 20px; } .km-demo .km-n.dot .km-b { padding: 0; border: none; } .km-demo .km-n.dot .km-b::before { width: 9px; height: 9px; }
+.km-demo .km-core { width: 500px; padding: 24px 28px; border-width: 2px; border-radius: 24px; } .km-demo .km-core h1 { font-size: 36px; } .km-demo .km-core .km-t { font-size: 20px; } .km-demo .km-core p, .km-demo .km-core > .km-acts { display: none; }
+.km-demo .km-sug { font-size: 22px; } .km-demo .km-sug button { font-size: 20px; min-height: 42px; padding: 0 16px; } .km-demo .km-sug .km-acts .cost, .km-demo .km-sug .tier { font-size: 18px; } .km-demo .km-lines line { stroke-width: 2; } .km-demo .km-lines line.on { stroke-width: 4; }
+/* the new three in the comparison demo: narrower names and card, so the columns fit the half-size frame */
+.km-demo-new .km-b { --km-w: 236px; padding: 8px 14px; } .km-demo-new .km-core { width: 400px; padding: 22px 26px; } .km-demo-new .km-core h1 { font-size: 34px; }
+
+/* the time line (km-thread.js) */
+.km.thread { container-type: size; } @container (max-height: 620px) { .km-core p { display: none; } } @container (max-height: 460px) { .km-core > .km-acts { display: none; } }
+.km-lines line.way { stroke: var(--text); stroke-width: 3; } .km-lines line.maybe { stroke: color-mix(in srgb, var(--text) 40%, var(--bg)); stroke-width: 1; } .km-lines line.via { stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 5; }
+.km-n.step .km-b { border: 1.5px solid var(--text); font-weight: 500; } .km-n.now .km-b { background: var(--text); color: var(--bg); } .km-n.now .km-k { color: inherit; }
+.km-n.via .km-b { border: 1px dashed var(--muted); } .km-n.quiet .km-b { color: var(--muted); border-color: transparent; background: none; }
+.km-n.lead .km-b { --km-w: 340px; background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; min-height: 36px; } .km-n.lead .km-k { color: inherit; font-weight: 400; } .km-n.next1:not(.lead) .km-b { border-color: var(--text); }
+.km-n.say .km-b { --km-w: 300px; border: none; background: none; padding: 0; min-height: 0; border-radius: 4px; text-align: left; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.km-n.head { pointer-events: none; } .km-n.head .km-b { background: var(--bg); color: var(--text); font-weight: 600; padding: 2px 8px; }
+.km-demo .km-n.say .km-b { --km-w: 240px; font-size: 20px; } .km-demo .km-n.lead .km-b { --km-w: 440px; min-height: 52px; } .km-demo .km-lines line.way { stroke-width: 5; } .km-demo .km-lines line.via { stroke-width: 3; stroke-dasharray: 9 8; }
+
+/* 日記給誰看 */
+.j-sw { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 44px; padding: 8px 0; background: none; border: none; text-align: left; } .j-sw small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); font-weight: 400; white-space: normal; }
+.j-sw i { flex: none; width: 34px; height: 20px; border-radius: 10px; border: 1px solid var(--muted); position: relative; transition: background-color 150ms ease; } .j-sw i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
+.j-sw[aria-checked="true"] i { background: var(--accent); border-color: var(--accent); } .j-sw[aria-checked="true"] i::after { transform: translateX(14px); background: var(--bg); } .j-share p { font-size: 12px; margin: 4px 0 0; } @media (prefers-reduced-motion: reduce) { .j-sw i::after { transition: none; } }
+.j-share { order: 10; } .j-share summary { font-size: 13px; color: var(--muted); cursor: pointer; padding: 6px 0; width: max-content; } #j-ask { order: 9; }
+.km-n.over .km-b { background: var(--bg); padding: 3px 6px; text-align: center; } .km-n.over .km-b { --km-w: 280px; } .km-demo .km-n.over .km-b { --km-w: 290px; font-size: 19px; } .km-n.say .km-b { background: var(--bg); } .km-demo .km-n.say .km-b { line-height: 1.35; }
+.km-n.lead.chain .km-b { --km-w: 280px; } .km-demo .km-n.lead.chain .km-b { --km-w: 270px; } .km-demo .km-n.say.over .km-b { --km-w: 290px; }

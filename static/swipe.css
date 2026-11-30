@@ -1,0 +1,16 @@
+/* Two-finger swipe on a trackpad = back / forward. A half circle slides in from the edge; swipe.js writes its transform. */
+html, body { overscroll-behavior-x: none; }
+/* the root is wider than the window and scrolls sideways under the fingers; the app is fixed, so nothing in it moves (swipe.js) */
+html { width: calc(100vw + 2000px); overflow-x: scroll; overflow-y: hidden; scrollbar-width: none; scroll-snap-type: x mandatory; position: relative; }
+html::-webkit-scrollbar { display: none; }
+html::before { content: ""; position: absolute; left: 1000px; top: 0; width: 100vw; height: 1px; scroll-snap-align: center; pointer-events: none; }
+body { position: fixed; inset: 0 auto auto 0; width: 100vw; height: 100%; }
+:root { --sw-bg: var(--text); --sw-fg: var(--bg); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sw-bg: #080807; --sw-fg: #fff; } }
+:root[data-theme="dark"] { --sw-bg: #080807; --sw-fg: #fff; }
+.sw-arrow { position: fixed; top: calc(46% - 75px); left: 0; width: 150px; height: 150px; border-radius: 50%; background: color-mix(in srgb, var(--sw-bg) 60%, transparent);
+  pointer-events: none; z-index: 2147483000; transform: translate3d(-150px, 0, 0); }
+.sw-arrow.fwd { left: auto; right: 0; transform: translate3d(150px, 0, 0); }
+.sw-arrow svg { position: absolute; top: 53px; left: 93px; width: 44px; height: 44px; fill: none; stroke: var(--sw-fg); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; opacity: .5; }
+.sw-arrow.fwd svg { left: 13px; transform: scaleX(-1); }
+.sw-arrow[data-armed] svg { opacity: 1; }

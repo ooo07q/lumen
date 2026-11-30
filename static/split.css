@@ -1,0 +1,27 @@
+/* a note tab beside one of the four main screens, left/right or top/bottom */
+#home-pane, .sp-div { display: none; }
+body.nx-split .cols > .center, body.nx-split .cols > #home-pane { display: flex; flex-direction: column; overflow: auto; min-width: 0; min-height: 0; position: relative; container: pane / inline-size; }
+body.nx-split .cols > .center { grid-area: var(--a-note) !important; } body.nx-split .cols > #home-pane { grid-area: var(--a-home) !important; }
+body.nx-split .cols > .sp-div { grid-area: var(--a-div); }
+body.nx-split #tabbar:not([hidden]) { display: flex; } body.nx-split .cols > .center:not(#home-pane) #nx-foot { display: block; flex: none; width: 100%; max-width: 820px; margin: 0 auto; padding: 0 48px 96px; box-sizing: border-box; }
+body.nx-split #view { min-height: 0; flex: 0 0 auto; height: auto; overflow: visible; } body.nx-split #home { flex: 1 0 auto; min-height: 100%; }
+body.nx-split #view:has(> .file-body, > .cmp) { flex: 1 0 auto; }
+body.nx-split.km-at #home, body.nx-split.proto-chat #home { height: 100%; flex: none; overflow: hidden; } body.nx-split.km-at #home-pane, body.nx-split.proto-chat #home-pane { overflow: hidden; }
+body.nx-split #home > .place-tabs { display: none !important; }
+body.nx-split .ph:not(.ph3) { padding-top: 28px; }
+body.nx-split .km-foot { max-width: calc(100% - 40px); }
+/* the line between: 1px to look at, 13px to hold */
+body.nx-split .sp-div { display: block; position: relative; z-index: 6; background: var(--line); touch-action: none; } .sp-div::before { content: ""; position: absolute; inset: 0 -6px; }
+.sp-div[aria-orientation="vertical"] { cursor: col-resize; } .sp-div[aria-orientation="horizontal"] { cursor: row-resize; } .sp-div[aria-orientation="horizontal"]::before { inset: -6px 0; }
+.sp-div:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+.sp-div::after { content: ""; position: absolute; inset: 0; background: var(--muted); opacity: 0; transition: opacity 150ms ease; } .sp-div[data-held]::after { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .sp-div:hover::after { opacity: 1; } }
+.sp-div:not([data-held]) { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) { .sp-div:not([data-held]) { transition: none; } }
+body.sp-drag, body.sp-drag * { user-select: none !important; -webkit-user-select: none !important; } body.sp-drag iframe { pointer-events: none; }
+/* where a dragged tab will land */
+.sp-zone { position: fixed; z-index: 28; display: none; } .sp-zone.on { display: block; }
+.sp-zone i { position: absolute; display: none; box-sizing: border-box; border: 2px solid var(--text); border-radius: 10px; background: color-mix(in srgb, var(--text) 8%, transparent); pointer-events: none; }
+.sp-zone[data-at] i { display: block; } .sp-zone b { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 4px 12px; border-radius: 14px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 400; white-space: nowrap; }
+.nx #nx-split[aria-pressed="true"] { color: var(--text); background-color: var(--sel); }
+/* the notes and the main screens were laid out for a whole window: split.js adds the same rules for a pane */

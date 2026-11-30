@@ -127,7 +127,7 @@ a:hover { text-decoration: underline; }
 .meta .mc { min-width: 0; overflow-wrap: anywhere; }
 .more-items { font-size: 12px; margin-left: 4px; }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--code); font-size: 12px; line-height: 1.6; }
-.chip.ai { background: var(--accent-soft); color: var(--accent); }
+.chip.ai { display: inline-block; padding: 1px 8px; background: var(--accent-soft); color: var(--accent); }   /* .ai alone is the AI column: its padding and flex must not reach this */
 .chip.todo { background: var(--warn-soft); color: var(--warn); }
 .note-tools { padding: 8px 48px 0; max-width: 820px; width: 100%; margin: 0 auto; display: flex; gap: 8px; align-items: center; }
 .note { padding: 12px 48px 80px; max-width: 820px; width: 100%; margin: 0 auto; font: 16px/1.75 var(--serif); }
@@ -619,7 +619,6 @@ details.what p { margin: 6px 0 0; line-height: 1.6; }
 /* ---- step 3: motion. Only things opened by a click: menus, dialogs, toasts. Typing, search results,
    the @ menu, tabs and panels stay instant (they happen many times a day). Entry only; closing is instant. ---- */
 .menu { transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
-.menu.instant { transition: none; }   /* right-click menus: dozens a day, and Mac context menus appear at once */
 @starting-style { .menu:not([hidden]) { opacity: 0; transform: scale(0.97); } }
 .modal-back, .cn-back { transition: opacity 200ms ease; }
 @starting-style { .modal-back:not([hidden]), .cn-back:not([hidden]) { opacity: 0; } }
@@ -750,3 +749,4 @@ details.what p { margin: 6px 0 0; line-height: 1.6; }
 /* search results: the page type sits at the row's end */
 .tree .row .r-kind { flex: none; margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 11px; }
 .tree .group .r-how { float: right; font-weight: 400; color: var(--muted); }
+/* the hidden start of an answer (the AI's own thinking): one quiet line above it, opened on request */

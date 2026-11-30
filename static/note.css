@@ -1,0 +1,25 @@
+/* The top of a note: one left edge for the title, the words and the tools */
+#view:has(> .nt-bar) > .note-head, #view:has(> .nt-bar) > :is(#nt-lu, #nx-prop, .nt-bar) { width: calc(100% - 96px); max-width: 820px; margin-left: auto; margin-right: auto; padding-left: 21px; padding-right: 21px; box-sizing: border-box; }
+#view > #nt-lu { max-width: 820px; width: 100%; margin: 14px auto 0; padding: 0 48px; box-sizing: border-box; font-size: 13px; }
+.nx .note-head .meta { row-gap: 2px; } .nx .note-head .meta .mc[hidden] { display: none; } .nt-p { min-width: 0; overflow-wrap: anywhere; }
+.nt-more { border: none; background: none; padding: 3px 6px; margin: -3px -6px; font: inherit; color: var(--muted); border-radius: 6px; white-space: nowrap; } .nt-more i { font-style: normal; display: inline-block; margin-left: 4px; font-size: 14px; line-height: 1; transition: transform 160ms var(--ease-out); } .nt-more[aria-expanded="true"] i { transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .nt-more:hover { color: var(--text); background-color: var(--hover); } }
+.nt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .nt-say { margin: 0; color: var(--text); overflow-wrap: anywhere; min-width: 0; } .nt-row .nt-more { margin: 0; } .nt-row > [data-nt-go] { margin-left: auto; flex: none; }
+.nt-why { margin: 6px 0 0; color: var(--muted); } .nt-why[hidden] { display: none; } .nt-why p { margin: 0 0 2px; } .nt-pages { display: flex; flex-wrap: wrap; gap: 6px; max-height: 168px; overflow: auto; }
+#view > #nx-prop { padding-top: 10px; } #view > #nx-prop:not(.open) { display: none; } .nx #nx-prop .prop-card { margin: 0; }
+/* the tools: no box, a line under them; they stay in sight while you write */
+#view > .nt-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 4px; padding-bottom: 4px; background: var(--bg); } .tabbar:not([hidden]) ~ .view > .nt-bar { top: 37px; }
+#view > .nt-bar::after { content: ""; position: absolute; left: 21px; right: 21px; bottom: 0; border-bottom: 1px solid var(--line); }
+.nt-bar > .wys-bar.wys-bar { position: static; flex: 1; min-width: 0; width: auto; max-width: none; margin: 0 0 0 -7px; padding: 0; border: none; background: none; border-radius: 0; } .nt-bar .wys-bar button { display: inline-grid; place-items: center; width: 30px; padding: 0; color: var(--muted); } .nt-bar .wys-bar select { border-color: transparent; background: none; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) { .nt-bar .wys-bar :is(button, select):hover { color: var(--text); } }
+.nt-bar > .note-tools.note-tools { width: auto; max-width: none; margin: 0 -8px 0 0; padding: 0; flex: none; flex-wrap: nowrap; } .nt-bar .note-tools .ghost:first-child { margin: 0; }
+@media (max-width: 1100px) { #view:has(> .nt-bar) > .note-head, #view:has(> .nt-bar) > :is(#nt-lu, #nx-prop, .nt-bar) { width: calc(100% - 48px); } #view > #nt-lu { padding: 0 24px; } }
+@media (max-width: 760px) { #view > #nt-lu { padding: 0 16px; } #view:not(:has(> .nt-bar)) > #nx-prop { padding: 10px 16px 0 !important; } #view:has(> .nt-bar) > :is(#nt-lu, #nx-prop) { padding-left: 21px !important; padding-right: 21px !important; } }
+/* tabs: the one in hand is the pointer; the others make room */
+.tb-sort .tab { transition: transform 160ms var(--ease-out), background-color 150ms ease; } .tab.tb-gap { visibility: hidden; }
+.tb-hand { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; } .tb-hand > .tab { width: 100%; height: 100%; max-width: none; box-sizing: border-box; box-shadow: var(--shadow-pop) !important; background: linear-gradient(var(--sel), var(--sel)), var(--bg) !important; color: var(--text); transition: transform 160ms var(--ease-out); }
+.tb-hand.in > .tab { transform: scale(.97); } .tb-hand.over > .tab { opacity: .85; }
+.tb-move { transition: transform 160ms var(--ease-out); }
+.tb-bye { position: fixed; z-index: 4; margin: 0; pointer-events: none; transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out); } .tb-bye.go { opacity: 0; transform: scale(.97); }
+#tabbar .tab { touch-action: none; user-select: none; -webkit-user-select: none; } #tabbar .tab:is(:active, .pressed):not(:has(.tab-x:active)) .tab-title { transform: scale(.97); } .tab-title { transition: transform 160ms var(--ease-out); transform-origin: 50% 50%; }
+@media (prefers-reduced-motion: reduce) { .tb-sort .tab, .tb-move, .tb-hand > .tab, .tab-title, .nt-more i { transition: none; } .tb-hand.in > .tab, #tabbar .tab:is(:active, .pressed) .tab-title { transform: none !important; } .tb-bye { transition: opacity 120ms ease; } .tb-bye.go { transform: none; } }
