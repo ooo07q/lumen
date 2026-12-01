@@ -15,7 +15,7 @@
   const vis = () => KM_V[MX.v];
   // ---- which page, and what surrounds it
   const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
-  const pill = (h, cls) => { const t = h.type || (h.node && h.node.type); return { id: h.path, path: h.path, label: h.title, cls: cls || "", line: true, k: h.node ? "" : t === "journal" ? T0("日記") : t === "source" ? T0("來源") : T0("筆記"), open: !h.node }; };
+  const pill = (h, cls) => { const t = h.type || (h.node && h.node.type); return { id: h.path, path: h.path, label: h.title, cls: cls || "", line: true, k: [h.node ? "" : t === "journal" ? T0("日記") : t === "source" ? T0("來源") : T0("筆記"), h.unsure ? T0("Jev 不確定") : ""].filter(Boolean).join(" · "), open: !h.node, unsure: !!h.unsure }; };
   function around(c) {
     const out = [];
     if (srcs && srcs.of === c.path && srcs.on) { out.push({ id: "src-back", label: T0("← 相連的頁"), cls: "ai", act: "src" }); srcs.list.forEach(s => out.push({ id: s.path, path: s.notes[0] || s.path, label: s.title, cls: "note", k: T0("來源"), open: true, line: true })); return out; }
@@ -65,8 +65,8 @@
   function put(id, x, y, o, born) { let t = things.get(id); if (!t) { t = { x: born ? born[0] : x, y: born ? born[1] : y, vx: 0, vy: 0, o: 0 }; things.set(id, t); } t.tx = x; t.ty = y; t.to = o; t.gone = false; return t; }
   function paint() { for (const [id, t] of things) if (t.el) { t.el.style.transform = "translate(" + t.x.toFixed(2) + "px," + t.y.toFixed(2) + "px) translate(-50%,-50%)"; t.el.style.opacity = t.o.toFixed(3); }
     if (K) for (const l of K.drawn) { const a = things.get(l.a), b = things.get(l.b); if (!a || !b) { l.el.style.opacity = 0; continue; } l.el.setAttribute("x1", K.W / 2 + a.x); l.el.setAttribute("y1", K.H / 2 + a.y); l.el.setAttribute("x2", K.W / 2 + b.x); l.el.setAttribute("y2", K.H / 2 + b.y); l.el.style.opacity = Math.min(a.o, b.o).toFixed(2); } }
-  function step(dt) { let on = false; const jump = NX.reduce(), w = 26, n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
-    for (const [id, t] of things) { if (jump) { t.x = t.tx; t.y = t.ty; t.o = t.to; } else { for (let i = 0; i < n; i++) { t.vx += (w * w * (t.tx - t.x) - 2 * w * t.vx) * h; t.vy += (w * w * (t.ty - t.y) - 2 * w * t.vy) * h; t.x += t.vx * h; t.y += t.vy * h; } t.o += (t.to - t.o) * (1 - Math.exp(-dt * (t.gone ? 26 : 18))); }
+  function step(dt) { let on = false; const w = 26, n = Math.max(1, Math.ceil(dt * 120)), h = dt / n;
+    for (const [id, t] of things) { for (let i = 0; i < n; i++) { t.vx += (w * w * (t.tx - t.x) - 2 * w * t.vx) * h; t.vy += (w * w * (t.ty - t.y) - 2 * w * t.vy) * h; t.x += t.vx * h; t.y += t.vy * h; } t.o += (t.to - t.o) * (1 - Math.exp(-dt * (t.gone ? 26 : 18)));
       if (Math.abs(t.tx - t.x) + Math.abs(t.ty - t.y) < .1 && Math.abs(t.to - t.o) < .01 && Math.hypot(t.vx, t.vy) < 1) { t.x = t.tx; t.y = t.ty; t.o = t.to; t.vx = t.vy = 0; if (t.gone) { t.el && t.el.remove(); things.delete(id); } } else on = true; }
     paint(); return on; }
   function loop(now) { raf = 0; const dt = Math.min(.05, (now - (last || now - 16)) / 1000); last = now; if (!stage || !stage.isConnected) { things.clear(); last = 0; return; } if (step(dt)) raf = requestAnimationFrame(loop); else last = 0; }
@@ -102,7 +102,7 @@
   function draw(first) {
     if (!alive() || !stage.isConnected) return;
     const s = draft(); K.typing = !!s; stage.classList.toggle("thread", !!vis().guide); K.W = stage.clientWidth; K.H = stage.clientHeight; K.narrow = K.W < 760; if (!K.W) return;
-    if (s && !more) { K.hits = match(s); K.names = K.hits.length; if (jev && jev.hits) { const p = new Map(jev.hits.map(x => [x.path, x.p])), w = h => p.has(h.path) ? p.get(h.path) : .5; const sure = jev.hits.filter(x => x.p >= YES), near = !sure.length && !K.hits.length && jev.hits[0] && jev.hits[0].p > NO ? [jev.hits[0]] : []; K.unsure = near.length > 0; for (const x of sure.concat(near)) if (K.hits.length < 14 && !K.hits.some(h => h.path === x.path)) { const n = by.get(x.path); if (n || x.title) K.hits.push({ path: x.path, title: n ? n.title : x.title, type: n ? n.type : x.type, node: n }); } const lead = K.hits[0] && K.names ? K.hits.shift() : null; K.hits = K.hits.map((h, i) => [h, w(h) - i / 1000]).sort((a, b) => b[1] - a[1]).map(x => x[0]); if (lead) K.hits.unshift(lead); } } else if (!s) K.hits = [];
+    if (s && !more) { K.hits = match(s); K.names = K.hits.length; if (jev && jev.hits) { const p = new Map(jev.hits.map(x => [x.path, x.p])), w = h => p.has(h.path) ? p.get(h.path) : .5; const got = jevPick(jev.hits, "p", K.hits.length); K.unsure = !K.hits.length && !!got[0] && !!got[0].unsure; for (const x of got) if (K.hits.length < 14 && !K.hits.some(h => h.path === x.path)) { const n = by.get(x.path); if (n || x.title) K.hits.push({ path: x.path, title: n ? n.title : x.title, type: n ? n.type : x.type, node: n, unsure: x.unsure }); } const lead = K.hits[0] && K.names ? K.hits.shift() : null; K.hits = K.hits.map((h, i) => [h, w(h) - i / 1000]).sort((a, b) => b[1] - a[1]).map(x => x[0]); if (lead) K.hits.unshift(lead); } } else if (!s) K.hits = [];
     // a typo, or letters still on their way: the last answer stays in the middle
     if (s && !K.hits.length && K.lastHits && !more) K.hits = []; const keep = s && !K.hits.length && K.shown && by.has(K.shown.path) && K.shown;
     let L; const cur0 = K.real = K.cur; if (keep && (vis().turns || vis().name === "聚焦")) K.cur = K.shown;
@@ -115,7 +115,7 @@
       const f = face(p); if (!t.el) { t.el = document.createElement("div"); stage.append(t.el); } const cls = "km-n " + (p.cls || ""); t.el.dataset.c = cls; if (t.f !== f) { t.f = f; t.el.innerHTML = f; } t.el._km = p; if (p.cls === "dot") t.el.title = p.label; else t.el.removeAttribute("title"); }
     for (const [id, t] of things) if (!ids.has(id) && !t.gone) { t.gone = true; t.to = 0; t.tx = t.x * 1.06; t.ty = t.y * 1.06; t.el.style.pointerEvents = "none"; } else if (ids.has(id) && t.el !== core) t.el.style.pointerEvents = "";
     K.pills = L.pills.filter(p => p.cls !== "dot" && !/^say/.test(p.cls)); if (sel >= K.pills.length) sel = -1; mark();
-    svg.innerHTML = ""; K.drawn = L.lines.map(([a, b, on]) => { const l = document.createElementNS("http://www.w3.org/2000/svg", "line"); if (on) l.setAttribute("class", on === true ? "on" : on); svg.append(l); return { a, b, el: l }; });
+    const dim = new Set(L.pills.filter(p => p.unsure).map(p => p.id)); svg.innerHTML = ""; K.drawn = L.lines.map(([a, b, on]) => { const l = document.createElementNS("http://www.w3.org/2000/svg", "line"); if (on || dim.has(a) || dim.has(b)) l.setAttribute("class", dim.has(a) || dim.has(b) ? "maybe" : on === true ? "on" : on); svg.append(l); return { a, b, el: l }; });
     if (first) { for (const t of things.values()) { t.x = t.tx; t.y = t.ty; } } paint(); go();
   }
   function mark() { for (const t of things.values()) if (t.el && t.el !== core) t.el.className = (t.el.dataset.c || "km-n") + (K.pills[sel] && t.el._km && K.pills[sel].id === t.el._km.id && !t.gone ? " sel" : ""); }
@@ -171,12 +171,13 @@
   // ---- the screen
   NX.brain = async (box, ok) => {
     if (!G) box.innerHTML = '<p class="muted km-wait">' + T0("正在載入 Lumen AI…") + "</p>";
+    if (stale) { stale = false; G = null; NX.brainData = null; }
     [G, B, chats] = await Promise.all([G || api("/api/home/graph").then(r => r.nodes), NX.brain0(), api("/api/chats").then(r => r.chats).catch(() => [])]); if (!ok()) return;
     by = new Map(G.map(n => [n.path, n])); const keep = input.value; things.clear(); prevAng.clear(); srcs = null; more = jev = null; sel = -1; alive = ok;
     const m = NX.Mind.last("walked"), want = NX.lsGet("focus", null), cur = by.get(want) || (m && by.get(m.path)) || G[0]; NX.lsSet("focus", null);
     if (!cur) { box.innerHTML = '<p class="muted">' + T0("Lumen AI 還沒有頁，先用 AI 整理一篇筆記。") + "</p>"; return; }
     K = { cur, shown: cur, rel: null, pick: relate1, hits: [], pills: [], drawn: [], walked: K ? K.walked : [], box: { w: 400, h: 240 }, nodes: G, by, hash, pill, around, ring, way, measure, named: () => [...new Set(NX.found(draft()).map(h => h.p.path))].filter(p => by.has(p)), reading: () => core.matches(":hover") && performance.now() - readAt < 1500 };
-    const todo = S.tree.raw.filter(f => !f.done && !inJournal(f.path) && f.d === "ingest");
+    const todo = S.tree.raw.filter(f => !f.done && !closed(f.path) && f.d === "ingest");
     box.innerHTML = '<div class="km"><svg class="km-lines" aria-hidden="true"></svg><section class="km-core" aria-live="polite"><span class="lu-slot"></span><div class="km-t"></div><h1></h1><p></p><div class="km-acts"><button type="button" data-ph-open="">' + T0("打開這頁") + '</button><button type="button" class="primary" data-km="send">✦ ' + L("請 {0} 回答", NX.ain()) + '</button><span class="cost-in"></span></div><div class="km-sug"></div></section>' +
       (todo.length ? '<div class="km-foot">' + L("{0} 篇還沒整理", todo.length) + ' <button type="button" class="ph-link" data-km="ingest">✦ ' + T0("用 AI 整理最新的一篇") + "</button>" + NX.cost(NX.estIngest("x".repeat(3000))) + "</div>" : "") + "</div>";
     stage = box.querySelector(".km"); svg = stage.querySelector("svg"); core = stage.querySelector(".km-core"); P = NX.pal(core.querySelector(".lu-slot"), "guide");
@@ -189,6 +190,17 @@
     if (window.LXSwipe) LXSwipe.walk(cur.path, false);
     input.value = keep; draw(true); if (window.ResizeObserver) new ResizeObserver(() => { if (stage.isConnected) { size.clear(); draw(true); } }).observe(stage);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { size.clear(); draw(true); }); if (draft()) typed();
+  };
+  // the pages changed (organised, undone, renamed, edited in Obsidian): the map reads them again
+  let stale = false; const rt0 = window.refreshTree;
+  window.refreshTree = async function () {
+    const first = !S.tree, r = await rt0.apply(this, arguments); if (first) return r;
+    stale = true; if (!NX.atMap()) return r;
+    const [g, b] = await Promise.all([api("/api/home/graph"), api("/api/home/brain")]).catch(() => []);
+    if (!g || !NX.atMap() || !K) return r;
+    stale = false; G = g.nodes; NX.brainData = B = b; by = new Map(G.map(n => [n.path, n])); K.nodes = G; K.by = by;
+    K.cur = by.get(K.cur.path) || G[0]; K.shown = by.get(K.shown.path) || K.cur; if (K.cur) draw();
+    return r;
   };
   NX.brain0 = async () => NX.brainData || (NX.brainData = await api("/api/home/brain"));
   MX.v = 0; const items = [], moveHighlight = () => {};

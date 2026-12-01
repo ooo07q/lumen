@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 from collections import Counter, defaultdict
 
@@ -62,6 +63,136 @@ def _journal():
 
 JOURNAL = _journal()
 JOURNAL_REL = os.path.relpath(JOURNAL, VAULT)
+
+
+def in_journal(rel):
+    """In the daily-notes folder: the only place the journal page's switches (Jev / Claude / ChatGPT) are about."""
+    return os.path.normpath(rel).startswith(JOURNAL_REL + os.sep)
+
+
+# ---- What is never sent to an AI, besides the daily-notes folder. Everyone names their folders their own way, so in a
+# vault that isn't laid out in raw/ Lumen looks for what reads like a journal (here, no AI): a folder called one, a folder
+# whose notes are mostly named after dates, a single note named or tagged so. Those are closed until the user says
+# otherwise, and the user can close any other folder. The answers are the app's data (private.json), never the vault's.
+DIARY = re.compile(r"日記|日誌|日志|手帳|手帐|手札|隨手記|每日筆記|週記|周記|心情|ジャーナル|にっき|일기|일지|(?<![a-z])(journals?|diary|diaries|dailies|daily ?(notes?|log|pages?)?|morning ?pages|journaling|log ?book|tagebuch|diario|journal intime)(?![a-z])")
+DATED = re.compile(r"^((19|20)\d\d[-_. /年]?\s?(0?[1-9]|1[0-2])[-_. /月]?\s?(0?[1-9]|[12]\d|3[01])日?|(0?[1-9]|1[0-2])月(0?[1-9]|[12]\d|3[01])日|(0?[1-9]|[12]\d|3[01])[-_. ](0?[1-9]|1[0-2])[-_. ](19|20)\d\d)(?!\d)")
+DAY = re.compile(DATED.pattern + r"[\s\-_.,，(（]*(週|周|星期|禮拜)?[一二三四五六日天]?\s*(mon|tues?|wed(nes)?|thur?s?|fri|sat(ur)?|sun)?(day)?[)）]?$")
+LOOSE = "#notes"                        # the answer about single notes, in private.json
+_PRIVATE = {}                           # {"t": when, "v": folders closed on their own}
+_HEADS = {}                             # {rel: (mtime, its properties say journal)}
+
+
+def _diary_word(name):
+    n = name.lower().replace("_", " ").replace("-", " ")
+    return bool(DIARY.search(n)) and len(n) <= 40
+
+
+def private_file():
+    return os.path.join(DATA, "private.json")
+
+
+def private_choices():
+    """{folder: True (closed) / False (open)}, LOOSE for single notes: what the user answered."""
+    try:
+        d = json.load(open(private_file(), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in d.items() if isinstance(v, bool)} if isinstance(d, dict) else {}
+
+
+def private_found():
+    """{folder: (why, how many notes)} of the folders that read like a journal, the outermost ones; kept for 5 s."""
+    if RAW != VAULT:
+        return {}
+    now = time.monotonic()
+    if _PRIVATE and now - _PRIVATE["t"] < 5:
+        return _PRIVATE["v"]
+    count, dated, dirs, own = Counter(), Counter(), set(), defaultdict(list)
+    for rel in raw_files():
+        d = os.path.dirname(rel)
+        if rel.endswith(".md"):
+            own[d].append(bool(DATED.match(os.path.basename(rel)[:-3].lower())))
+        while d:
+            dirs.add(d)
+            if rel.endswith(".md"):
+                count[d] += 1
+                dated[d] += bool(DATED.match(os.path.basename(rel)[:-3].lower()))
+            d = os.path.dirname(d)
+    out = {}
+    for d in sorted(dirs, key=lambda x: x.count(os.sep)):
+        if d == JOURNAL_REL or in_journal(d) or any(d.startswith(o + os.sep) for o in out):
+            continue
+        why = "name" if _diary_word(os.path.basename(d)) else "dates" if count[d] >= 3 and dated[d] >= .6 * count[d] and sum(own[d]) >= .6 * len(own[d]) else ""
+        # a folder that holds the daily-notes folder is closed by that one, not as a whole
+        if why and not (JOURNAL_REL + os.sep).startswith(d + os.sep):
+            out[d] = (why, count[d])
+    _PRIVATE.update(t=now, v=out)
+    return out
+
+
+def _head_private(rel):
+    try:
+        full = os.path.join(VAULT, rel)
+        mt = os.stat(full).st_mtime
+        if _HEADS.get(rel, (None,))[0] != mt:
+            head = open(full, encoding="utf-8", errors="ignore").read(1500)
+            m = re.match(r"---\n(.*?)(\n---|\Z)", head, re.S)
+            keys, on = False, False
+            for line in (m.group(1).split("\n") if m else []):
+                k = re.match(r"([A-Za-z_][\w-]*|標籤|類型|分類):\s*(.*)$", line)
+                if k:
+                    keys = k.group(1).lower() in ("tags", "tag", "type", "category", "categories", "標籤", "類型", "分類")
+                part = k.group(2) if k else line
+                on = on or (keys and any(_diary_word(w) for w in re.split(r"[\s,\[\]\"'#/]+", part) if w))
+            _HEADS[rel] = (mt, on)
+        return _HEADS[rel][1]
+    except OSError:
+        return False
+
+
+def private_note(rel):
+    """A single note that reads like a journal: its name is a day or says journal, or its properties do."""
+    name = os.path.basename(rel)[:-3].lower()
+    return RAW == VAULT and rel.endswith(".md") and in_notes(rel) and bool(DAY.match(name) or _diary_word(name) or _head_private(rel))
+
+
+def private(path):
+    """Never sent to an AI: the daily notes, and what the paragraph above says. The innermost folder decides; between a
+    folder and its inside, what the user answered goes before what Lumen found."""
+    rel = os.path.normpath(os.path.relpath(os.path.join(VAULT, path), VAULT))
+    if in_journal(rel):
+        return True
+    ch, found = private_choices_cached(), private_found()
+    d = rel
+    while d:
+        if d in ch:
+            return ch[d]
+        if d in found:
+            return True
+        d = os.path.dirname(d)
+    return private_note(rel) and ch.get(LOOSE, True)
+
+
+_CHOICES = {}
+
+
+def private_choices_cached():
+    try:
+        mt = os.stat(private_file()).st_mtime_ns
+    except OSError:
+        return {}
+    if _CHOICES.get("mt") != mt:
+        _CHOICES.update(mt=mt, v=private_choices())
+    return _CHOICES["v"]
+
+
+def private_list():
+    """(folders, notes) to keep every AI out of: a folder is listed as one, but not where something inside it was opened."""
+    ch = private_choices_cached()
+    folders = [d for d in list(ch) + [f for f in private_found() if f not in ch] if d != LOOSE and ch.get(d, True)
+               and not any(o.startswith(d + os.sep) and not v for o, v in ch.items())]
+    inside = lambda r: in_journal(r) or any(r.startswith(d + os.sep) for d in folders)
+    return [JOURNAL_REL] + folders, [r for r in raw_files() if r.endswith(".md") and not inside(r) and private(r)]
 
 
 def skip_dir(root, d):
@@ -177,9 +308,9 @@ def split_list(s):
     out, cur, depth, q = [], "", 0, None
     for ch in s:
         if q:
-            cur += ch
-            if ch == q:
+            if ch == q and not (q == '"' and len(cur) - len(cur.rstrip("\\")) & 1):      # \" is part of the text
                 q = None
+            cur += ch
         elif ch in "\"'":
             q = ch
             cur += ch
@@ -202,7 +333,7 @@ def split_list(s):
 def unquote(v):
     v = v.strip()
     if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
-        return v[1:-1]
+        return re.sub(r'\\(["\\])', r"\1", v[1:-1]) if v[0] == '"' else v[1:-1].replace("''", "'")
     return v
 
 

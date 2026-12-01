@@ -70,10 +70,11 @@ def private_pages():
 
 def scrub(text):
     names, rels = private_pages()
-    j = wiki.JOURNAL_REL.rstrip("/") + "/"
+    folders, files = wiki.private_list()
+    shut = [d + "/" for d in folders] + files
     keep = []
     for line in text.split("\n"):
-        if j in line or any(r in line for r in rels) or any(n and n in line for n in names):
+        if any(x in line for x in shut) or any(r in line for r in rels) or any(n and n in line for n in names):
             continue
         keep.append(line)
     text = "\n".join(keep)
@@ -87,8 +88,8 @@ def note_file(arg):
     if not full.startswith(vault + os.sep):
         raise ValueError("not a file in this vault: %s" % arg)
     rel = os.path.relpath(full, vault)
-    if rel == wiki.JOURNAL_REL or rel.startswith(wiki.JOURNAL_REL.rstrip("/") + "/"):
-        raise ValueError("the journal is off limits")
+    if rel == wiki.JOURNAL_REL or wiki.private(rel):
+        raise ValueError("off limits: the user keeps this note away from AI")
     if not rel.endswith(".md") or not os.path.isfile(full):
         raise ValueError("no such note: %s" % arg)
     if not wiki.in_notes(rel):

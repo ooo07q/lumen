@@ -659,6 +659,8 @@ def api_tree(q):
         if not rel.endswith(".md"):
             continue
         r = {"path": rel, "done": rel in v.source_of}
+        if is_private(rel):
+            r["p"] = 1
         if rel in prog:                               # organised a part at a time: done when every part is
             r["parts"] = list(prog[rel])
             r["done"] = r["done"] and prog[rel][0] >= prog[rel][1]
@@ -680,7 +682,40 @@ def api_tree(q):
             "images": v.images, "journal": journal_dir(), "assets": os.path.relpath(ASSETS, VAULT),
             "attach_to": os.path.relpath(ATTACH_DIR, VAULT),
             "notes_root": wiki.RAW_REL, "read_only": READ_ONLY, "protected": PROTECTED, "vault_path": VAULT,
-            "jev": has_jev(), "jev_paused": load_settings().get("jev_paused"), "journal_share": journal_share()}
+            "jev": has_jev(), "jev_paused": load_settings().get("jev_paused"), "journal_share": journal_share(), "private": private_state(),
+            "diary": {"word": wiki.DIARY.pattern, "day": wiki.DAY.pattern} if wiki.RAW == VAULT else None}
+
+
+def private_state():
+    """What Settings shows: every folder Lumen closed or the user answered about; "ask": not answered yet."""
+    ch, found = wiki.private_choices(), wiki.private_found()
+    rows = [{"path": d, "on": ch.get(d, True), "why": found[d][0] if d in found else "", "n": found[d][1] if d in found else None, "ask": d not in ch}
+            for d in dict.fromkeys(list(found) + [c for c in ch if c != wiki.LOOSE and os.path.isdir(os.path.join(VAULT, c))])]
+    loose = [r for r in wiki.raw_files() if wiki.private_note(r) and not wiki.in_journal(r)
+             and not any(r.startswith(x["path"] + os.sep) for x in rows)] if wiki.RAW == VAULT else []
+    if loose:
+        rows.append({"path": wiki.LOOSE, "on": ch.get(wiki.LOOSE, True), "why": "notes", "n": len(loose), "ask": wiki.LOOSE not in ch, "names": [os.path.basename(x)[:-3] for x in loose[:3]]})
+    return rows
+
+
+def api_private(body):
+    """The user's answer: {folder: closed?}. Kept with the app's data; the vault is not touched."""
+    new, ch = body.get("set"), wiki.private_choices()
+    if not isinstance(new, dict) or not new or not all(isinstance(v, bool) for v in new.values()):
+        return 400, {"error": "不認得的選擇"}
+    for k, v in new.items():
+        rel = wiki.LOOSE if k == wiki.LOOSE else safe_rel(k)
+        if not rel or rel == "." or (rel != wiki.LOOSE and (not os.path.isdir(os.path.join(VAULT, rel)) or not is_raw(os.path.join(rel, "x.md")))):
+            return 400, {"error": "只能選筆記裡的資料夾"}
+        if rel == wiki.JOURNAL_REL or wiki.in_journal(rel):
+            return 400, {"error": "日記資料夾在日記頁決定給誰看"}
+        ch[rel] = v
+    tmp = wiki.private_file() + ".%s.tmp" % secrets.token_hex(3)
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(ch, f, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, wiki.private_file())
+    return 200, {"private": private_state()}
 
 
 def api_note(q):
@@ -689,7 +724,7 @@ def api_note(q):
         return 404, {"error": "找不到這篇筆記"}
     v = V.fresh()
     text = open(os.path.join(VAULT, rel), encoding="utf-8", errors="ignore").read()
-    out = {"path": rel, "text": text, "raw": is_raw(rel), "private": is_private(rel),
+    out = {"path": rel, "text": text, "raw": is_raw(rel), "private": is_private(rel), "journal": wiki.in_journal(rel),
            "editable": is_raw(rel) and not READ_ONLY, "mtime": os.stat(os.path.join(VAULT, rel)).st_mtime}
     p = v.by_rel.get(rel)
     if p:
@@ -809,7 +844,7 @@ def api_check(body):
     if not rel or not is_raw(rel):
         return 400, {"error": "only raw notes are checked"}
     if is_private(rel):
-        return 403, {"error": "日記不會送給 Jev"}
+        return 403, {"error": "這篇不會送給 Jev"}
     v = V.fresh()
     text = open(os.path.join(VAULT, rel), encoding="utf-8", errors="ignore").read()
     fm, _, _ = wiki.parse_frontmatter(text)
@@ -1846,8 +1881,8 @@ def api_move(body):
     if not rel or not dest:
         return 400, {"error": "只能搬你自己的檔案，而且只能搬到筆記的資料夾（不能進 wiki/ 或隱藏資料夾）"}
     src = os.path.join(VAULT, rel)
-    if is_private(rel) and not os.path.join(dest, "x").startswith(jev.JOURNAL + os.sep):
-        return 400, {"error": "日記不能搬出日記資料夾（搬出去就會被當成一般筆記送 Jev）"}
+    if is_private(rel) and not is_private(os.path.join(dest, os.path.basename(rel))):
+        return 400, {"error": "這篇不給 AI 看，不能搬到 AI 看得到的資料夾。要搬的話，先到「設定」的「一般」關掉它資料夾的開關。" if not wiki.in_journal(rel) else "日記不能搬出日記資料夾（搬出去就會被當成一般筆記送 Jev）"}
     assets = os.path.realpath(ASSETS)
     in_assets = lambda d: d == assets or d.startswith(assets + os.sep)
     if rel.endswith(".md") and in_assets(dest):
@@ -2216,7 +2251,7 @@ def ai_prompt(body):
     ctx = safe_rel(body.get("context") or "")
     ctx_used = None
     who = "chatgpt" if body.get("provider") == "chatgpt" else "claude"
-    if ctx and ctx.endswith(".md") and (not is_private(ctx) or (body.get("journal") is True and journal_share()[who])):
+    if ctx and ctx.endswith(".md") and (not is_private(ctx) or (body.get("journal") is True and wiki.in_journal(ctx) and journal_share()[who])):
         text = open(os.path.join(VAULT, ctx), encoding="utf-8", errors="ignore").read()
         p = v.by_rel.get(ctx)
         if not p or p.name in v.sendable:
@@ -2862,8 +2897,10 @@ def agent_rules():
     allow = [a("Read"), a("Glob"), a("Grep"), "mcp__lumen"]
     write = [a("Edit", "wiki/"), a("Write", "wiki/")]
     deny = []
-    for rel in [wiki.JOURNAL_REL.rstrip("/") + "/", ".lumen/", ".notesapp/", ".trash/"]:
+    folders, files = wiki.private_list()
+    for rel in [d.rstrip("/") + "/" for d in folders] + [".lumen/", ".notesapp/", ".trash/"]:
         deny += [a("Read", rel), a("Glob", rel), a("Grep", rel)]
+    deny += ["%s(/%s/%s)" % (t, v, rel) for rel in files for t in ("Read", "Grep")]
     vv = V.fresh()
     for p in vv.pages:
         if p.name not in vv.sendable:                                   # drawn from the journal
@@ -2891,9 +2928,9 @@ def lang_name(tag):
 
 def agent_facts(job):
     notes = wiki.RAW_REL + "/" if wiki.RAW_REL else "the whole vault except wiki/, tools/, templates/ and hidden folders"
-    return ("Vault: %s\nThe user's notes: %s\nJournal (off limits): %s/\nToday: %s\nJev: %s\n"
+    return ("Vault: %s\nThe user's notes: %s\nOff limits (the journal and folders closed to AI): %s\nToday: %s\nJev: %s\n"
             "The user's language (the system language): %s; write your messages to the user (plan, report) in it.\n"
-            % (VAULT, notes, wiki.JOURNAL_REL, time.strftime("%Y-%m-%d"), "on" if job["jev"] else "off",
+            % (VAULT, notes, ", ".join(d + "/" for d in wiki.private_list()[0]), time.strftime("%Y-%m-%d"), "on" if job["jev"] else "off",
                lang_name(job.get("ui_lang") or "en")))
 
 
@@ -3971,7 +4008,7 @@ def api_agent_start(body):
         if not rel or not rel.endswith(".md") or not is_raw(rel) or not os.path.isfile(os.path.join(VAULT, rel)):
             return 400, {"error": "只能整理你自己的筆記"}
         if is_private(rel):
-            return 400, {"error": "日記不交給 AI"}
+            return 400, {"error": "這篇不給 AI 看"}
         # the task text and label come once the plan thread knows the note's parts (choose_part): a long note is
         # organised a part at a time, its parts following its key points and topics (Jev judges them)
         text, label = "", "整理「%s」" % note_title(rel)
@@ -4370,7 +4407,7 @@ GET = {"/api/tree": api_tree, "/api/changes": api_changes, "/api/note": api_note
        "/api/agent/poll": api_agent_poll, "/api/agent/running": api_agent_running, "/api/agent/diff": api_agent_diff,
        "/api/chats": api_chats, "/api/chat": api_chat}
 POST = {"/api/search/stop": api_search_stop, "/api/home/km": api_home_km, "/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
-        "/api/journal": api_journal, "/api/journal/share": api_journal_share, "/api/attach": api_attach, "/api/move": api_move,
+        "/api/journal": api_journal, "/api/journal/share": api_journal_share, "/api/private": api_private, "/api/attach": api_attach, "/api/move": api_move,
         "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/restore": api_restore, "/api/import": api_import,
         "/api/new": api_new, "/api/rename": api_rename, "/api/history/restore": api_history_restore,
         "/api/reveal": api_reveal, "/api/ai/ask": api_ai_ask, "/api/ai/stop": api_ai_stop, "/api/ai/related": api_ai_related, "/api/jev/pause": api_jev_pause,

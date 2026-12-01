@@ -5,12 +5,11 @@
   const OMEGA = 14, ZETA = 0.53;               // ~14% overshoot, settles in ~0.5s
   const EPS = 0.01;
   const mqFine = matchMedia("(hover: hover) and (pointer: fine)");
-  const mqReduce = matchMedia("(prefers-reduced-motion: reduce)");
   const mqNarrow = matchMedia("(max-width: 760px)");
   const st = new WeakMap();                    // el -> {p:[rx,ry,tx,ty], v:[...], t:[...]}
   let px = 0, py = 0, inside = false, raf = 0, last = 0;
 
-  const ok = () => mqFine.matches && !mqReduce.matches && !mqNarrow.matches;
+  const ok = () => mqFine.matches && !mqNarrow.matches;
   const cards = () => document.querySelectorAll(".k-stage .k-core, .k-stage .k-nb");
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 

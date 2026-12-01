@@ -32,7 +32,7 @@
     const off = nb.filter(p => !have.has(p) && joint(p) === 0).sort((p, q) => fresh(q) - fresh(p)), left = s.way.slice(0, -1).concat(s.way.slice(-1)).reverse().flatMap(w => N(k, w)).filter((p, i, A) => A.indexOf(p) === i && !s.seen.has(p) && !nb.includes(p) && !have.has(p));
     return { joint, typed, on, off, left, why: p => joint(p) ? L("也連著你走過的 {0} 頁", joint(p)) : TT("和這頁相連") };
   }
-  const hit = (k, h, lab, cls) => { const p = k.pill(h, cls); if (lab) p.k = lab; return p; };
+  const hit = (k, h, lab, cls) => { const p = k.pill(h, cls); if (lab) p.k = h.unsure && lab !== TT("Jev 不確定") ? lab + " · " + TT("Jev 不確定") : lab; return p; };
 
   window.KM_T = { spine, ideas, hit, say, short };
 })();

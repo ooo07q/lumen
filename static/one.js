@@ -18,18 +18,47 @@
   // ---- where you are
   const placeOf = t => !t ? "raw" : t.path && inJournal(t.path) ? "journal" : t.kind === "file" ? "assets" : (t.note && t.note.page) || (t.path && !mine(t.path)) ? "wiki" : "raw";
   const here = () => NX.home() ? (NX.curPlace() === "chat" ? "wiki" : NX.curPlace()) : tab() ? placeOf(tab()) : "raw";
-  const drawTabs = () => { q("#nx-tabs").innerHTML = NX.railOrder().map(k => '<span class="nx-t" data-k="' + k + '"><button type="button" draggable="true" data-nx-tab="' + k + '">' + PN[k] + '</button></span>').join(""); mark(); };
+  const drawTabs = () => { q("#nx-tabs").innerHTML = NX.railOrder().map(k => '<span class="nx-t" data-k="' + k + '"><button type="button" data-nx-tab="' + k + '">' + PN[k] + '</button></span>').join(""); mark(); };
   const mark = () => { if (!S.tree) return; const h = here(); document.querySelectorAll("[data-nx-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.nxTab === h)); q("#nx-folders").setAttribute("aria-expanded", !!popFor); };
   function go(k) { closePop(); NX.showPlace(k); sync(); }
   q("#nx-tabs").addEventListener("click", e => { const t = e.target.closest("[data-nx-tab]"); if (t) go(t.dataset.nxTab); });
-  // the order of the places: drag a tab, or ⌥← ⌥→
-  let dragK = null; const tabsEl = q("#nx-tabs");
-  tabsEl.addEventListener("dragstart", e => { const b = e.target.closest("[data-nx-tab]"); if (!b) return; dragK = b.dataset.nxTab; e.dataTransfer.setData("text/plain", dragK); e.dataTransfer.effectAllowed = "move"; });
-  tabsEl.addEventListener("dragover", e => { if (!dragK) return; e.preventDefault(); const t = e.target.closest(".nx-t"); tabsEl.querySelectorAll(".drop").forEach(x => x.classList.remove("drop")); if (t) t.classList.add("drop"); });
-  tabsEl.addEventListener("drop", e => { if (!dragK) return; e.preventDefault(); const t = e.target.closest(".nx-t"); reorder(dragK, t ? t.dataset.k : null); });
-  tabsEl.addEventListener("dragend", () => { dragK = null; drawTabs(); });
-  function reorder(k, before) { if (k === before) return; const o = NX.railOrder().filter(x => x !== k); o.splice(before ? o.indexOf(before) : o.length, 0, k); NX.saveRailOrder(o); drawTabs(); }
-  tabsEl.addEventListener("keydown", e => { const b = e.target.closest("[data-nx-tab]"); if (!b || !e.altKey || !/^Arrow(Left|Right)$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); const o = NX.railOrder(), i = o.indexOf(b.dataset.nxTab), j = i + (e.key === "ArrowLeft" ? -1 : 1); if (j < 0 || j >= o.length) return; o.splice(j, 0, o.splice(i, 1)[0]); NX.saveRailOrder(o); drawTabs(); q('[data-nx-tab="' + b.dataset.nxTab + '"]').focus(); });
+  // the order of the places: drag a tab (it is under the pointer, the others make room, and let go it settles with the speed it had), or ⌥← ⌥→
+  const tabsEl = q("#nx-tabs"), kids = () => [...tabsEl.children]; let P = null, PR = null, pRaf = 0, pEat = false;
+  function order(o, held) {   // the new order; whoever is elsewhere on screen slides home from there
+    const was = kids().map(x => [x, x.getBoundingClientRect().left]), at = document.activeElement; NX.saveRailOrder(o); tabsEl.classList.add("still"); for (const [x] of was) x.style.transform = "";
+    for (const k of o) tabsEl.append(tabsEl.querySelector('[data-k="' + k + '"]')); if (tabsEl.contains(at)) at.focus();
+    for (const [x, l] of was) { const d = l - x.getBoundingClientRect().left; if (x !== held && Math.abs(d) > .5) x.style.transform = "translateX(" + d + "px)"; }
+    tabsEl.getBoundingClientRect(); tabsEl.classList.remove("still"); for (const [x] of was) x.style.transform = "";
+  }
+  function pEnd() { if (!PR) return; const r = PR; PR = null; r.el.classList.remove("held"); const o = kids().map(x => x.dataset.k), k = o.splice(r.from, 1)[0]; o.splice(r.to, 0, k); order(o, r.el); }
+  const pPut = (p, x, y) => { p.x = x; p.y = y; p.el.style.transform = "translate(" + x + "px," + y + "px)"; };
+  tabsEl.addEventListener("pointerdown", e => { const el = e.target.closest(".nx-t"); if (P || e.button || !e.isPrimary || !el) return; const r = PR && PR.el === el ? PR : null; if (PR && !r) pEnd(); PR = null; P = { id: e.pointerId, el, sx: e.clientX, sy: e.clientY, ox: r ? r.x : 0, oy: r ? r.y : 0, from: r ? r.from : kids().indexOf(el), to: r ? r.to : 0, far: 0, at: [], held: !!r }; if (r) { P.L = r.L; P.W = r.W; P.on = true; pGrab(e); } });   // caught on its way back: from where it is
+  function pGrab(e) { try { tabsEl.setPointerCapture(P.id); } catch (x) {} document.body.classList.add("sp-drag"); P.el.classList.add("held"); pMove(e); }
+  function pMove(e) { P.ex = e.clientX; P.ey = e.clientY; P.far = Math.max(P.far, Math.hypot(P.ex - P.sx, P.ey - P.sy)); P.at.push([e.timeStamp, P.ex]); while (P.at.length > 2 && e.timeStamp - P.at[0][0] > 80) P.at.shift(); if (!pRaf) pRaf = requestAnimationFrame(pFrame); }
+  function pFrame() {
+    pRaf = 0; if (!P || !P.on) return; const n = P.L.length - 1, lo = P.L[0] - P.L[P.from], hi = P.L[n] + P.W[n] - P.W[P.from] - P.L[P.from], ease = v => Math.sign(v) * Math.min(24, Math.abs(v) * .2); let x = P.ex - P.sx + P.ox;
+    x = x < lo ? lo + ease(x - lo) : x > hi ? hi + ease(x - hi) : x; pPut(P, x, Math.max(-6, Math.min(6, (P.ey - P.sy) * .2 + P.oy)));
+    const a = P.L[P.from] + x, z = a + P.W[P.from]; let to = 0; P.L.forEach((l, i) => { const c = l + P.W[i] / 2; if (i < P.from ? a > c : i > P.from && z > c) to++; });   // past half of a neighbour: that one makes room
+    if (to !== P.to) { P.to = to; pRoom(P); }
+  }
+  function pRoom(p) { const s = p.W[p.from] + 2; kids().forEach((o, i) => { if (i !== p.from) o.style.transform = p.to > p.from && i > p.from && i <= p.to ? "translateX(" + -s + "px)" : p.to < p.from && i < p.from && i >= p.to ? "translateX(" + s + "px)" : ""; }); }
+  addEventListener("pointermove", e => { if (!P || e.pointerId !== P.id) return; if (!P.on) { if (!(e.buttons & 1)) { P = null; return; } if (Math.abs(e.clientX - P.sx) < 4) return; P.on = true; P.to = P.from; P.L = kids().map(x => x.offsetLeft); P.W = kids().map(x => x.offsetWidth); pGrab(e); return; } e.preventDefault(); pMove(e); });
+  function pUp(e, cancel) {
+    if (!P || (e && e.pointerId !== P.id)) return; const p = P; if (!p.on) { P = null; return; } if (pRaf) { cancelAnimationFrame(pRaf); pRaf = 0; if (!cancel) pFrame(); }
+    P = null; document.body.classList.remove("sp-drag"); try { tabsEl.releasePointerCapture(p.id); } catch (x) {} pEat = true; setTimeout(() => { pEat = false; }, 0);
+    if (cancel && p.to !== p.from) { p.to = p.from; pRoom(p); } if (p.far <= 4 && p.held || !cancel && !p.held && p.to === p.from && p.far <= 24) go(p.el.dataset.k);   // a hand that slips while clicking: it was still a click
+    const a = p.at[0], z = p.at[p.at.length - 1], now = e ? e.timeStamp : performance.now(), v = !z || now - z[0] > 80 || z[0] - a[0] < 4 ? 0 : (z[1] - a[1]) / (z[0] - a[0]) * 1000;
+    PR = Object.assign(p, { vx: Math.max(-3000, Math.min(3000, v)), vy: 0, tx: p.to > p.from ? p.L[p.to] + p.W[p.to] - p.W[p.from] - p.L[p.from] : p.L[p.to] - p.L[p.from], last: performance.now() });
+    if (document.hidden) pEnd(); else { requestAnimationFrame(pSettle); setTimeout(() => { if (PR === p) pEnd(); }, 900); }
+  }
+  function pSettle(now) {   // the same spring as the note tabs: 0.35 s, bounce 0.15
+    const r = PR; if (!r) return; const dt = Math.min(.032, Math.max(.001, (now - r.last) / 1000)), h = dt / 4; r.last = now;
+    for (let n = 0; n < 4; n++) { r.vx += (-322 * (r.x - r.tx) - 30.5 * r.vx) * h; r.x += r.vx * h; r.vy += (-322 * r.y - 30.5 * r.vy) * h; r.y += r.vy * h; }
+    if (Math.abs(r.x - r.tx) < .4 && Math.abs(r.vx) < 12 && Math.abs(r.y) < .4) pEnd(); else { pPut(r, r.x, r.y); requestAnimationFrame(pSettle); }
+  }
+  addEventListener("pointerup", e => pUp(e)); addEventListener("pointercancel", e => pUp(e, true)); addEventListener("blur", () => pUp(null, true)); addEventListener("click", e => { if (pEat) { pEat = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener("keydown", e => { if (e.key === "Escape" && P && P.on) { e.preventDefault(); e.stopImmediatePropagation(); pUp(null, true); } }, true);
+  tabsEl.addEventListener("keydown", e => { const b = e.target.closest("[data-nx-tab]"); if (!b || !e.altKey || !/^Arrow(Left|Right)$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); pEnd(); const o = NX.railOrder(), i = o.indexOf(b.dataset.nxTab), j = i + (e.key === "ArrowLeft" ? -1 : 1); if (j < 0 || j >= o.length) return; o.splice(j, 0, o.splice(i, 1)[0]); order(o); });
   window.addEventListener("popstate", () => { closePop(); setTimeout(sync, 0); });
   // ---- panels
   const recent = () => { try { return JSON.parse(localStorage.getItem("nx.recent") || "[]"); } catch (e) { return []; } };
@@ -45,9 +74,9 @@
     vObserve();
   }
   function openPop(k, anchor, moving) {
-    popFor = k; pop.hidden = true; drawPop(k); const r = anchor.getBoundingClientRect(), w = Math.min(Math.max(420, r.width), innerWidth - 24); pop.style.width = w + "px";
+    const again = popFor && pop._at === anchor; popFor = k; pop._at = anchor; if (!again) pop.hidden = true; drawPop(k); const r = anchor.getBoundingClientRect(), w = Math.min(Math.max(420, r.width), innerWidth - 24); pop.style.width = w + "px";
     const x = Math.max(12, Math.min(r.left, innerWidth - w - 12)); pop.style.left = x + "px"; pop.style.top = r.bottom + 8 + "px"; pop.style.maxHeight = "min(640px, " + (innerHeight - r.bottom - 24) + "px)"; pop.style.setProperty("--ox", Math.max(12, r.left + r.width / 2 - x) + "px");
-    pop.classList.toggle("in", !!moving); pop.hidden = false; vObserve(); mark();
+    if (!again) pop.classList.toggle("in", !!moving); pop.hidden = false; vObserve(); mark();
   }
   function closePop() { if (!popFor) return; popFor = null; pop.hidden = true; q(".left").append(files); mark(); }
   pop.addEventListener("click", e => { const r = e.target.closest(".nx-rec"), k = e.target.closest("[data-nx-pk]"); if (r) { openNote(r.dataset.path, { newTab: e.metaKey || e.ctrlKey }); closePop(); } else if (k) { popFor = k.dataset.nxPk; drawPop(popFor); } else if (e.target.closest("[data-nx-new]")) { q("#lhead-act").click(); closePop(); } });

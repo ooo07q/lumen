@@ -11,7 +11,6 @@
   const root = document.documentElement, now = () => performance.now(), pos = () => MID - root.scrollLeft;   // > 0: fingers to the right
   try { history.scrollRestoration = "manual"; } catch (e) {}
   const centre = () => { if (mode === "idle" && Math.abs(pos()) > 1) root.scrollLeft = MID; };
-  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nav = () => (typeof NAV !== "undefined" ? NAV : { i: 0, max: 0 });
   const can = d => d > 0 ? nav().i > 0 : d < 0 ? nav().i < nav().max : false;   // d > 0: back, d < 0: forward
 
@@ -41,7 +40,7 @@
   }
   function retract(a) {
     a.removeAttribute("data-armed");
-    a.style.transition = reduce() ? "none" : "transform " + MS + "ms " + EASE;
+    a.style.transition = "transform " + MS + "ms " + EASE;
     a.style.transform = "translate3d(" + hiddenX(a) + "px,0,0)"; a.style.willChange = "";
   }
   function draw() {

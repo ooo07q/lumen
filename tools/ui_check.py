@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks for DESIGN.md that code can make: run before every commit, must report 0.
 
-1. Jev's scores are only cut at 0.8 (yes) and 0.2 (no).
+1. Jev's scores are only cut at 0.8 (yes) and 0.2 (no). The 0.7 and 0.6 that fill up a short list are in one place
+   only: jevPick in static/kl.js.
 2. Interface text uses Lumen's words, and no technical ones.
 (Four languages: tools/i18n_check.py.)  With --self-test: plants a violation of each kind and must catch it.
 """

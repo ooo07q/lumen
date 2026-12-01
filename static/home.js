@@ -14,14 +14,12 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
   const lsSet = (k, v) => { try { localStorage.setItem("proto." + k, JSON.stringify(v)); } catch (e) {} };
   const brain = async () => BRAIN || (BRAIN = await api("/api/home/brain"));
   const TYPE = { concept: T("概念"), entity: T("人物・實體"), source: T("來源"), analysis: T("分析") };
-  const still = () => false;   // the character always moves, whatever Reduce Motion says (the user's choice)
-  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const still = () => false;   // everything moves, whatever Reduce Motion says (the user's choice)
   // what Lumen and Jev find pops in the way the settings menu does (opacity + scale 0.97 → 1, 150ms, the strong ease-out),
   // growing from the left where its label is. Only what is new pops: the same results drawn again stay still.
   const POP_IN = "#q-t1,#q-t2,#q-t3,#q-note,#q-mode,#q-next,#q-rest,#k-jev,#pal-body,#pal-next,#pal-t1b,#pal-t2,#pal-t3,#a-jev";
   const SHOWN = new Map();   // box id -> what it showed last (boxes are often rebuilt, so remember by id)
   new MutationObserver(recs => {
-    if (reduce()) return;
     for (const r of recs) {
       if (!r.target.matches || !r.target.matches(POP_IN)) continue;
       const was = SHOWN.get(r.target.id) || new Set();
@@ -187,14 +185,6 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     const o = e.target.closest("[data-ph-open]");
     if (o) { e.stopPropagation(); openNote(o.dataset.phOpen, { newTab: e.metaKey || e.ctrlKey }); }
   }, true);
-  // where Lumen opens: one checkbox at the foot of each main screen
-  const startFoot = () => '<label class="startpg"><input type="checkbox" data-start' + ((lsGet("start", 3) === 2 ? 2 : 3) === V ? " checked" : "") + "> " + T("打開 Lumen 時先到這裡") + "</label>";
-  document.addEventListener("change", e => {
-    const c = e.target.closest("[data-start]"); if (!c) return;
-    lsSet("start", c.checked ? V : 3);
-    toast(KL("下次打開 Lumen，會先到「{0}」。", T(NAMES[c.checked ? V : 3])));
-  });
-
   // ================================================================ the character: the six "Lumen AI Bots" forms
   // One hooded figure (cream cloak, dark face, two glowing eyes, gold halo) in six forms from the user's art:
   //   guide     思考・整理・提供方向  — lantern, star on the cloak, a big halo with a tall star       → 問答
@@ -405,7 +395,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       if (Date.now() - lastAct > 45000 && P.state === "idle") P.set("sleepy");
     }
   }, 5000);
-  const say = (el, html) => { if (!el) return; el.innerHTML = html; if (!reduce()) el.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }); };
+  const say = (el, html) => { if (!el) return; el.innerHTML = html; el.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }); };
   // ================================================================ the three layers
   // the AI the answers come from: the one picked in the model menu (Claude or ChatGPT); buttons follow it at once
   const AIN = () => isGpt(aiModel()) ? "ChatGPT" : "Claude Code", ain = () => '<span class="ain">' + AIN() + "</span>";
@@ -427,7 +417,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       if (late) hidden += n; else if (n || wait) shown++; } });
     if (rest) rest.innerHTML = hidden ? '<button type="button" class="ph-link" data-q-rest>' + KL("還有 {0} 項", hidden) + "</button>" : "";
   }
-  const FOUND = m => m.jev ? m.unsure ? T("最接近的一頁，Jev 不確定") : "Jev 語意搜尋" : m.linked ? T("Lumen 從連結找到") : T("Lumen 依關鍵字找到");
+  const FOUND = m => m.jev ? m.unsure ? T("最接近的頁，Jev 不確定") : "Jev 語意搜尋" : m.linked ? T("Lumen 從連結找到") : T("Lumen 依關鍵字找到");
   const tag = (n, text) => '<span class="tier t' + n + '"><i></i>' + esc(text || TIER[n]) + "</span>";
   // layer 3's price, before you press: question + the pages it will read + a typical answer (an estimate)
   const estAsk = (q, pages) => Math.round((1500 + q.length / 1.5 + Math.min(pages, 6) * 1800 + 3000) / 1000);
@@ -443,8 +433,8 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     const p = ends ? parts[parts.length - 1] : parts[parts.length - 2] || "";
     return p.replace(/\[\[|\]\]/g, "").length >= 12 ? p : "";
   }
-  // Jev read them: only the pages it is sure about (0.8). None: only the nearest one, marked. A no (0.2) never shows.
-  const sure = r => { const l = (r.results || []).filter(x => x.type === "concept" || x.type === "entity" || x.type === "source"); if (r.mode !== "jev") return l; const y = l.filter(x => x.score >= .8), n = l[0] && l[0].score > .2 ? [Object.assign({ unsure: true }, l[0])] : []; return y.length ? y : n; };
+  const sure = r => { const l = (r.results || []).filter(x => x.type === "concept" || x.type === "entity" || x.type === "source"); if (r.mode !== "jev") return l; return jevPick(l, "score"); };
+  const jevRow = x => '<button type="button" class="ph-link pal-row" data-ph-open="' + esc(x.path) + '">' + esc(x.title) + '<span class="muted"> · ' + esc(TYPE[x.type] || "") + (x.unsure ? " · " + T("Jev 不確定") : "") + "</span></button>";
   async function jevMeaning(p, hs, box) {
     const JJ = box === "journal"; if (JJ && !JSHARE("jev")) return { jev: false, pages: [] };
     const key = (JEV() ? "j:" : "k:") + jevKey(p);
@@ -506,7 +496,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     const box = e.target.closest(".next[data-act]"); if (!box) return;
     if (e.target.closest("[data-nope]")) {
       Learn.mark(box.dataset.act, false);
-      if (reduce()) box.remove(); else box.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-2px)" }], { duration: 140, easing: "ease-out" }).onfinish = () => box.remove();
+      box.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-2px)" }], { duration: 140, easing: "ease-out" }).onfinish = () => box.remove();
       return;
     }
     if (e.target.closest("button")) Learn.mark(box.dataset.act, true);
@@ -696,7 +686,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     el.innerHTML =
       '<div class="n-grid"><div class="n-main ph-in" id="n-main"></div>' +
       '<aside class="pal" id="pal"><div class="pal-head"><span class="lu-slot" id="pal-lu"></span><div class="pal-who"><b>Lumen</b><span class="lu-say" id="pal-say"></span></div></div>' +
-      '<div class="pal-body" id="pal-body"></div><div class="pal-chat" id="pal-chat"></div></aside></div>' + startFoot();
+      '<div class="pal-body" id="pal-body"></div><div class="pal-chat" id="pal-chat"></div></aside></div>';
     palP = pal($("#pal-lu"), tab2 === "journal" ? "companion" : tab2 === "assets" ? "archive" : "studio");
     $("#pal-chat").addEventListener("click", e => e.stopPropagation());
     if (tab2 === "journal") return notesJournal(b, alive);
@@ -727,7 +717,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       const my = ++tok, text = ti.value + "\n" + bo.value, hs = found(text);
       let html = "";
       if (saved) html += '<div class="pal-sec saved-sec"><div class="k">' + tag(1, T("已儲存")) + "</div><b>" + esc(saved.title) + "</b>" +
-        '<div class="acts"><button type="button" data-ph-open="' + esc(saved.path) + '">' + T('打開') + '</button><button type="button" class="primary" data-ingest="' + esc(saved.path) + '" data-mind-ingest="' + esc(saved.path) + '">' + T('✦ 整理進 Lumen AI') + '</button></div>' + cost(estIngest(saved.text)) +
+        '<div class="acts"><button type="button" data-ph-open="' + esc(saved.path) + '">' + T('打開') + '</button>' + (shut() ? "" : '<button type="button" class="primary" data-ingest="' + esc(saved.path) + '" data-mind-ingest="' + esc(saved.path) + '">' + T('✦ 整理進 Lumen AI') + '</button>') + '</div>' + (shut() ? "" : cost(estIngest(saved.text))) +
         (saved.names && saved.names[0] ? '<div class="acts"><button type="button" class="ghost" data-k-focus="' + esc(saved.names[0].path) + '">' + KL("到 Lumen AI 看「{0}」", esc(saved.names[0].title)) + "</button></div>" : "") + "</div>";
       if (!text.trim()) {
         if (!saved) say(sayEl, T("寫什麼都可以，寫到 Lumen AI 裡的名稱我會告訴你。"));
@@ -746,14 +736,16 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       if (my !== tok || !alive()) return;
       if (ps.length) $("#pal-t1b").innerHTML = '<div class="pal-sec"><div class="k">' + tag(1, T("Lumen 找到你以前也寫過")) + "</div>" + ps.map(n => '<button type="button" class="ph-link pal-row" data-ph-open="' + esc(n.path) + '">' + esc(n.title) + "</button>").join("") + "</div>";
       const all = (ti.value + "\n" + bo.value).trim();
+      if (shut()) { $("#pal-t3").innerHTML = '<div class="pal-sec muted">' + T("這篇像日記，不會送給任何 AI。") + "</div>"; return; }
       $("#pal-t3").innerHTML = '<div class="pal-sec"><div class="k">' + tag(3, T("✦ 想要更深的看法")) + '</div><button type="button" class="ph-chip" data-pal-read>' + KL("請 {0} 看看這段：缺什麼、和 Lumen AI 哪裡不一樣", ain()) + '</button>' + cost(estRead(all)) + "</div>";
     };
     // layer 2 (Jev): on a new line, or 2 seconds without a key; the last paragraph, or the whole note while it is still short
+    const shut = () => closed(N.path || (ROOT() ? ROOT() + "/" : "") + (ti.value.trim() || "x") + ".md");   // a note no AI sees: by where it is, or by the name it is about to have
     let deepT = 0, deep = 0;
     const paraNow = () => { const short = bo.value.trim(); return lastParagraph(bo.value) || (short.length <= 400 ? short : ""); };
     const deepNote = async () => {
       clearTimeout(deepT); if (!alive()) return; const my = ++deep, text = ti.value + "\n" + bo.value, hs = found(text); if (!text.trim()) return;
-      nextStep(hs);
+      nextStep(hs); if (shut()) { jevStop("note"); P.set("idle"); if ($("#pal-t2")) $("#pal-t2").innerHTML = ""; return; }
       const para = paraNow(); if (notePara !== jevKey(para)) jevStop("note"); notePara = jevKey(para);
       if (!para) { if ($("#pal-t2")) $("#pal-t2").innerHTML = ""; return; }
       if (JEV() && !JEV_DONE.has("j:" + jevKey(para))) { P.set("think"); say(sayEl, tag(2) + " " + T("依意思找相關的頁…")); }
@@ -766,8 +758,8 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       if (more.length) $("#pal-t3").insertAdjacentHTML("beforebegin", '<div class="pal-sec" id="pal-t2n" style="order:' + (($("#pal-t1b") || {}).style.order || 3) + '"><div class="k">' + tag(1, T("相關筆記")) + "</div>" + more.map(noteChip).join("") + "</div>");
       if (extra.length) {
         $("#pal-t2").innerHTML = '<div class="pal-sec"><div class="k">' + tag(m.jev ? 2 : 1, FOUND(m)) + "</div>" +
-          extra.map(x => '<button type="button" class="ph-link pal-row" data-ph-open="' + esc(x.path) + '">' + esc(x.title) + '<span class="muted"> · ' + esc(TYPE[x.type] || "") + "</span></button>").join("") + "</div>";
-        say(sayEl, m.jev ? tag(2) + " " + (m.unsure ? KL("最接近的是「{0}」，Jev 不確定。", esc(extra[0].title)) : KL("這段和「{0}」意思相近。", esc(extra[0].title))) : m.linked ? KL("Lumen AI 裡，「{0}」和你寫到的頁連在一起。", esc(extra[0].title)) : KL("「{0}」裡也有這些字。", esc(extra[0].title)));
+          extra.map(jevRow).join("") + "</div>";
+        say(sayEl, m.jev ? tag(2) + " " + (extra[0].unsure ? KL("最接近的是「{0}」，Jev 不確定。", esc(extra[0].title)) : KL("這段和「{0}」意思相近。", esc(extra[0].title))) : m.linked ? KL("Lumen AI 裡，「{0}」和你寫到的頁連在一起。", esc(extra[0].title)) : KL("「{0}」裡也有這些字。", esc(extra[0].title)));
         P.play("tilt");
       }
     };
@@ -800,7 +792,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     const ask = s => { palChat(); askAI(s); };
     $("#n-main").parentElement.addEventListener("click", e => {
       const a = e.target.closest("[data-pal-ask]"); if (a) { ask(a.dataset.palAsk); return; }
-      if (e.target.closest("[data-pal-read]")) { ask(T("看看我正在寫的這段，告訴我缺了什麼、和 Lumen AI 哪裡說法不一樣：") + "\n\n" + (ti.value ? ti.value + "\n" : "") + bo.value); return; }
+      if (e.target.closest("[data-pal-read]")) { if (shut()) return; ask(T("看看我正在寫的這段，告訴我缺了什麼、和 Lumen AI 哪裡說法不一樣：") + "\n\n" + (ti.value ? ti.value + "\n" : "") + bo.value); return; }
       if (e.target.closest("[data-pal-counter]")) { ask(T("從 Lumen AI 找出反對或質疑這段看法的說法，標出出處：") + "\n\n" + bo.value); return; }
       if (e.target.closest("[data-pal-research]")) { ask(T("這段筆記還缺哪些事實或來源？先從 Lumen AI 找，標出出處：") + "\n\n" + bo.value); return; }
       if (e.target.closest("[data-link-all]")) { for (const x of found(ti.value + "\n" + bo.value).filter(x => !x.linked)) linkWord(bo, x.word, x.p.title); P.set("happy", 900); typed(); clearTimeout(timer); react(); return; }
@@ -841,7 +833,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       if (jevKey(para) === jp) return; jp = jevKey(para); jevStop("journal");
       const hs = found(bo.value), m = await jevMeaning(para, hs, "journal"); if (my !== jn || !$("#j-jev") || !JSHARE("jev")) return;
       const ps = m.jev ? m.pages.filter(x => !hs.some(h => h.p.path === x.path)) : [];
-      $("#j-jev").innerHTML = ps.length ? '<div class="pal-sec"><div class="k">' + tag(2, FOUND(m)) + "</div>" + ps.map(x => '<button type="button" class="ph-link pal-row" data-ph-open="' + esc(x.path) + '">' + esc(x.title) + '<span class="muted"> · ' + esc(TYPE[x.type] || "") + "</span></button>").join("") + "</div>" : "";
+      $("#j-jev").innerHTML = ps.length ? '<div class="pal-sec"><div class="k">' + tag(2, FOUND(m)) + "</div>" + ps.map(jevRow).join("") + "</div>" : "";
     };
     const save = async () => {
       if (!path) { const r = await api("/api/journal", {}); path = r.path; await refreshTree(); const n = await api("/api/note?path=" + encodeURIComponent(path)); const h = n.text.match(/^---\n[\s\S]*?\n---\n?/); saving = h ? h[0] : ""; }
@@ -881,7 +873,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       const name = a.dataset.asset.split("/").pop();
       P.set("notice", 700); P.play("hop");
       // 連結筆記: only the notes that really link this file; what is merely similar goes under 相關筆記
-      const f0 = data.files.find(f => f.path === a.dataset.asset) || {}, ns = (f0.used_by || []).map(p => ({ path: p, title: baseName(p).replace(/\.md$/, ""), priv: inJournal(p) }));
+      const f0 = data.files.find(f => f.path === a.dataset.asset) || {}, ns = (f0.used_by || []).map(p => ({ path: p, title: baseName(p).replace(/\.md$/, ""), priv: closed(p) }));
       const like = JEV() ? [] : (await pastNotes(name.replace(/\.[^.]+$/, ""))).filter(x => !ns.some(n => n.path === x.path));
       if (!alive() || !main.querySelector('.a-row.on[data-asset="' + CSS.escape(a.dataset.asset) + '"]')) return;
       const rows = xs => xs.map(n => '<button type="button" class="ph-link pal-row" data-ph-open="' + esc(n.path) + '">' + esc(n.title) + "</button>").join("");
@@ -898,9 +890,9 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       const box = $("#a-jev"); if (!box || !main.querySelector('.a-row.on[data-asset="' + CSS.escape(my) + '"]')) return;
       const pg = m.pages.filter(x => !ns.some(n => n.path === x.path)), nt = (m.notes || []).filter(x => !ns.some(n => n.path === x.path)).slice(0, 4);
       box.innerHTML = pg.length ? '<div class="k">' + tag(m.jev ? 2 : 1, FOUND(m)) + "</div>" +
-        pg.map(x => '<button type="button" class="ph-link pal-row" data-ph-open="' + esc(x.path) + '">' + esc(x.title) + '<span class="muted"> · ' + esc(TYPE[x.type] || "") + "</span></button>").join("") : "";
+        pg.map(jevRow).join("") : "";
       if (nt.length) box.insertAdjacentHTML("afterend", likeSec(m.jev ? 2 : 1, nt));
-      if (pg.length) say(sayEl, tag(2) + " " + (m.unsure ? KL("依檔名，最接近的是「{0}」，Jev 不確定。", esc(pg[0].title)) : KL("依檔名，它和「{0}」有關。", esc(pg[0].title))));
+      if (pg.length) say(sayEl, tag(2) + " " + (pg[0].unsure ? KL("依檔名，最接近的是「{0}」，Jev 不確定。", esc(pg[0].title)) : KL("依檔名，它和「{0}」有關。", esc(pg[0].title))));
     });
   }
 
@@ -922,9 +914,9 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
   });
   let requested = parseInt(new URLSearchParams(location.search).get("v"), 10);
   if (!(requested >= 1)) try { requested = parseInt(sessionStorage.getItem("proto.v"), 10); } catch (e) {}
-  if (!(requested >= 1)) requested = lsGet("start", 3);          // a fresh start: the page you chose to open on
-  current = requested === 2 ? 0 : 1;
+  if (!(requested >= 1)) { requested = lsGet("start", 3); if (requested === 1 || requested === 2) lsSet("tab2", requested === 1 ? "journal" : "notes"); }          // a fresh start: the page you chose to open on
+  current = requested === 3 ? 1 : 0;
   V = VIEWS[current];
   (async () => { while (!S.tree) await new Promise(r => setTimeout(r, 100)); PL = { left: L.leftOff, right: L.rightOff }; HOME = false; enterHome(); })();   // start on the home
-  Object.assign(NX, { found, isAsk, startQs, brain, ain, cost, estAsk, estIngest, JEV, Mind, tag, draftFrom, TYPE, reduce, pal, say, showPlace, curPlace, railOrder, saveRailOrder, renderHome, chatMode, lsGet, lsSet, home: () => HOME, split: () => SPLIT, setSplit, view: () => V, setP: p => { palP = p; } });
+  Object.assign(NX, { found, isAsk, startQs, brain, ain, cost, estAsk, estIngest, JEV, Mind, tag, draftFrom, TYPE, pal, say, showPlace, curPlace, railOrder, saveRailOrder, renderHome, chatMode, lsGet, lsSet, home: () => HOME, split: () => SPLIT, setSplit, view: () => V, setP: p => { palP = p; } });
 })();

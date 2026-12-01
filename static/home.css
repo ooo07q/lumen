@@ -12,7 +12,6 @@
 @media (hover: hover) and (pointer: fine) { .ph-chip:hover { border-color: var(--accent); } }
 .ph-in { animation: ph-in 180ms var(--ease-out) both; }
 @keyframes ph-in { from { opacity: 0; transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) { @keyframes ph-in { from { opacity: 0; } } }
 
 /* round 3 — shared */
 .ph1, .ph3 { max-width: 760px; padding-top: 8vh; }
@@ -30,8 +29,6 @@
 .tline .ph-chip { margin: 0 0 0 4px; }
 .cost { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .pal-sec .cost, .k-core .cost, .k-todo .cost { display: block; margin-top: 4px; }
-.startpg { display: flex; align-items: center; gap: 6px; margin-top: 40px; font-size: 12px; color: var(--muted); cursor: pointer; }
-.startpg input { accent-color: var(--accent); }
 
 /* the three layers, labelled the same way everywhere */
 .tier { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
@@ -276,7 +273,6 @@
 
 .search { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); } .search.pressed { transform: scale(0.98); }   /* pressed like a button; the list inside isn't */
 .search.pressed:has(.quick:hover) { transform: none; }
-@media (prefers-reduced-motion: reduce) { .search.pressed { transform: none; } .search.pressed input { background-image: var(--press-layer); } }
 
 /* 知識庫: asking on the left third, the map on the right two thirds; one column when narrow */
 @media (min-width: 981px) {

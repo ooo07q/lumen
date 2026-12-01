@@ -17,7 +17,6 @@ body.nx-split .sp-div { display: block; position: relative; z-index: 6; backgrou
 .sp-div::after { content: ""; position: absolute; inset: 0; background: var(--muted); opacity: 0; transition: opacity 150ms ease; } .sp-div[data-held]::after { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { .sp-div:hover::after { opacity: 1; } }
 .sp-div:not([data-held]) { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
-@media (prefers-reduced-motion: reduce) { .sp-div:not([data-held]) { transition: none; } }
 body.sp-drag, body.sp-drag * { user-select: none !important; -webkit-user-select: none !important; } body.sp-drag iframe { pointer-events: none; }
 /* where a dragged tab will land */
 .sp-zone { position: fixed; z-index: 28; display: none; } .sp-zone.on { display: block; }

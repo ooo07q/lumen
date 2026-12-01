@@ -313,7 +313,7 @@ button.ghost { border-color: transparent; color: var(--muted); display: inline-f
 .note-tools .ghost { order: 9; }
 .note-tools .ghost:first-child { margin-left: auto; }
 button.danger, .primary.danger { background: var(--missing); border-color: var(--missing); color: var(--bg); }
-.menu { position: fixed; z-index: 60; min-width: 160px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 4px; }
+.menu { position: fixed; z-index: 75; max-height: calc(100vh - 16px); overflow-y: auto; box-sizing: border-box; min-width: 160px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-pop); padding: 4px; }
 .menu button { display: block; width: 100%; text-align: left; border: none; padding: 6px 10px; font-size: 13px; border-radius: 6px; }
 .menu button:is(:active, .pressed):not(:disabled) { transform: none; background-image: var(--press-layer); }
 .menu button:hover, .menu button:focus-visible { background: var(--accent-soft); outline: none; }
@@ -504,7 +504,6 @@ h1.renamable:hover { background: var(--panel); }
 .cn-progress > span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .cn-progress[data-busy] > span { width: 30% !important; animation: cn-busy 1.4s linear infinite; }
 @keyframes cn-busy { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-@media (prefers-reduced-motion: reduce) { .cn-progress[data-busy] > span { animation: none; } }
 .cn-progress-line { font-variant-numeric: tabular-nums; }
 .cn-detail input { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 .cn-gpt { background: #000; color: #fff; border-color: #000; }
@@ -597,9 +596,18 @@ details.what p { margin: 6px 0 0; line-height: 1.6; }
 :root[data-hide~="linked"] .psec[data-sec="linked"], :root[data-hide~="backlinks"] .psec[data-sec="backlinks"] { display: none; }
 .vset h4 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
 .vset h4:first-child { margin-top: 0; }
-.vrow { display: flex; gap: 14px; }
-.vrow.wrap { flex-wrap: wrap; gap: 6px 14px; }
-.vopt { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+.modal:has(.vset) { display: flex; flex-direction: column; max-height: 84vh; } .modal-back:has(.vset) { padding-top: 8vh; } .modal:has(.vset) #modal-body { overflow-y: auto; min-height: 0; margin: 0 -22px; padding: 2px 22px; }
+.vseg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 3px; border-radius: 10px; background: var(--panel); }
+.vseg > i { position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc((100% - 6px) / var(--n)); border-radius: 8px; background: linear-gradient(var(--sel), var(--sel)), var(--bg); transition: transform 200ms var(--ease-out); }
+.vseg:has(label:nth-child(2) :checked) > i { transform: translateX(100%); } .vseg:has(label:nth-child(3) :checked) > i { transform: translateX(200%); }
+.vseg label, .vsw { position: relative; z-index: 1; cursor: pointer; font-size: 13px; } .vseg label { display: flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 8px; text-align: center; color: var(--muted); transition: color 160ms ease; } .vseg label:has(:checked) { color: var(--text); }
+.vseg span, .vsw span { transition: transform 160ms var(--ease-out); } .vseg label:is(:active, .pressed) span { transform: scale(.97); }
+:is(.vseg, .vsw) input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; } .vseg label:has(:focus-visible), .vsw:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.vsws { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; } .vsws.one { grid-template-columns: 1fr; } .vsw { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; } .vsw span { min-width: 0; overflow-wrap: anywhere; }
+.vsw > i { flex: none; width: 34px; height: 20px; border-radius: 10px; border: 1px solid var(--muted); position: relative; transition: background-color 150ms ease, border-color 150ms ease; } .vsw > i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform 200ms var(--ease-out), background-color 150ms ease; }
+.vsw :checked + i { background: var(--accent); border-color: var(--accent); } .vsw :checked + i::after { transform: translateX(14px); background: var(--bg); } .vsw:is(:active, .pressed) > i::after { transform: scale(.85); } .vsw:is(:active, .pressed) :checked + i::after { transform: translateX(14px) scale(.85); }
+@media (hover: hover) and (pointer: fine) { .vseg label:hover { color: var(--text); } } .vsw:has(small) { padding: 4px 0; } .vsw small { display: block; color: var(--muted); font-size: 12px; } .vpriv { margin-top: 14px; } .vset .help { margin: 0 0 4px; font-size: 12px; } .vpriv .ghost { margin: 4px 0 0 -8px; } .vset > p:first-child { margin: 0 0 6px; }
+@media (max-width: 480px) { .vsws { grid-template-columns: 1fr; } }
 .note-tools .more { font-size: 16px; line-height: 1; height: 28px; padding: 0 10px; }
 .psec:not(:first-child) > h3:first-child { margin-top: 22px; }
 
@@ -614,7 +622,7 @@ details.what p { margin: 6px 0 0; line-height: 1.6; }
 .chat-del { opacity: 0; padding: 4px 10px; }
 .chat-row:hover .chat-del, .chat-del:focus-visible { opacity: 1; }
 @media (hover: none) { .chat-del { opacity: 1; } }
-.no-trans, .no-trans * { transition: none !important; }
+.no-trans, .no-trans *:not(.vseg > i) { transition: none !important; }
 
 /* ---- step 3: motion. Only things opened by a click: menus, dialogs, toasts. Typing, search results,
    the @ menu, tabs and panels stay instant (they happen many times a day). Entry only; closing is instant. ---- */
@@ -637,15 +645,6 @@ details.what p { margin: 6px 0 0; line-height: 1.6; }
 .ag-enter .ag-ch:nth-child(6 of .ag-ch) { transition-delay: 180ms; }
 .ag-enter .ag-ch:nth-child(7 of .ag-ch) { transition-delay: 210ms; }
 .ag-enter .ag-ch:nth-child(n+8 of .ag-ch) { transition-delay: 240ms; }   /* cap: 8 steps, 240ms */
-@media (prefers-reduced-motion: reduce) {
-  .menu, .modal, .cn { transition: opacity 150ms ease; }
-  .toast { transition: opacity 200ms ease; }
-  button:is(:active, .pressed):not(:disabled), .brand:is(:active, .pressed) { transform: none; background-image: var(--press-layer); }   /* press feedback without movement: a tint instead of the scale */
-  .ai-caret { animation: none; }
-  .ag-enter, .ag-enter .ag-ch:nth-child(n of .ag-ch) { transition: opacity 150ms ease; transition-delay: 0ms; }   /* same specificity as the stagger rules, so the delays go too */
-  @starting-style { .ag-enter, .ag-enter .ag-ch { transform: none; } }
-  @starting-style { .menu:not([hidden]), .modal-back:not([hidden]) .modal, .cn-back:not([hidden]) .cn { transform: none; } .toast:not([hidden]) { translate: none; } }
-}
 .mention .t { overflow-wrap: anywhere; }
 
 /* ---- scroll bars: no white track; a thin thumb in the theme's own grey, a little stronger

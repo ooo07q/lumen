@@ -1,5 +1,5 @@
 /* Lumen without a left or right column */
-.nx .rail, .nx .cols > .left, .nx .cols > .right, .nx .cols > .gutter, .nx #toggle-left, .nx #toggle-right, .nx .startpg, .nx #view > .place-tabs, .nx .proto-picker { display: none !important; }
+.nx .rail, .nx .cols > .left, .nx .cols > .right, .nx .cols > .gutter, .nx #toggle-left, .nx #toggle-right, .nx #view > .place-tabs, .nx .proto-picker { display: none !important; }
 .nx .top, .nx .cols { margin-left: 0; }
 .nx .cols { display: grid; grid-template-columns: minmax(0, 1fr) !important; }
 .nx .cols > .center { grid-column: 1; }
@@ -9,8 +9,7 @@
 .nx .top .top-name { grid-area: auto; margin: 0 8px 0 4px; justify-self: auto; display: block; flex: none; }
 .nx .top #search-form { grid-area: 1 / 2; width: 100%; } .nx-r { grid-area: 1 / 3; justify-self: end; display: flex; gap: 6px; align-items: center; }
 .nx #nx-tabs { margin: 0; position: static; flex: none; background: transparent; padding: 0; }
-.nx #nx-tabs button[draggable] { -webkit-user-drag: element; }
-.nx #nx-tabs .nx-t { display: inline-flex; align-items: center; } .nx #nx-tabs .nx-t.drop { box-shadow: inset 2px 0 0 var(--text); }
+.nx #nx-tabs .nx-t { display: inline-flex; align-items: center; } .nx #nx-tabs .nx-t { touch-action: none; user-select: none; -webkit-user-select: none; transition: transform 160ms var(--ease-out); } .nx #nx-tabs.still .nx-t { transition: none; } .nx #nx-tabs .nx-t.held { transition: none; position: relative; z-index: 2; } .nx #nx-tabs .nx-t.held button { background: linear-gradient(var(--sel), var(--sel)), var(--bg); color: var(--text); box-shadow: var(--shadow-pop); } .nx #nx-tabs .nx-t button { transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out), box-shadow 150ms var(--ease-out); }
 .nx #nx-tabs [aria-selected="true"] { background: var(--sel); box-shadow: none; }
 .nx .nx-ic { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: none; border-radius: 8px; background: none; color: var(--muted); flex: none; }
 .nx .nx-ic[hidden] { display: none; }
@@ -58,7 +57,6 @@ body.nx:not(.proto-home) #view { min-height: 0; flex: 0 0 auto; } .nx .note { pa
 .nx .w-body { min-height: 38vh; }
 @media (max-width: 760px) { .nx .top { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; } .nx .top #search-form { grid-area: 2 / 1 / 3 / 3; } .nx-r { grid-area: 1 / 2; } .nx #nx-tabs button[data-nx-tab] { padding: 0 9px; } body.nx.proto-home.proto-v3 #search-form { display: none; }
   #nx-foot, #nx-prop, #nx-org { padding-left: 20px !important; padding-right: 20px !important; } .nx .ph2 { padding: 20px 20px 96px; } }
-@media (prefers-reduced-motion: reduce) { #nx-pop.in, #nx-tip { transition: opacity 150ms ease; transform: none !important; } }
 #nx-foot .psec[data-sec="backlinks"] > .help:only-child { display: none; }
 /* the logo: pressed, it lists the vaults, as the gear lists the settings */
 .nx .top #nx-logo { pointer-events: auto; border: none; background: none; min-height: 32px; padding: 0 8px; margin: 0 4px 0 -4px; border-radius: 8px; cursor: pointer; }
