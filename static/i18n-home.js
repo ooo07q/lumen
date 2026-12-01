@@ -1,5 +1,6 @@
 // Words of the new map and note page, added to the three dictionaries: [繁中, English, 日本語, 한국어]
 for (const [z, e, j, k] of [
+["先打開這篇筆記，再放圖片或檔案。", "Open this note first, then add the picture or file.", "先にこのノートを開いてから、画像やファイルを追加してください。", "먼저 이 노트를 연 다음 이미지나 파일을 넣어 주세요."],
 ["預設頁面", "Opening page", "最初に開くページ", "처음 여는 페이지"],
 ["不給 AI 看的資料夾", "Folders AI can't see", "AI に見せないフォルダ", "AI에게 보여 주지 않는 폴더"],
 ["開關打開的資料夾，任何 AI 都看不到，也不會整理進 Lumen AI。日記資料夾一開始就不給看，要給誰看，到「日記」頁決定。", "Folders switched on are hidden from every AI and never organized into Lumen AI. The journal folder starts hidden; choose who may see it on the Journal page.", "オンにしたフォルダは、どの AI にも見えず、Lumen AI にも整理されません。日記フォルダは最初から見せません。見せる相手は「日記」ページで選べます。", "켜 둔 폴더는 어떤 AI도 볼 수 없고 Lumen AI로 정리되지 않습니다. 일기 폴더는 처음부터 보이지 않으며, 누구에게 보여 줄지는 ‘일기’ 페이지에서 정합니다."],

@@ -21,6 +21,6 @@
   new MutationObserver(ms => {
     if (!S.tree) return;
     if (S.tree !== tree) { kind("x"); scan(document.body); return; }
-    for (const m of ms) if (!(m.target.closest && m.target.closest("#editor, .note"))) m.addedNodes.forEach(scan);
+    for (const m of ms) if (!(m.target.closest && m.target.closest("#editor, .w-body, .note"))) m.addedNodes.forEach(scan);
   }).observe(document.body, { childList: true, subtree: true });
 })();

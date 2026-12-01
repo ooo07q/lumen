@@ -9,7 +9,7 @@
   const REST = 12000;
   window.Lu3DPerch = function (stage) {
     const root = () => document.querySelector(".center") || document.body;
-    let last = null, mirror = null, lastMove = 0, lastDo = performance.now(), typeAt = 0, askT = 0, deep = null;
+    let last = null, mirror = null, lastMove = 0, lastDo = performance.now(), typeAt = 0, askT = 0, deep = null, crowded = false;
     // the text of a <textarea> as lines on the page (a hidden copy with the same type and wrapping), and where the caret is
     function fieldLines(el) {
       const cs = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -75,6 +75,13 @@
       }
       return best && { dx: best.x - box.left, dy: best.y - box.top, x: best.x, y: best.y };
     }
+    // is it standing on words or buttons now? (moved: where it is on its way to)
+    function covering(moved) {
+      const B = stage.body(), el = last; if (!B || !el || !el.isConnected) return false;
+      const p = moved ? stage.goal() : stage.pos(); if (!p || !moved && stage.moving) return false;
+      const field = el.matches(FIELD) ? el : null, a = { l: p.x + B.w * .03, r: p.x + B.w * .97, t: p.y + B.h * .04, b: p.y + B.h - 5 };
+      return area(a, obstacles(field ? el.closest(".ask-box, .ai-box, form") || el : el, field, field && caretOf(field))) / ((a.r - a.l) * (a.b - a.t)) > .03;
+    }
     function go(el, opts) {
       if (!el || !el.isConnected || !stage.slot || stage.busy || el.closest(SKIP) || !root().contains(el)) return false;
       if (document.querySelector(".modal-back:not([hidden]), .menu:not([hidden])")) return false;
@@ -94,17 +101,19 @@
     const seen = q => [...document.querySelectorAll(q)].find(x => { const r = x.getBoundingClientRect(); return r.width && r.top > 40 && r.bottom < innerHeight; });
     setInterval(() => { if (document.hidden || !stage.slot || stage.busy || !stage.away) return;
       if (deep && last && !last.isConnected && seen("[data-ag-stop], [data-stop]")) return;
+      if (covering() && !(last && last.isConnected && go(last) && !covering(true))) { crowded = true; stage.home(); return; }   // words came in where it stands: home, until something else happens
       if (!stage.anchored() || performance.now() - lastDo > REST) stage.home(); }, 400);
     return { go, home: () => stage.home(),
       recheck() { if (stage.away && !(last && go(last))) stage.home(); },   // another character, another size: does it still fit here?
       state(s) {
+        crowded = false;
         if (s !== "deep") deep = null;
         if (s === "sleepy") { clearTimeout(askT); stage.home(); }
         else if (s === "deep") {   // beside the stop button for as long as Claude works; the button is often drawn again
           const stay = () => {
             if (deep !== stay) return;
             const b = seen("[data-ag-stop], [data-stop]");
-            if (b && !stage.busy) {
+            if (b && !stage.busy && !crowded && !b.closest("#ph-chat")) {   // in a conversation it stays in its place: the answer grows where the stop button is
               if (stage.away && last === b) did();
               else if (stage.away && last && !last.isConnected && stage.rehost(b)) { last = b; did(); }
               else if (go(b)) did();

@@ -557,7 +557,9 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
   const pastNotes = async q => { try { return ((await api("/api/search?mode=notes&notes=1&q=" + encodeURIComponent(q))).notes || []).slice(0, 3); } catch (e) { return []; } };
   function linkWord(box, w, t) {                                    // the first mention becomes [[a link]]
     const i = box.value.toLowerCase().indexOf(w.toLowerCase());
-    if (i >= 0) box.value = box.value.slice(0, i) + "[[" + (w === t ? t : t + "|" + w) + "]]" + box.value.slice(i + w.length);
+    if (i < 0) return;
+    const v = box.value.slice(0, i) + "[[" + (w === t ? t : t + "|" + w) + "]]" + box.value.slice(i + w.length);
+    if (box.put) box.put(v); else box.value = v;
   }
   const noteTitle = (t, b) => t.trim() || b.split("\n")[0].replace(/[#\[\]?？]/g, "").slice(0, 30).trim() || T("未命名");
   // One note being written. Saves run one after another; a note changed elsewhere is never overwritten.
@@ -655,6 +657,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
         const jn = t.ctx && t.ctx.journal;   // an answer about the journal goes no further
         if (t.q && !jn) Mind.add("answered", { key: t.q, q: t.q });
         const cn = $("#chat-next"), top = t.text ? found(t.text)[0] : null;
+        const cv = $("#ai-conv"); if (cv && !cv._held) requestAnimationFrame(() => { if (cv.isConnected && !cv._held) showTurn(cv); });   // the box below takes room: the question stays in sight
         if (V === 3 && cn && !jn) cn.innerHTML = nextBox({ by: 1 }, T("接下來？"), '<button type="button" data-answer-note>' + T('把回答寫成筆記') + '</button>' +
           (top ? '<button type="button" data-k-focus="' + esc(top.p.path) + '">' + KL("到 Lumen AI 看「{0}」", esc(top.p.title)) + "</button>" : ""), 0, "after-answer");
       }
@@ -693,13 +696,21 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     if (tab2 === "assets") return notesAssets(alive);
     return notesWrite(b, alive);
   }
+  // the same editor as in a note (what you see is what you get); to the rest of this file it is a text box
   function writer(main, d, placeholder) {
     main.innerHTML = '<input class="w-title" id="w-title" placeholder="' + T('標題') + '" value="' + esc(d.title || "") + '">' +
-      '<textarea class="w-body" id="w-body" placeholder="' + esc(placeholder) + '">' + esc(d.body || "") + "</textarea>" +
+      '<div class="w-body wys" id="w-body" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="' + esc(placeholder) + '" data-ph="' + esc(placeholder) + '"></div>' +
       '<div class="w-acts" id="w-acts"></div>';
-    const bo = $("#w-body");
-    const grow = () => { bo.style.height = "auto"; bo.style.height = Math.max(bo.scrollHeight, innerHeight * 0.45) + "px"; };
-    grow(); bo.addEventListener("input", grow);
+    const bo = $("#w-body"); let md = null, native = false, enter = false;
+    const grow = () => bo.classList.toggle("none", !bo.value.trim() && bo.children.length < 2 && !bo.querySelector(".li, .h, .raw, .table, .hr, img"));
+    Object.defineProperty(bo, "value", { get: () => md === null ? md = Wys.value(bo) : md, set: v => { Wys.mount(bo, v); md = v; grow(); } });
+    bo.put = v => { bo.focus({ preventScroll: true }); Wys.swap(bo, v); md = v; grow(); };
+    bo.value = d.body || "";
+    bo.addEventListener("keydown", e => { enter = e.key === "Enter"; }, true);
+    bo.addEventListener("input", () => { native = true; md = null; }, true);
+    Wys.attach(bo, () => { md = null; grow(); if (native) { native = false; return; } bo.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: enter ? "insertParagraph" : "" })); });   // a new line, a tick, undo: told as typing too
+    for (const n of ["paste", "drop"]) bo.addEventListener(n, e => { const t = n === "paste" ? e.clipboardData : e.dataTransfer; if (t && t.files && t.files.length) { e.preventDefault(); toast(T("先打開這篇筆記，再放圖片或檔案。")); } });
+    bo._open = name => { const p = resolveLink(name); if (p) openNote(p); };
     return { ti: $("#w-title"), bo, grow };
   }
   let notePara = "";

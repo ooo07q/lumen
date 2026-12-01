@@ -2397,10 +2397,18 @@ document.addEventListener("change", e => {
   if (e.target.id === "ai-effort") setPref("aiEffort", e.target.value);
 });
 
+// the last question at the top of the conversation with its answer under it; a short one is simply all in view
+function showTurn(c) {
+  const q = [...c.querySelectorAll(".ai-q")].pop();
+  c.scrollTop = !q ? c.scrollHeight : c.scrollTop + q.getBoundingClientRect().top - c.getBoundingClientRect().top - 12;
+}
+
 function renderAI() {
   const el = $("#ai");
   const old = $("#ai-input"), draft = old ? old.value : "", focused = old && document.activeElement === old, caret0 = old ? old.selectionStart : 0;
-  const conv0 = $("#ai-conv"), atBottom = !conv0 || conv0.scrollHeight - conv0.scrollTop - conv0.clientHeight < 40;
+  const conv0 = $("#ai-conv"), turn = AI.turns[AI.turns.length - 1], asked = turn && turn !== AI.seen && !turn.restored;   // a question just asked is shown, wherever you had scrolled to
+  if (!AI.list) AI.seen = turn;
+  const held = conv0 && conv0._held && !asked, was = conv0 ? conv0.scrollTop : 0;   // you scrolled by yourself: it stays where you are
   let conv = "";
   if (!AI.turns.length) {
     const ctx = aiContext();
@@ -2422,7 +2430,8 @@ function renderAI() {
     T('<select id="ai-effort" title="AI 回答前要想多久。選「自動」時，照你在問題裡的要求；沒說的話，由 Jev 依問題難度決定。">') + AI_EFFORTS.map(([v, l]) => '<option value="' + v + '"' + (v === aiEffort() ? " selected" : "") + ">" + l + "</option>").join("") +
     T('</select><button class="primary" id="ai-send">送出</button></div><div id="ai-sends" class="muted"></div></div>');
   const inp = $("#ai-input"); inp.value = draft; if (focused) inp.focus();
-  const c = $("#ai-conv"); if (atBottom) c.scrollTop = c.scrollHeight; else if (conv0) c.scrollTop = conv0.scrollTop;
+  const c = $("#ai-conv"); c._held = !!held; if (held) c.scrollTop = was; else showTurn(c);
+  for (const n of ["wheel", "touchmove", "pointerdown", "keydown"]) c.addEventListener(n, () => { c._held = true; }, { passive: true });
   updateAICtx();
   if (focused && AT.start >= 0) { inp.selectionStart = inp.selectionEnd = caret0; renderAt(inp); }   // a redraw (the connection check) mustn't close the @ list
   saveChat();

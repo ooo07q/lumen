@@ -285,6 +285,19 @@ const Wys = (() => {
     }
     place(b, false);
   }
+  // the same note with other words in it (a word became a link): one step to undo, the caret stays where it was
+  function swap(ed, md) {
+    const w = ed._where || where(ed) || { at: -1, off: 0 };   // where the caret was before the button took the focus
+    push(ed, true);
+    restore(ed, Object.assign({ md }, w));
+  }
+  document.addEventListener("selectionchange", () => { const ed = document.activeElement; if (ed && ed._on) ed._where = where(ed) || ed._where; });   // remembered for swap()
+  function where(ed) {
+    const r = caret(), b = r && ed.contains(r.startContainer) && blockOf(ed, r.startContainer);
+    if (!b) return null;
+    const x = document.createRange(); x.setStart(b, 0); x.setEnd(r.startContainer, r.startOffset);
+    return { at: blocks(ed).indexOf(b), off: x.toString().length };
+  }
   function push(ed, force, kind) {
     const now = Date.now();                                 // typing is one step per pause, per kind (typing / deleting)
     if (!force && now - ed._last < 900 && kind === ed._kind) return;
@@ -614,5 +627,5 @@ const Wys = (() => {
     return el;
   }
 
-  return { mount, attach, value, insertMd, bar, parse, propsBlock };
+  return { mount, attach, value, swap, insertMd, bar, parse, propsBlock };
 })();

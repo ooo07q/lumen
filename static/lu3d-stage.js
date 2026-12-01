@@ -141,6 +141,7 @@
       goTo(el, dx, dy) { if (cur && !tr) moveTo({ el, dx, dy, clips: clips(el) }); }, home() { if (cur && !tr && perch) moveTo(null); }, keep() {}, rehost(el) { if (!perch) return false; perch.el = el; perch.clips = clips(el); return true; },   // the same spot, drawn again as a new element
      
       get away() { return !!perch; },
+      get moving() { return !!(off.x || off.y); }, goal() { if (!perch) return null; const q = perch.el.getBoundingClientRect(); return { x: q.left + perch.dx, y: q.top + perch.dy }; },
       anchored() { if (!perch || !perch.el.isConnected) return false; const b = box(cur), y = cur.at.y + b.t * cur.at.s + 10, y2 = cur.at.y + b.b * cur.at.s - 14; let t = 0, e = innerHeight; for (const p of perch.clips) { const q = p.getBoundingClientRect(); t = Math.max(t, q.top - 20); e = Math.min(e, q.bottom); } return perch.el.getClientRects().length > 0 && y > t && y2 < e; },
       _step(dt) { if (cur && !tr) { step(dt); place(cur, cur.slot); } },
       _tick(now) { if (tr) drawTr(now); }, get _tr() { return tr; } };
