@@ -48,7 +48,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     const ai = $("#ai");
     if (ai.parentElement !== $(".right")) {
       $(".right").appendChild(ai); AI.ctx = undefined;
-      ai.hidden = S.rtab !== "ai"; $("#panel").hidden = S.rtab === "ai";
+      S.rtab = "note"; ai.hidden = true; $("#panel").hidden = false;   // back from a chat: what is under the note shows again
       document.querySelectorAll(".rtabs button").forEach(b => b.classList.toggle("on", b.dataset.rtab === S.rtab));
     }
     if (PL) setCols(PL.left, PL.right); else setCols(false, false);
