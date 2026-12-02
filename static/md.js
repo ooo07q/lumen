@@ -132,7 +132,8 @@ function splitFrontmatter(text) {
   const fm = {};
   for (const line of m[1].split("\n")) {
     const kv = line.match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
-    if (kv) fm[kv[1]] = kv[2].replace(/^["']|["']$/g, "");
+    if (kv) { const v = kv[2].trim(), q = v.length > 1 && v[0] === v[v.length - 1] ? v[0] : "";   // "a \\"b\\"" is a "b"
+      fm[kv[1]] = q === '"' ? v.slice(1, -1).replace(/\\(["\\])/g, "$1") : q === "'" ? v.slice(1, -1).replace(/''/g, "'") : kv[2].replace(/^["']|["']$/g, ""); }
   }
   return { fm, body: text.slice(m[0].length) };
 }

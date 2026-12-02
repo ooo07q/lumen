@@ -2,7 +2,7 @@
 
 [中文](README.md)
 
-You write notes, clip web pages and add PDFs as usual; press one button in Lumen and an AI reads a note. It writes a source page for
+You write notes, clip web pages and add PDFs as usual; press ✦ Organise into Lumen AI and an AI reads a note. It writes a source page for
 each note, gives the people and ideas in them pages of their own, linked to each other, and flags where your sources
 disagree; ask a question and it answers from those pages, with citations. Its pages go in the same folder's `wiki/`;
 your own text stays as it is.
@@ -36,27 +36,26 @@ A PDF has to become a note before it can be organised. The first time you add on
 notes and it downloads the converter ([uv](https://docs.astral.sh/uv/), into Lumen's own folder; a minute or two, once).
 After that, PDFs are converted automatically.
 
-The interface comes in English, 繁體中文, 简体中文, 日本語 and 한국어, following the system language; switch it from the menu under the
-vault's name at the top left.
+The interface comes in English, 繁體中文, 简体中文, 日本語 and 한국어, following the system language; switch it in Settings at the top right.
 
 ## Connecting an AI
 
-Click the vault's name at the top left → Connect AI. Lumen uses your own subscription: it never handles your
+Open Settings at the top right → Connect AI. Lumen uses your own subscription: it never handles your
 password, and usage counts against your plan.
 
 | Service | For | Needs |
 |---|---|---|
-| Claude Code | answering questions, organising the wiki | a Claude subscription (Pro, Max). If Claude Code isn't installed, Lumen installs it with Anthropic's official installer, then sends you to the browser to sign in |
-| ChatGPT | answering questions, organising the wiki | a paid ChatGPT plan (Go, Plus, Pro) |
+| Claude Code | answering questions, organising notes | a Claude subscription (Pro, Max). If Claude Code isn't installed, Lumen installs it with Anthropic's official installer, then sends you to the browser to sign in |
+| ChatGPT | answering questions, organising notes | a paid ChatGPT plan (Go, Plus, Pro) |
 | Jev (TypeSafe) | finding related pages, picking a note's key passages, deciding where a long note splits, checking the result | a TypeSafe API key; it costs very little. Without it, search falls back to keywords |
 
 Connect at least one of Claude Code and ChatGPT.
 
 ## Organising a note
 
-Open a note and press Organise this note in the right column. It runs in two steps:
+Open a note and press ✦ Organise into Lumen AI under its title. It runs in two steps:
 
-1. The AI reads the note and the related wiki pages, and lists the note's key points and the pages it will create or
+1. The AI reads the note and the related Lumen AI pages, and lists the note's key points and the pages it will create or
    update. Nothing is written yet.
 2. You read the plan, add changes if you like, and press Go ahead. The AI writes the source page and
    updates the related pages, then lists every file it changed, with the differences.
@@ -79,10 +78,13 @@ the same book, three runs caught more of the key points than one run over all of
   with the open note; every claim in the answer links to where it came from.
 - To-do list: notes not organised yet, in the order Jev suggests. PDFs put in the attachments folder (`Attachments/` in
   a new vault, or the one set in Obsidian) become notes and join the list.
-- Unlinked mentions and contradictions: the right column lists pages a note mentions but doesn't link, and sets two
+- Unlinked mentions and contradictions: under a note, Lumen lists pages it mentions but doesn't link, and sets two
   sources side by side when they disagree.
 - Version history: each save keeps the previous version, to compare or restore.
-- Journal: ＋ Today. The journal stays on this computer and goes neither to the AI nor to Jev.
+- Journal: opens on today. Claude, ChatGPT and Jev each have a switch, all off by default: the journal stays on this
+  computer.
+- Lumen AI page: type a sentence and see which pages talk about all the things in it.
+- Split view: two notes side by side; drag a tab to the edge of the window.
 
 ## Where things are
 
@@ -100,8 +102,10 @@ The server listens on this computer only (127.0.0.1), and every read or write ne
 
 - It writes only under `wiki/`. Your notes, attachments and PDFs can't be changed, moved or deleted; afterwards Lumen
   checks that nothing outside `wiki/` changed.
-- It can't read the journal, or pages drawn from it.
+- It can't read the journal, or pages drawn from it, unless you turn on the journal switch for that AI.
 - It has no shell and no web, only Lumen's fixed tools.
 - It reads no CLAUDE.md in the vault and loads none of your own Claude Code settings.
 
-The interface is in Traditional Chinese for now.
+## Credits
+
+The 3D characters and the code Lumen uses are listed in [CREDITS.md](CREDITS.md); changes are in [CHANGELOG.md](CHANGELOG.md).

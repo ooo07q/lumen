@@ -178,10 +178,11 @@ class Md:
                     continue
                 pad = "    " * depth
                 first, rest = parts[0], parts[1:]
-                lines.append(pad + mark + first.replace("\n", "\n" + pad + "  "))
+                ind = "\n" + pad + " " * len(mark)            # every line of the item stands under its text
+                lines.append(pad + mark + first.replace("\n", ind))
                 for r in rest:
                     lines.append(r if r.lstrip().startswith(("- ", "1. ")) or re.match(r"\s*\d+\. ", r)
-                                 else pad + "  " + r)
+                                 else (ind + r.replace("\n", ind))[1:])
             return ["\n".join(lines)] if lines else []
         if t == "li":
             return ["- " + " ".join(self.blocks(n, depth))]

@@ -200,8 +200,8 @@ JOURNAL = wiki.JOURNAL
 
 
 def private(path):
-    """The human's journal never goes to Jev (CLAUDE.md §6)."""
-    return os.path.abspath(os.path.join(wiki.VAULT, path)).startswith(JOURNAL + os.sep)
+    """The human's journal, and the folders closed to AI (wiki.private), never go to Jev (CLAUDE.md §6)."""
+    return wiki.private(path)
 
 
 def note_path(arg):
@@ -209,7 +209,7 @@ def note_path(arg):
     if not os.path.exists(path):
         sys.exit("jev: no such file: %s" % arg)
     if private(path):
-        sys.exit("jev: raw/journal/ is not sent to Jev")
+        sys.exit("jev: the journal and folders closed to AI are not sent to Jev")
     return path
 
 
@@ -1823,9 +1823,8 @@ def query_pages():
     """Pages a query may send to Jev: not index/log, and nothing drawn from raw/journal/ (CLAUDE.md §6):
     journal source pages and pages citing one are left out."""
     pages = [p for p in wiki.load_pages() if p.name not in wiki.SPECIAL]
-    journal = {p.name for p in pages if p.type == "source" and
-               (str(p.fm.get("source_path", "")).replace("\\", "/").strip("[]\" ") + "/").startswith(
-                   wiki.JOURNAL_REL.replace(os.sep, "/") + "/")}
+    at = lambda p: str(p.fm.get("source_path", "")).replace("\\", "/").strip("[]\" ").rstrip("/")
+    journal = {p.name for p in pages if p.type == "source" and at(p) and (at(p) == wiki.JOURNAL_REL.replace(os.sep, "/") or private(at(p)))}
     cites = lambda p: any(m.group(2).strip() in journal for m in wiki.LINK_RE.finditer(" ".join(map(str, p.fm.get("sources") or []))))
     return [p for p in pages if p.name not in journal and not cites(p)]
 

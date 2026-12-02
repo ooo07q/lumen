@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumen</title>
+<style>
+  :root { --bg: #16140f; --panel: #201d17; --line: #3a342a; --text: #e8dcc4; --muted: #a39780; --gold: #e9bd6a; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.6 system-ui, -apple-system, sans-serif; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; padding: 20px 16px; max-width: 1100px; margin: 0 auto; }
+  @media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .stage { display: flex; align-items: center; justify-content: center; min-height: 520px; background: radial-gradient(closest-side, #241f18, var(--bg)); border-radius: 12px; }
+  #lu3d { width: 460px; height: 460px; }
+  #lu3d.s76 { width: 76px; height: 76px; } #lu3d.s48 { width: 48px; height: 48px; }
+  aside { display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 15px; margin: 0; } p { margin: 0; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+  input { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; width: 100%; box-sizing: border-box; }
+  #fps { font-variant-numeric: tabular-nums; color: var(--muted); }
+  html.bare, html.bare body, .bare.embed .stage { background: transparent; } .bare body { overflow: hidden; }
+  .embed main { display: block; padding: 0; max-width: none; } .embed aside { display: none; }
+  .embed .stage { min-height: 0; height: 100vh; border-radius: 0; background: var(--bg); } .embed #lu3d { width: 100vw; height: 100vh; }
+</style></head>
+<body>
+<main>
+  <div class="stage"><div id="lu3d"></div></div>
+  <aside hidden><div id="states"></div><div id="chars"></div><div id="sizes"></div><input id="type"><p id="fps"></p></aside>
+</main>
+<script type="module">
+// dev options: ?embed=1 only the character, filling the page; ?view=face|lantern zooms the camera; ?seed=n makes
+// "random" the same sequence every time (so several copies side by side move identically)
+const Q = new URLSearchParams(location.search);
+if (Q.has("seed")) { let a = +Q.get("seed") >>> 0; Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+if (Q.has("bare")) document.documentElement.classList.add("bare");
+if (Q.has("embed")) { document.documentElement.classList.add("embed"); }
+import * as THREE from "./vendor/three/three.module.min.js";
+import { GLTFLoader } from "./vendor/three/addons/loaders/GLTFLoader.js";
+
+const host = document.getElementById("lu3d");
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+host.appendChild(renderer.domElement); renderer.domElement.style.cssText = "width:100%;height:100%;display:block";
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(26, 1, 0.05, 20);
+camera.position.set(0, 0.04, 3.1); camera.lookAt(0, 0.02, 0);
+
+// light: warm key from the upper left (the lantern side), cool rim from behind, a soft sky/ground fill
+const hemi = new THREE.HemisphereLight(0xfff1dc, 0x2b2236, 1.15); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffe0b0, 1.9); key.position.set(-1.4, 1.6, 2.2); scene.add(key);
+const rim = new THREE.DirectionalLight(0xbfd0ff, 1.6); rim.position.set(1.6, 1.0, -1.8); scene.add(rim);
+
+// soft round glow texture (lantern, eyes, halo star)
+const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(.25, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const starTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"); g.translate(64, 64); g.fillStyle = "#fff";
+  g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 9 : 62; g.lineTo(Math.sin(a) * r, -Math.cos(a) * r); } g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const sprite = (tex, color, size, opacity = 1) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending })); s.scale.setScalar(size); return s; };
+
+// critically damped spring: smooth, interruptible, never snaps
+// spring: k = stiffness, z = damping ratio (1 settles without overshoot; .3–.7 overshoots a little, like flesh and cloth)
+class Spring { constructor(v = 0, k = 90, z = 1) { this.v = v; this.t = v; this.vel = 0; this.k = k; this.z = z; }
+  step(dt) { const d = 2 * this.z * Math.sqrt(this.k); this.vel += (this.k * (this.t - this.v) - d * this.vel) * dt; this.v += this.vel * dt; return this.v; }
+  kick(v) { this.vel += v; } }
+
+// rig: root (float) → react (hop, nod, tilt, squash) → turn (follows you) → body, lantern, eyes
+const root = new THREE.Group(), react = new THREE.Group(), turn = new THREE.Group(); root.add(react); react.add(turn); scene.add(root);
+const halo = new THREE.Group(); scene.add(halo);
+const S = { state: "idle", t: 0 };
+// eyes lead (fast, small overshoot) → head and body follow the eyes (slower) → the lantern swings after the body
+const MV = new THREE.Vector3();   // how fast it is being carried across the page
+const sp = { go: new Spring(0, 60, .5), yaw: new Spring(0, 34, .62), pitch: new Spring(0, 34, .62), gx: new Spring(0, 320, .58), gy: new Spring(0, 320, .58), hop: new Spring(0, 140), nod: new Spring(0, 170, .42),
+  tilt: new Spring(0, 60, .5), squash: new Spring(0, 260, .28), near: new Spring(0, 40), engage: new Spring(0, 12), shake: new Spring(0, 420, .12), pop: new Spring(0, 300, .35), lid: new Spring(1, 900), glow: new Spring(.35, 30), lamp: new Spring(1, 25), haloSpin: new Spring(0, 8), eyeH: new Spring(1, 200),
+  lean: new Spring(0, 30), sink: new Spring(0, 30), eyeW: new Spring(1, 200), bob: new Spring(.03, 20), bobHz: new Spring(.21, 20), wig: new Spring(.02, 30),
+  sway: new Spring(.006, 20), yawGain: new Spring(.3, 30), breath: new Spring(.012, 20), bang: new Spring(0, 260), dots: new Spring(0, 40), zz: new Spring(0, 20) };
+const head = new THREE.Vector3(0, .3, 0);
+// cloth: a spring the body's acceleration pushes; poke: where and how deep the dent is (both in the model's own units)
+// parts move on their own: the head turns about the neck, the inner body (legs, feet, hands) stays rigid, and the cloak
+// hangs from the shoulders as two linked pendulums (upper cloak, then the hem) with a twist and a flare
+const cloth = { sw1: new THREE.Vector2(), w1: new THREE.Vector2(), sw2: new THREE.Vector2(), w2: new THREE.Vector2(), tw: 0, tww: 0, fl: 0, flv: 0,
+  last: null, lastV: new THREE.Vector3(), lastYaw: 0, lastYawV: 0, sh: new THREE.Vector3(), n: 0 };
+const rig = { neck: 0, feet: -.5, axis: new THREE.Vector2(), jointed: false, joint: new THREE.Vector3(), head: new THREE.Matrix4(), headS: new THREE.Matrix4(), headGrp: null, sq: 0 };
+const poke = { at: new THREE.Vector4(0, 0, 0, 0), dir: new THREE.Vector3(0, 0, -1), amt: new Spring(0, 260, .3) };
+let model = null, bodyMesh = [];   // top-centre of the hood, set when the model loads
+// fix: parts that stay put whatever the figure does (a lying character's legs, the cat it holds); papers: loose sheets that flutter
+const spine = { on: false, piv: new THREE.Vector3(), ax: new THREE.Vector3(0, 1, 0), a: { value: 0 }, b: { value: 0 }, I: new THREE.Matrix4(),
+  y: new Spring(0, 16, .8), p: new Spring(0, 18, .85), r: new Spring(0, 12, .75), next: 5, sh: [0, 0] };   // the chest: slower and heavier than the head
+const fix = { on: false, w0: new THREE.Matrix4(), chest: new THREE.Matrix4(), piv: new THREE.Vector3() }, papers = [];
+// per character: lighting, and a cloak flap that flutters in the wind ([from, to] distance out to the side, amount)
+const LOOK = {
+  // lying under a big hood: light from lower in front reaches the face, a warm fill under the hood, less on the cat
+  "card-c5-rig": { headOnly: true, exp: .95, hemi: .8, key: [1.35, -0.9, 0.7, 2.6], rim: [2.2, 1.2, 1.4, -1.6], fill: [.9, 0, -0.02, .42, .7] },
+  "card-c6-rig": { cape: true } };   // flap: [from, to] distance out to the side, how far it hangs down (radians)
+const charLook = LOOK[new URLSearchParams(location.search).get("m")] || {};
+let staff = null, hand = null;
+// the cat character's petting hand: where it rests, its stroke path, the arm's bend; the cat's breath
+const pet = { hand: null, arm: null, base: null, path: [], off: new THREE.Vector3(), u: null, t: 0, rest: 0, press: 0, at: new THREE.Vector4(), catC: new THREE.Vector3() };
+const cape = { on: false, left: 0, t: 0, d: { value: [new THREE.Vector3()] }, n0: { value: [new THREE.Vector3(0, 1, 0)] }, n1: { value: [new THREE.Vector3(0, 1, 0)] } };
+function makeCape(c) {
+  const { nc, nr, g } = c, n = nc * nr, P = Float64Array.from(g), cons = [], at = (k, i) => k * nc + i, free = new Float64Array(n);
+  const link = (a, b, s) => cons.push([a, b, Math.hypot(P[a*3]-P[b*3], P[a*3+1]-P[b*3+1], P[a*3+2]-P[b*3+2]), s]);
+  for (let k = 0; k < nr; k++) for (let i = 0; i < nc; i++) {
+    const side = Math.min(1, i / 3, (nc - 1 - i) / 1.5); free[at(k, i)] = k < 2 ? 0 : Math.min(1, (k - 1) / 1.5) * side;   // held at the collar, the clasp and the back
+    if (i + 1 < nc) link(at(k, i), at(k, i + 1), .9); if (k + 1 < nr) link(at(k, i), at(k + 1, i), 1);
+    if (i + 1 < nc && k + 1 < nr) { link(at(k, i), at(k + 1, i + 1), .3); link(at(k, i + 1), at(k + 1, i), .3); }
+    if (i + 2 < nc) link(at(k, i), at(k, i + 2), .02); if (k + 2 < nr) link(at(k, i), at(k + 2, i), .015); }
+  Object.assign(cape, { on: true, nc, nr, n, rest: P.slice(), p: P.slice(), o: P.slice(), cons, free });
+  for (const u of ["d", "n0", "n1"]) cape[u].value = Array.from({ length: n }, () => new THREE.Vector3());
+  capeNormals(cape.rest, cape.n0.value);
+  for (let i = 0; i < 900; i++) capeStep(1 / 120, 0, 0, 0, 0); capeOut();
+}
+function capeNormals(P, out) { const { nc, nr } = cape, A = new THREE.Vector3(), B = new THREE.Vector3(), V = (o, a, b) => o.set(P[a*3]-P[b*3], P[a*3+1]-P[b*3+1], P[a*3+2]-P[b*3+2]);
+  for (let k = 0; k < nr; k++) for (let i = 0; i < nc; i++) { V(A, k * nc + Math.min(nc - 1, i + 1), k * nc + Math.max(0, i - 1)); V(B, Math.min(nr - 1, k + 1) * nc + i, Math.max(0, k - 1) * nc + i); out[k * nc + i].crossVectors(B, A).normalize(); } }
+function capeStep(h, ax, ay, az, ya) {
+  const { n, p, o, rest, free, cons } = cape, dr = Math.exp(-2.1 * h); cape.t += h; const T = cape.t;
+  for (let i = 0; i < n; i++) { const f = free[i], a = i * 3; if (!f) continue;
+    const x = p[a], y = p[a+1], z = p[a+2], w = (Math.sin(T * .9 + z * 9) + .5 * Math.sin(T * 2.3 + x * 14)) * .22;   // a light breeze
+    const F = [-ax + w - ya * (z + .14), -5.2 - ay, -az + w * .6 + ya * x];
+    for (let c = 0; c < 3; c++) { const q = p[a+c]; p[a+c] += (q - o[a+c]) * dr + F[c] * h * h * f; o[a+c] = q; } }
+  for (let it = 0; it < 8; it++) {
+    for (const [a, b, L, st] of cons) { const wa = free[a], wb = free[b], sw = wa + wb; if (!sw) continue;
+      const i = a * 3, k = b * 3, dx = p[k]-p[i], dy = p[k+1]-p[i+1], dz = p[k+2]-p[i+2], d = Math.hypot(dx, dy, dz) || 1e-6, m = (d - L) / d * (d < L ? st * .12 : st) / sw;   // cloth resists being stretched, and folds when pushed together
+      
+      p[i] += dx*m*wa; p[i+1] += dy*m*wa; p[i+2] += dz*m*wa; p[k] -= dx*m*wb; p[k+1] -= dy*m*wb; p[k+2] -= dz*m*wb; }
+    for (let i = 0; i < n; i++) { if (!free[i]) continue; const a = i * 3, y = p[a+1], z = p[a+2] + .17, r = .13 + .28 * THREE.MathUtils.clamp(-.08 - y, 0, .45), d = Math.hypot(p[a], z) || 1e-6;   // the body under it
+      if (y < -.06 && d < r) { const m = r / d; p[a] *= m; p[a+2] = z * m - .17; o[a] += (p[a] - o[a]) * .25; o[a+2] += (p[a+2] - o[a+2]) * .25; } }
+    for (let i = 0; i < n; i++) if (free[i] < 1) { const a = i * 3, k = (1 - free[i]) * .03; for (let c = 0; c < 3; c++) p[a+c] += (rest[a+c] - p[a+c]) * (free[i] ? k : 1); } }
+}
+function capeOut() { const { n, p, rest } = cape; for (let i = 0; i < n; i++) cape.d.value[i].set(p[i*3]-rest[i*3], p[i*3+1]-rest[i*3+1], p[i*3+2]-rest[i*3+2]); capeNormals(p, cape.n1.value); }
+const flapS = { a: 0, v: 0, f: 0 };
+// the cat's tail: a chain of 20 vertebrae along the old tail's line (rings: [x, y, z, radius], root first). Each frame the
+// joints bend (sideways along the floor, and up), the chain is laid out from the root and the tube is rebuilt round it.
+function makeTail(body, rings, cols, sides) {
+  const R = rings.map(r => ({ c: new THREE.Vector3(r[0], r[1], r[2]), r: r[3] })), n = R.length, J = 20;
+  const lin = v => Math.pow(v / 255, 2.2), seg = [];
+  for (let i = 0; i < n - 1; i++) seg.push(R[i + 1].c.clone().sub(R[i].c));
+  const along = [0]; for (let i = 0; i < n - 1; i++) along.push(along[i] + seg[i].length());
+  const len = along[n - 1];
+  const vtx = n * (sides + 1) + 1, pos = new Float32Array(vtx * 3), col = new Float32Array(vtx * 3), idx = [];
+  const fuzz = new Float32Array(vtx); for (let k = 0; k < vtx; k++) fuzz[k] = 1 + (Math.random() - .5) * .06;   // a little uneven, like fur
+  for (let i = 0; i < n; i++) for (let q = 0; q <= sides; q++) { const k = i * (sides + 1) + q, c = (i * sides + q % sides) * 3;
+    col[k * 3] = lin(cols[c]); col[k * 3 + 1] = lin(cols[c + 1]); col[k * 3 + 2] = lin(cols[c + 2]); }
+  const tipK = vtx - 1; col.set(col.subarray((n - 1) * (sides + 1) * 3, (n - 1) * (sides + 1) * 3 + 3), tipK * 3);
+  for (let i = 0; i < n - 1; i++) for (let q = 0; q < sides; q++) { const a = i * (sides + 1) + q, b = a + sides + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  for (let q = 0; q < sides; q++) { const a = (n - 1) * (sides + 1) + q; idx.push(a, tipK, a + 1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92, metalness: 0 }));
+  mesh.name = "cat_tail_new"; mesh.frustumCulled = false; body.add(mesh);
+  const T = { mesh, R, n, J, seg, along, len, sides, fuzz, yaw: new Float32Array(n), lift: new Float32Array(n), hist: [],
+    sw: { a: 0, v: 0, next: 6 + Math.random() * 6 }, tip: { a: 0, v: 0, l: 0, lv: 0, next: 2 + Math.random() * 3, again: 0 }, slow: Math.random() * 9 };
+  T.layout = function () {   // lay the chain out from the root with each joint's bend, then wrap the tube round it
+    const P = [R[0].c.clone()], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), tmp = new THREE.Vector3();
+    let yaw = 0, lift = 0;
+    for (let i = 0; i < n - 1; i++) {
+      yaw += T.yaw[i]; lift += T.lift[i];
+      const d = seg[i].clone().applyAxisAngle(up, yaw), side = tmp.crossVectors(d, up).normalize();
+      d.applyAxisAngle(side, lift); P.push(P[i].clone().add(d));
+    }
+    for (let i = 0; i < n; i++) {
+      const t = P[Math.min(i + 1, n - 1)].clone().sub(P[Math.max(i - 1, 0)]).normalize(), sd = new THREE.Vector3().crossVectors(up, t).normalize(), nn = new THREE.Vector3().crossVectors(t, sd);
+      for (let s2 = 0; s2 <= sides; s2++) { const th = 2 * Math.PI * s2 / sides, k = i * (sides + 1) + s2, r = R[i].r * fuzz[k];
+        pos[k * 3] = P[i].x + r * (Math.cos(th) * sd.x + Math.sin(th) * nn.x); pos[k * 3 + 1] = P[i].y + r * (Math.cos(th) * sd.y + Math.sin(th) * nn.y); pos[k * 3 + 2] = P[i].z + r * (Math.cos(th) * sd.z + Math.sin(th) * nn.z); }
+    }
+    const e = P[n - 1].clone().add(P[n - 1].clone().sub(P[n - 2]).normalize().multiplyScalar(R[n - 1].r * .8)); pos.set([e.x, e.y, e.z], tipK * 3);
+    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+  };
+  T.layout(); return T;
+}
+// the tail's motion each frame. sw: the whole tail sweeping out (a spring kicked now and then); tip: the last third
+// flicking or curling; the sweep reaches each joint a little later than the one before (root first, tip last)
+function moveTail(T, t, dt, alert) {
+  const S = T.sw, K = T.tip, n = T.n;
+  if (t > S.next) { S.v -= 1.5 + Math.random() * 1.1; S.next = t + (Math.random() < .2 ? .9 : 9 + Math.random() * 10); }      // a sweep out (now and then a second)
+  S.v += (-26 * S.a - 2 * .3 * Math.sqrt(26) * S.v) * dt; S.a = Math.max(-.5, Math.min(.15, S.a + S.v * dt));
+  if (t > K.next || (alert && Math.random() < dt * .8)) {   // the tip flicks: quick up and to one side, back at once; sometimes twice
+    K.v += (Math.random() < .5 ? -1 : 1) * (5 + Math.random() * 4); K.lv += 4 + Math.random() * 3; K.again = Math.random() < .3 ? t + .22 : 0; K.next = t + 2.5 + Math.random() * 5.5; }
+  if (K.again && t > K.again) { K.v += (K.v > 0 ? 1 : -1) * 5; K.lv += 3; K.again = 0; }
+  K.v += (-180 * K.a - 2 * .35 * Math.sqrt(180) * K.v) * dt; K.a += K.v * dt;
+  K.lv += (-150 * K.l - 2 * .45 * Math.sqrt(150) * K.lv) * dt; K.l = Math.max(0, K.l + K.lv * dt);
+  T.hist.push([t, S.a]); while (T.hist.length > 2 && T.hist[1][0] < t - 1.2) T.hist.shift();
+  const past = tt => { const h = T.hist; for (let i = h.length - 1; i > 0; i--) if (h[i - 1][0] <= tt) { const [t0, a0] = h[i - 1], [t1, a1] = h[i]; return a0 + (a1 - a0) * Math.min(1, (tt - t0) / Math.max(1e-4, t1 - t0)); } return h[0][1]; };
+  const slow = Math.sin(t * .55 + T.slow) * .5 + Math.sin(t * .23 + T.slow * 2) * .5;   // the tip curls and uncurls very slowly
+  for (let i = 0; i < n - 1; i++) {
+    const u = T.along[i] / T.len, tipW = Math.max(0, (u - .62) / .38);                  // u: 0 at the root, 1 at the tip
+    const a = past(t - u * .32);                                                         // the sweep arrives later toward the tip
+    T.yaw[i] = (a * (.6 + .9 * u) + K.a * tipW * tipW * 2.5 + slow * .06 * tipW) * (T.seg[i].length() / T.len) * 2.2;
+    T.lift[i] = (i === 0 ? Math.abs(a) * .12 : 0) + (u > .55 ? Math.abs(a) * .1 * (T.seg[i].length() / T.len) * 6 : 0) + K.l * tipW * tipW * .2;
+  }
+  T.layout();
+}
+// the cat: its ears are springs that get a sudden kick now and then
+const catA = { tail: null, ears: [{ a: 0, v: 0, next: 2.5, again: 0 }, { a: 0, v: 0, next: 5, again: 0 }],
+  tailC: new THREE.Vector3(), earR: new THREE.Vector3(), earL: new THREE.Vector3(), tailU: new THREE.Vector3(), earU: new THREE.Vector2(), on: false };
+// the arm holding the staff: its own spring (offset of the hand, in the model's space), where it leaves the cloak
+const arm = { node: null, off: new THREE.Vector3(), vel: new THREE.Vector3(), acc: new THREE.Vector3(), exit: new THREE.Vector3(), next: 3, u: null };
+let props = [], uni = null, lantern = null, eyes = [], arcsHappy = [], arcsCalm = [], lampLight = null, lampGlow = null, sparks = [], feet = -0.5, top = 0.5;
+
+// ?m=<file> loads another version of the model (for the compression test); meshopt files need the decoder
+const MODEL = new URLSearchParams(location.search).get("m") || "guide-rig", T0 = performance.now();
+const DIS = { value: 0 }; let paused = false;
+const loader = new GLTFLoader();
+// smooth random numbers in space (value noise), for fur that trembles tuft by tuft instead of in waves
+const NOISE = `vec3 rotAx(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
+float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x), mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x), mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+`;
+// a loose sheet of paper: its own plane (from its points), and a vertex bend that flutters like the cloak in the air:
+// the edges and corners lift and fall in waves, faster and bigger while it is being pushed around
+function paperOf(n, i) {
+  let mesh = null; n.traverse(m => m.isMesh && !mesh && (mesh = m)); if (!mesh) return;
+  const pa = mesh.geometry.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3(), M = new Array(9).fill(0);
+  for (let k = 0; k < pa.count; k++) c.add(v.fromBufferAttribute(pa, k)); c.divideScalar(pa.count);
+  for (let k = 0; k < pa.count; k++) { v.fromBufferAttribute(pa, k).sub(c); const a = [v.x, v.y, v.z]; for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) M[r * 3 + q] += a[r] * a[q]; }
+  const mul = x => new THREE.Vector3(M[0] * x.x + M[1] * x.y + M[2] * x.z, M[3] * x.x + M[4] * x.y + M[5] * x.z, M[6] * x.x + M[7] * x.y + M[8] * x.z);
+  const axes = [];                                                  // the two long directions (power iteration); the normal is what is left
+  for (let k = 0; k < 2; k++) { let x = new THREE.Vector3(1, .3 + k, .7 - k).normalize(); for (let it = 0; it < 60; it++) x = mul(x).normalize();
+    const l = x.dot(mul(x)), a = [x.x, x.y, x.z]; axes.push(x); for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) M[r * 3 + q] -= l * a[r] * a[q]; }
+  const nrm = new THREE.Vector3().crossVectors(axes[0], axes[1]).normalize(); let la = 0, lb = 0, th = 0;
+  for (let k = 0; k < pa.count; k++) { v.fromBufferAttribute(pa, k).sub(c); la = Math.max(la, Math.abs(v.dot(axes[0]))); lb = Math.max(lb, Math.abs(v.dot(axes[1]))); th = Math.max(th, Math.abs(v.dot(nrm))); }
+  if (th > .35 * Math.min(la, lb)) return;                         // not a sheet (a book, a bag)
+  const u = { uT: { value: 0 }, uPh: { value: i * 2.3 + .7 }, uA: { value: axes[0] }, uB: { value: axes[1] }, uN: { value: nrm }, uC: { value: c }, uL: { value: new THREE.Vector2(la, lb) },
+    uAmp: { value: .09 * Math.max(la, lb) }, uGust: { value: 0 } };
+  mesh.material = mesh.material.clone();
+  mesh.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, u);
+    sh.vertexShader = "uniform float uT,uPh,uAmp,uGust; uniform vec3 uA,uB,uN,uC; uniform vec2 uL;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vec3 d = transformed - uC; float a = dot(d, uA) / uL.x, b = dot(d, uB) / uL.y, r2 = a * a + b * b;
+      float f = 1.0 + uGust * 1.5;
+      float bend = sin(uT * 1.6 * f + uPh + a * 2.4) * a * a * 0.9            // the long edges lift and fall
+                 + sin(uT * 2.3 * f + uPh * 1.7 - b * 2.8) * b * b * 0.6      // the short edges ripple the other way
+                 + sin(uT * 3.7 * f + uPh + (a - b) * 3.2) * 0.22 * r2;        // corners flick
+      transformed += uN * (bend * (1.0 + uGust * 1.8) - 0.15 * r2) * uAmp;   // and a soft curl, never quite flat`); };
+  mesh.material.needsUpdate = true;
+  papers.push({ n, u, off: new THREE.Vector3(), vel: new THREE.Vector3() });
+}
+if (MODEL.includes("meshopt")) loader.setMeshoptDecoder((await import("./vendor/three/addons/libs/meshopt_decoder.module.js")).MeshoptDecoder);
+loader.load("avatar/" + MODEL + ".glb", async g => {
+  // the other five characters (card-*) have no lantern and keep their own eyes for now
+  // each character's eye positions come with it (card-*.eyes.json); the lantern character's are in guide-eyes.json
+  const meta = await (await fetch(MODEL.startsWith("card-") ? "avatar/" + MODEL + ".eyes.json" : "avatar/guide-eyes.json")).json().catch(() => ({ eyes: [] }));
+  const body = g.scene.getObjectByName("body"); lantern = g.scene.getObjectByName("lantern");
+  // centre the figure (with its lantern) at the origin
+  const box = new THREE.Box3().setFromObject(g.scene), c = box.getCenter(new THREE.Vector3());
+  g.scene.position.sub(c); turn.add(g.scene);
+  const bb = new THREE.Box3().setFromObject(body); feet = bb.min.y; top = bb.max.y;
+  model = g.scene; body.traverse(n => n.isMesh && bodyMesh.push(n));
+  let bm = null; body.traverse(n => n.isMesh && !bm && (bm = n));
+  // the rig lives in the file's own coordinates (the model's local space, the same as the shader's "body units")
+  const bl0 = new THREE.Box3(); body.traverse(n => { if (n.isMesh) { n.geometry.computeBoundingBox(); bl0.union(n.geometry.boundingBox.clone().applyMatrix4(n.matrix)); } });
+  rig.feet = bl0.min.y; rig.neck = bm.userData.neck ?? bl0.max.y - (bl0.max.y - bl0.min.y) * .5; rig.axis.set((bl0.min.x + bl0.max.x) / 2, (bl0.min.z + bl0.max.z) / 2);
+  cloth.sh.set(rig.axis.x, rig.neck - .04, rig.axis.y);   // the shoulders, where the cloak hangs from
+  head.set(meta.eyes.length ? (meta.eyes[0].center[0] + meta.eyes[1].center[0]) / 2 - c.x : (bb.min.x + bb.max.x) / 2 - c.x, bb.max.y - c.y, 0.05);
+  // cloth: the hem sways and the chest breathes, more the lower it is (vertex shader, no skeleton)
+  // compressed files store points in a small integer range and undo it with the mesh's own scale and offset;
+  // the cloth bend works in body units, so it converts there and back (scale 1, offset 0 for the uncompressed file)
+  g.scene.updateMatrixWorld(true);
+  // the lantern swings from the top-centre of its handle, wherever the file put the lantern's own origin
+  // (compression tools move origins and add scales), so a pivot is made here from its bounds
+  if (lantern) { const lb = new THREE.Box3().setFromObject(lantern), pw = new THREE.Vector3((lb.min.x + lb.max.x) / 2, lb.max.y, (lb.min.z + lb.max.z) / 2);
+    const pivot = new THREE.Group(); pivot.name = "lantern-pivot"; g.scene.add(pivot); pivot.position.copy(g.scene.worldToLocal(pw));
+    g.scene.updateMatrixWorld(true); pivot.attach(lantern); lantern = pivot; lantern.userData.base = lantern.position.clone(); }
+  const bodyInv = new THREE.Matrix4().copy(g.scene.matrixWorld).invert();   // "body units" = the model's own space
+  body.traverse(n => { if (!n.isMesh) return;
+    if (!n.geometry.attributes._rig) {                   // no rig weights in the file: head above the neck, cloak below
+      const pa = n.geometry.attributes.position, w = new Float32Array(pa.count * 4), v = new THREE.Vector3();
+      const mm = new THREE.Matrix4().multiplyMatrices(bodyInv, n.matrixWorld);
+      for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(mm); const hh = THREE.MathUtils.clamp((v.y - (rig.neck - .03)) / .06, 0, 1); w[i * 4] = hh; w[i * 4 + 2] = 1 - hh; }
+      n.geometry.setAttribute("_rig", new THREE.BufferAttribute(w, 4));
+    }
+    if (!n.geometry.attributes._fur) n.geometry.setAttribute("_fur", new THREE.BufferAttribute(new Float32Array(n.geometry.attributes.position.count), 1));
+    if (!n.geometry.attributes._spine) n.geometry.setAttribute("_spine", new THREE.BufferAttribute(new Float32Array(n.geometry.attributes.position.count), 1)); else spine.on = true;
+    if (!n.geometry.attributes._cape) n.geometry.setAttribute("_cape", new THREE.BufferAttribute(new Float32Array(n.geometry.attributes.position.count * 3), 3)); else if (n.userData.cape) makeCape(n.userData.cape);
+    if (!n.geometry.attributes._cat) n.geometry.setAttribute("_cat", new THREE.BufferAttribute(new Float32Array(n.geometry.attributes.position.count), 1));
+    if (!n.geometry.attributes._ear) n.geometry.setAttribute("_ear", new THREE.BufferAttribute(new Float32Array(n.geometry.attributes.position.count * 2), 2));
+    { const ex = n.userData || {}; if (ex.earR) { catA.on = true; catA.earR.fromArray(ex.earR); catA.earL.fromArray(ex.earL); pet.catC.fromArray(ex.catC); }
+      if (ex.tail) catA.tail = makeTail(n, ex.tail, ex.tailCol, ex.tailSides); }
+    // a lying character's neck is not over the middle of the model: the head must turn about the neck itself
+    // (the ring where the skin blends from the head to the body), or a turn swings the whole head to the other side
+    if (charLook.headOnly) { const rw = n.geometry.attributes._rig, pa = n.geometry.attributes.position, v = new THREE.Vector3(), mm = new THREE.Matrix4().multiplyMatrices(bodyInv, n.matrixWorld); let k = 0;
+      for (let i = 0; i < pa.count; i++) { const h = rw.getX(i) * (1 - rw.getW(i)); if (h > .2 && h < .8) { rig.joint.add(v.fromBufferAttribute(pa, i).applyMatrix4(mm)); k++; } }
+      if (k) { rig.joint.divideScalar(k); rig.jointed = true; } }
+    { const rw = n.geometry.attributes._rig; for (let i = 0; i < rw.count; i += 97) if (rw.getW(i) > .5) { fix.on = true; break; } }
+    n.material = n.material.clone();   // the file shares one material with the lantern; only the cloak bends
+    const m = new THREE.Matrix4().multiplyMatrices(bodyInv, n.matrixWorld), qs = new THREE.Vector3(), qo = new THREE.Vector3();
+    m.decompose(qo, new THREE.Quaternion(), qs);
+    const bl = new THREE.Box3().setFromObject(body).applyMatrix4(bodyInv);
+    n.material.onBeforeCompile = sh => {
+      uni = sh.uniforms; Object.assign(uni, { uTime: { value: 0 }, uSway: { value: .011 }, uBreath: { value: .012 }, uFeet: { value: bl.min.y }, uTop: { value: bl.max.y },
+        uQS: { value: qs }, uQO: { value: qo }, uAxis: { value: rig.axis }, uShY: { value: cloth.sh.y }, uHead: { value: rig.headS }, uSq: { value: 0 },
+        uSw1: { value: cloth.sw1 }, uSw2: { value: cloth.sw2 }, uTwist: { value: 0 }, uFlare: { value: 0 }, uPoke: { value: poke.at }, uPokeDir: { value: poke.dir }, uFix: { value: new THREE.Matrix4() }, uFur: { value: .0045 }, uArmAt: { value: arm.exit }, uArmOff: { value: arm.off }, uChest: { value: charLook.headOnly ? spine.I : fix.chest }, uSpP: { value: spine.piv }, uSpX: { value: spine.ax }, uSpA: spine.a, uSpB: spine.b, uFlap: { value: new THREE.Vector3(...(charLook.flap || [1, 2, 0])) }, uFlapA: { value: new THREE.Vector2() }, uCpD: cape.d, uCpA: cape.n0, uCpB: cape.n1, uCatB: { value: 0 }, uCatC: { value: pet.catC }, uPet: { value: pet.at }, uEar: { value: catA.earU }, uEarR: { value: catA.earR }, uEarL: { value: catA.earL } });
+      sh.vertexShader = (cape.on ? "#define CAPE_N " + cape.n + "\n#define CAPE_C " + cape.nc + "\nuniform vec3 uCpD[CAPE_N], uCpA[CAPE_N], uCpB[CAPE_N];\n" : "") + "attribute vec3 _cape; attribute vec4 _rig; attribute float _fur; uniform mat4 uFix; uniform float uFur; uniform vec3 uArmAt, uArmOff; uniform float uTime,uSway,uBreath,uFeet,uTop,uShY,uSq,uTwist,uFlare; uniform vec2 uAxis,uSw1,uSw2; uniform vec3 uQS,uQO,uPokeDir; uniform vec4 uPoke; uniform mat4 uHead; uniform mat4 uChest; uniform vec3 uFlap; uniform vec2 uFlapA; attribute float _cat; uniform float uCatB; uniform vec3 uCatC; uniform vec4 uPet; attribute float _spine; uniform vec3 uSpP, uSpX; uniform float uSpA, uSpB; attribute vec2 _ear; uniform vec2 uEar; uniform vec3 uEarR, uEarL;\n" + NOISE + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 bp = transformed * uQS + uQO;
+        float h = clamp((bp.y - uFeet) / (uTop - uFeet), 0.0, 1.0);
+        // cloak: hangs from the shoulders; the lower it is, the more it swings (two pendulums: the hem lags the upper cloak)
+        float s = clamp((uShY - bp.y) / (uShY - uFeet), 0.0, 1.0), s2 = s * s;
+        vec3 piv = vec3(uAxis.x, uShY, uAxis.y), r = bp - piv;
+        vec2 ang = uSw1 * pow(s, 1.2) + uSw2 * pow(s, 2.4);
+        float ca = cos(ang.x), sa = sin(ang.x); r = vec3(r.x, r.y * ca + r.z * sa, r.z * ca - r.y * sa);   // hem toward +z
+        float cb = cos(ang.y), sb = sin(ang.y); r = vec3(r.x * cb - r.y * sb, r.x * sb + r.y * cb, r.z);   // hem toward +x
+        float ct = cos(uTwist * s2), st = sin(uTwist * s2); r.xz = mat2(ct, -st, st, ct) * r.xz;            // lags a turn
+        r.xz += normalize(r.xz + 1e-4) * uFlare * s2; r.y += uFlare * 0.6 * s2;                               // floats up and out in the air
+        r.x += (sin(uTime * 0.9 + bp.y * 4.0) + 0.45 * sin(uTime * 2.1 - h * 7.0 + bp.z * 6.0)) * uSway * s2;   // breeze
+        r.z += (cos(uTime * 0.75 + bp.x * 5.0) + 0.4 * cos(uTime * 1.8 - h * 6.0 + bp.x * 7.0)) * uSway * 0.8 * s2;
+        // a flap sticking out to the side (the staff character's left sleeve): it hangs down from where it leaves the body
+        // when nothing happens; the body's moves and falls lift it (uFlapA.x) and make it flutter toward the tip (uFlapA.y)
+        float fe = smoothstep(uFlap.x, uFlap.y, r.x) * (1.0 - smoothstep(0.35, 0.7, s));
+        if (fe > 0.0) {
+          float dx = r.x - uFlap.x;
+          float fa = fe * uFlap.z * (1.0 - clamp(uFlapA.x, -0.3, 1.2)) + fe * 0.025 * sin(uTime * 0.7 + 0.5)
+                   + fe * fe * uFlapA.y * sin(uTime * 7.0 - dx * 28.0);
+          r.x = uFlap.x + dx * cos(fa); r.y -= dx * sin(fa);
+        }
+        #ifdef CAPE_N
+        if (_cape.z > 0.0) {
+          vec2 g = vec2(min(floor(_cape.x), float(CAPE_C - 2)), min(floor(_cape.y), float(CAPE_N / CAPE_C - 2))), f = _cape.xy - g;
+          int c0 = int(g.y) * CAPE_C + int(g.x), c1 = c0 + CAPE_C; vec4 k = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+          r += _cape.z * (uCpD[c0] * k.x + uCpD[c0 + 1] * k.y + uCpD[c1] * k.z + uCpD[c1 + 1] * k.w);
+          #ifndef FLAT_SHADED
+          vec3 n0 = normalize(uCpA[c0] * k.x + uCpA[c0 + 1] * k.y + uCpA[c1] * k.z + uCpA[c1 + 1] * k.w), n1 = normalize(uCpB[c0] * k.x + uCpB[c0 + 1] * k.y + uCpB[c1] * k.z + uCpB[c1 + 1] * k.w);
+          vec3 ax = cross(n0, n1); float sn = length(ax);
+          if (sn > 1e-4) vNormal = normalize(normalMatrix * rotAx(objectNormal, ax / sn, atan(sn, dot(n0, n1)) * _cape.z));
+          #endif
+        }
+        #endif
+        vec3 cl = piv + r;
+        vec3 hd = (uHead * vec4(bp, 1.0)).xyz;                 // head: turns and nods about the neck
+        vec3 q = _rig.x * hd + _rig.y * bp + _rig.z * cl;       // inner body (legs, feet, hands): rigid
+        // squash and breath: the body below the neck (the head is carried up and down by uHead)
+        float wb = _rig.y + _rig.z, chest = smoothstep(0.15, 0.45, h) * (1.0 - smoothstep(0.45, 0.7, h));
+        float br = 1.0 + uBreath * chest * sin(uTime * 1.7);
+        q.y = mix(q.y, uFeet + (q.y - uFeet) * (1.0 + uSq), wb);
+        q.xz = mix(q.xz, uAxis + (q.xz - uAxis) * (1.0 - uSq * 0.5) * br, wb);
+        float pd = distance(q, uPoke.xyz);
+        q += uPokeDir * uPoke.w * exp(-pd * pd / 0.012);        // a soft dent where it was poked
+        float ad = distance(bp, uArmAt);                        // the cloak where the arm comes out moves with the arm
+        q += uArmOff * _rig.z * exp(-ad * ad / 0.0045) * 0.85;
+        // fur (the cat): only the tips of the tufts move (_fur is 0 elsewhere). The wind blows from the left in gusts that
+        // come and go for the whole cat at once; each tuft trembles with its own random rhythm (noise, not a wave)
+        float gust = clamp(0.35 + 0.4 * sin(uTime * 0.53) * sin(uTime * 0.91 + 1.7) + 0.25 * sin(uTime * 0.29 + 0.5), 0.0, 1.0);
+        float n1 = vnoise(bp * 34.0 + vec3(0.0, uTime * 2.2, uTime * 1.3)), n2 = vnoise(bp * 34.0 + vec3(5.2, uTime * 3.1, 1.7));
+        vec3 fd = vec3(0.45 + 0.55 * gust + 0.6 * (n1 - 0.5), 0.12 + 0.5 * (n2 - 0.5), 0.35 * (n1 - n2));
+        vec3 fp = bp + fd * uFur * _fur * (0.4 + gust);
+        fp += (bp - uCatC) * vec3(0.7, 1.0, 0.7) * uCatB * _cat;     // the cat breathes: its chest and belly swell and settle
+        // its ears: each flicks back on its own (the right one stands up, the left one points out to the side)
+        fp = mix(fp, uEarR + rotAx(rotAx(fp - uEarR, vec3(1.0, 0.0, 0.0), -uEar.x), vec3(0.0, 1.0, 0.0), uEar.x * 0.5), _ear.x);
+        fp = mix(fp, uEarL + rotAx(rotAx(fp - uEarL, vec3(0.0, 1.0, 0.0), -uEar.y), vec3(0.0, 0.0, 1.0), -uEar.y * 0.4), _ear.y);
+        float pdd = distance(bp, uPet.xyz); fp.y -= uPet.w * exp(-pdd * pdd / 0.0014) * step(0.01, _cat + _fur);   // fur pressed under the hand
+        q = mix(q, (uFix * vec4(fp, 1.0)).xyz, _rig.w);          // fixed parts stay where they were at rest
+        q += (fp - bp) * (1.0 - _rig.w);
+        q = mix((uChest * vec4(q, 1.0)).xyz, q, _rig.w);          // from the chest up: lean and turn about the chest
+        // the spine: every point turns by its share of the angle (blending angles, not positions, so nothing collapses)
+        if (_spine > 0.0) { q = uSpP + rotAx(q - uSpP, uSpX, uSpA * _spine); q.y += uSpB * _spine;
+          #ifndef FLAT_SHADED
+          vec3 nh = normalize(mix(objectNormal, mat3(uHead) * objectNormal, _rig.x * (1.0 - _rig.w)));
+          vNormal = normalize(normalMatrix * rotAx(nh, uSpX, uSpA * _spine));   // the light follows the turn
+          #endif
+        }
+        transformed = (q - uQO) / uQS;`);
+    };
+    n.material.needsUpdate = true; });
+  // the lantern glows: a warm point light that lights the cloak, and a soft bloom
+  if (lantern) { lampLight = new THREE.PointLight(0xffb45a, 1.4, 1.6, 2); lampLight.position.set(0, -0.14, 0.02); lantern.add(lampLight);
+    lampGlow = sprite(glowTex, 0xffc070, 0.5, .55); lampGlow.position.copy(lampLight.position); lantern.add(lampGlow); }
+  // props of the other characters (books, pages, a map): each drifts a little on its own; thin sheets also flutter
+  g.scene.children.filter(n => /^prop/.test(n.name)).forEach((n, i) => { n.userData.float = { p: n.position.clone(), r: n.rotation.clone(), ph: i * 1.9 + .4 }; props.push(n); paperOf(n, i); });
+  // the staff stands on the ground (its origin is its foot); the hand holding it moves with the body
+  staff = g.scene.getObjectByName("staff"); hand = g.scene.getObjectByName("hand"); if (hand) hand.userData.base = hand.position.clone();
+  if (staff) staff.userData.base = staff.position.clone();
+  arm.node = g.scene.getObjectByName("arm");
+  if (arm.node) { let am = null; arm.node.traverse(m => m.isMesh && !am && (am = m)); const ex = am.userData.hand || arm.node.userData.hand || [0, 0, 0];
+    arm.node.userData.base = arm.node.position.clone(); arm.exit.fromArray((am.userData.exit || arm.node.userData.exit || [0, 0, 0]));
+    // the arm bends: the shoulder end stays, the hand end follows the hand (weight grows along the arm)
+    arm.u = { uOff: { value: arm.off }, uHandL: { value: new THREE.Vector3().fromArray(ex) } };
+    am.material = am.material.clone(); am.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, arm.u);
+      sh.vertexShader = "uniform vec3 uOff, uHandL;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+        float wt = clamp(dot(transformed, uHandL) / dot(uHandL, uHandL), 0.0, 1.0);
+        transformed += uOff * wt * wt * (3.0 - 2.0 * wt);`); };
+    am.material.needsUpdate = true; }
+  pet.hand = g.scene.getObjectByName("pet_hand"); pet.arm = g.scene.getObjectByName("pet_arm");
+  if (pet.hand && pet.arm) {
+    const hx = pet.hand.userData, ax = pet.arm.userData;
+    pet.base = pet.hand.position.clone(); pet.path = (hx.stroke || [[0, 0, 0]]).map(a => new THREE.Vector3(...a)); pet.catC.fromArray(hx.catC || [0, 0, 0]);
+    pet.u = { uOff: { value: pet.off }, uHandL: { value: new THREE.Vector3().fromArray(ax.hand || [0, 0, 1]) } };
+    pet.arm.material = pet.arm.material.clone(); pet.arm.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, pet.u);
+      sh.vertexShader = "uniform vec3 uOff, uHandL;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+        float wt = clamp(dot(transformed, uHandL) / dot(uHandL, uHandL), 0.0, 1.0);
+        transformed += uOff * wt * wt * (3.0 - 2.0 * wt);`); };
+    pet.arm.material.needsUpdate = true; pet.rest = 1.2; }
+  scene.updateMatrixWorld(true); fix.w0.copy(model.matrixWorld);   // where the fixed parts stay
+  spine.piv.set(rig.jointed ? rig.joint.x : rig.axis.x, rig.feet + .06, rig.axis.y - .3);   // the hips, behind: a lying body turns about them, so the shoulders move over to that side
+  fix.piv.set(rig.axis.x, rig.neck + .05, rig.axis.y - .04);       // the chest of a lying character: what leans and turns
+  if (charLook.exp) renderer.toneMappingExposure = charLook.exp;
+  if (charLook.hemi) hemi.intensity = charLook.hemi;
+  if (charLook.key) { key.intensity = charLook.key[0]; key.position.set(charLook.key[1], charLook.key[2], charLook.key[3]); }
+  if (charLook.rim) { rim.intensity = charLook.rim[0]; rim.position.set(charLook.rim[1], charLook.rim[2], charLook.rim[3]); }
+  if (charLook.fill && meta.eyes.length) {   // a soft warm light just in front of the face, under the hood
+    const fc = new THREE.Vector3(...meta.eyes[0].center).add(new THREE.Vector3(...meta.eyes[1].center)).multiplyScalar(.5);
+    const fl = new THREE.PointLight(0xffd2a0, charLook.fill[0], charLook.fill[4], 2); fl.position.set(fc.x + charLook.fill[1], fc.y + charLook.fill[2], fc.z + charLook.fill[3]); g.scene.add(fl); }
+  // eyes: the painted ones are gone from the texture; these glow, blink, look around and change shape
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfff3cf, toneMapped: false });
+  for (const e of meta.eyes) {
+    const grp = new THREE.Group(), n = new THREE.Vector3(...e.normal).normalize();
+    grp.position.set(...e.center).addScaledVector(n, 0.012); grp.lookAt(grp.position.clone().add(n));
+    if (!rig.headGrp) { rig.headGrp = new THREE.Group(); rig.headGrp.matrixAutoUpdate = false; g.scene.add(rig.headGrp); }
+    rig.headGrp.add(grp);
+    const lids = new THREE.Group(); grp.add(lids);
+    const w = e.w * 0.9, h = e.h * 0.8, open = new THREE.Mesh(new THREE.CapsuleGeometry(w / 2, h - w, 6, 12), eyeMat); lids.add(open);
+    const bloom = sprite(glowTex, 0xffe6a8, h * 2.6, .5); lids.add(bloom);
+    const arc = (up) => { const m = new THREE.Mesh(new THREE.TorusGeometry(h * 0.32, w * 0.28, 8, 24, Math.PI), eyeMat); m.rotation.z = up ? 0 : Math.PI; m.visible = false; grp.add(m); return m; };
+    arcsHappy.push(arc(true)); arcsCalm.push(arc(false));
+    eyes.push({ grp, lids, open, bloom, base: grp.position.clone(), n });
+  }
+  // halo (tilted, behind the head) and the tall star on top, floating on their own
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.0045, 8, 160), new THREE.MeshBasicMaterial({ color: 0xf0c77a, transparent: true, opacity: .85, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.rotation.set(0.25, 0.35, -0.42); ring.position.set(0.04, 0.12, -0.28); halo.add(ring);
+  // a bright arc that runs along the halo: slow when idle, fast while Jev or Claude work
+  const runner = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.009, 8, 48, 0.7), new THREE.MeshBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: .9, toneMapped: false, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.add(runner); ring.userData.runner = runner;
+  ring.visible = false;                                         // no ring and no star behind any of them
+  const star = sprite(starTex, 0xfff2c8, 0.2); star.scale.set(0.1, 0.34, 1); star.position.set(0.02, 0.78, -0.2); halo.add(star);
+  const starGlow = sprite(glowTex, 0xffd88a, 0.32, .5); starGlow.position.copy(star.position); halo.add(starGlow); star.visible = starGlow.visible = false;
+  for (let i = 0; i < 4; i++) { const s = sprite(starTex, 0xffd27a, 0.05 + i * .012, 0); s.userData = { a: i * 1.7, r: 0.55 + i * .06, y: -0.1 + i * .17, sp: .35 + i * .08 }; halo.add(s); sparks.push(s); }
+  buildSigns();
+  setView(Q.get("view") || "full");
+  // turning into light: the surface breaks up from the feet to the hood, its edge glowing
+  const seen = new Set(); model.traverse(n => { if (!n.isMesh || !n.material || seen.has(n.material)) return; const m = n.material; seen.add(m); const prev = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => { if (prev) prev.call(m, sh, r); sh.uniforms.uDis = DIS;
+      sh.vertexShader = "varying vec3 vDisP;\n" + sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\nvDisP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      sh.fragmentShader = "uniform float uDis; varying vec3 vDisP;\n" + NOISE + sh.fragmentShader.replace("#include <dithering_fragment>", `#include <dithering_fragment>
+        if (uDis > 0.0) { float th = clamp(vDisP.y + 0.5, 0.0, 1.0) * 0.5 + vnoise(vDisP * 16.0) * 0.34 + vnoise(vDisP * 47.0) * 0.16, cut = uDis * 1.24 - 0.12;
+          if (th < cut) discard;
+          gl_FragColor.rgb += vec3(0.95, 0.62, 0.26) * smoothstep(cut + 0.16, cut, th) + vec3(0.26, 0.18, 0.08) * smoothstep(0.0, 0.5, uDis) * (1.0 - th); }`); };
+    m.customProgramCacheKey = () => "dis" + m.uuid; m.needsUpdate = true; });
+  try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); } catch (e) {}
+  window.loadMs = Math.round(performance.now() - T0); window.ready = true;
+});
+
+// ---------------------------------------------------------------- behaviour
+// Each state has a held pose, its own rhythm and a sign by the head, so it reads at a glance, even at 48 px.
+//   idle    平常      upright, slow float, eyes follow you
+//   notice  注意到    leans toward you, eyes wide and bright, "!" pops, stays still and alert
+//   think   Jev 在找  eyes dart from spot to spot, head tilts, lantern sweeps like searching, "…" above
+//   deep    Claude 在做 = exactly the think state (shared code)
+//   confused 困惑 (the old Claude-at-work motion) bends over the work, eyes narrow and read line by line, halo races, lantern pulses, sparks orbit the head
+//   happy   開心      hops again and again with squash, wiggles, ^^ eyes, stars burst
+//   sleepy  睡著      sinks and slumps, closed eyes, slow deep breaths, lantern nearly out, "z" floats up
+const POSE = {
+  idle:   { lean: 0,    sink: 0,    eyeH: 1,    eyeW: 1,    glow: .35, lamp: 1,   bob: .03,  bobHz: .21, wig: .02, sway: .006, yawGain: .3,  breath: .012 },
+  notice: { lean: .22,  sink: -.04, eyeH: 1.35, eyeW: 1.15, glow: 1,   lamp: 1.5, bob: .008, bobHz: .6,  wig: 0,   sway: .004, yawGain: .55, breath: .008 },
+  think:  { lean: .05,  sink: 0,    eyeH: .9,   eyeW: 1,    glow: .55, lamp: 1.4, bob: .02,  bobHz: .28, wig: 0,   sway: .009, yawGain: .1,  breath: .012 },
+  confused: { lean: .16,  sink: .025, eyeH: .42,  eyeW: 1.25, glow: 1,   lamp: 1.9, bob: .006, bobHz: .35, wig: 0,   sway: .016, yawGain: .05, breath: .01 },
+  happy:  { lean: -.06, sink: 0,    eyeH: 1,    eyeW: 1,    glow: .8,  lamp: 1.5, bob: 0,    bobHz: .3,  wig: .13, sway: .014, yawGain: .3,  breath: .012 },
+  sleepy: { lean: .3,   sink: .08,  eyeH: 1,    eyeW: 1,    glow: .08, lamp: .25, bob: .006, bobHz: .09, wig: 0,   sway: .003, yawGain: 0,   breath: .035 } };
+function setState(s0) {
+  const prev = S.state; S.state = s0; const s = s0 === "deep" ? "think" : s0, e = POSE[s];   // "Claude 在做" is the same state as "Jev 在找"
+  for (const k of ["lean", "sink", "eyeH", "eyeW", "glow", "lamp", "bob", "bobHz", "wig", "sway", "yawGain", "breath"]) sp[k].t = e[k];
+  sp.bang.t = s === "notice" ? 1 : 0; sp.dots.t = s === "think" ? 1 : 0; sp.zz.t = s === "sleepy" ? 1 : 0;
+  sp.tilt.t = 0;
+  if (s === "notice") { sp.bang.v = 0; sp.bang.kick(14); hop(.8); }
+  if (s === "happy") { S.nextHop = S.t; burst(10); }
+  if (prev === "sleepy" && s !== "sleepy") hop(.7);   // waking up
+  document.querySelectorAll("#states button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === s0));
+}
+// a real jump: crouch → take off with a stretch → fall → squash on landing → wobble to rest
+const J = { y: 0, vy: 0, air: false, crouch: 0, power: 0 };
+function hop(power = 1) {
+  if (J.air) { J.vy = Math.max(J.vy, 0) + 1.1 * power; sp.squash.kick(14); return; }   // a second tap in the air: a little extra lift
+  if (J.crouch > 0) { J.power = Math.max(J.power, power); return; }
+  J.crouch = .085 + .03 * power; J.power = power; sp.squash.t = -2.6 * power;
+}
+function hopTick(dt) {
+  if (J.crouch > 0) { J.crouch -= dt; if (J.crouch <= 0) { sp.squash.t = 0; sp.squash.vel = 0; sp.squash.kick(46 * J.power); J.air = true; J.vy = 2.35 * J.power; } }   // rises about a fifth of its height
+  if (J.air) { J.vy -= 13.5 * dt; J.y += J.vy * dt;
+    if (J.y <= 0) { const impact = -J.vy; J.y = 0; J.air = false; J.vy = 0; sp.squash.kick(-impact * 16); sp.nod.kick(impact * .8); if (impact > 1.2) squint(); } }
+}
+function squint() { if (S.state === "happy" || S.state === "sleepy") return; sp.lid.t = .45; setTimeout(() => { if (!blinking) sp.lid.t = 1; }, 140); }
+function play(k) {
+  if (k === "hop") hop(1);
+  if (k === "nod") sp.nod.kick(2.6);
+  if (k === "tilt") sp.tilt.t = Math.random() < .5 ? 1.4 : -1.4, setTimeout(() => sp.tilt.t = 0, 900);
+  if (k === "blink") blink();
+  if (k === "glance") { const d = Math.random() < .5 ? -1 : 1; look(d * .9, .2, 520); }
+}
+let blinking = false;
+// blinks run on animation time (not the clock), so copies stepped side by side blink on exactly the same frame
+function blink() { if (blinking || S.state === "happy" || S.state === "sleepy") return; blinking = true; sp.lid.t = 0.06; S.blinkEnd = S.t + .11; }
+function blinkTick(t) {
+  if (blinking && S.blinkEnd && t > S.blinkEnd) { sp.lid.t = 1; blinking = false; S.blinkEnd = 0; }
+  S.nextBlink ??= t + 2.6 + Math.random() * 3.8;
+  if (t > S.nextBlink) { blink(); if (Math.random() < .2) S.again = t + .26; S.nextBlink = t + (S.state === "notice" ? 4.5 : 2.6) + Math.random() * 3.8; }
+  if (S.again && t > S.again) { S.again = 0; blink(); }
+}
+
+// attention: what the eyes are looking at (the pointer, or what you type); a look away returns to it afterwards
+const att = { gx: 0, gy: 0, at: 0, by: "none" }, ptr = { gx: 0, gy: 0 };
+let lookUntil = 0;
+function aim(gx, gy, by) {
+  if (Math.hypot(gx - att.gx, gy - att.gy) > .9 && performance.now() - att.at > 400) blink();   // big eye jumps come with a blink, as in people
+  att.gx = gx; att.gy = gy; att.at = performance.now(); att.by = by;
+}
+function look(gx, gy, ms) { sp.gx.t = gx; sp.gy.t = gy; lookUntil = performance.now() + ms; }
+const gazeOf = (x, y) => { const r = host.getBoundingClientRect(), dx = x - (r.left + r.width * .5), dy = y - (r.top + r.height * .36), s = Math.max(r.width, 160) * .55;
+  return [dx / (Math.abs(dx) + s), -dy / (Math.abs(dy) + s)]; };            // saturates smoothly: near moves a lot, far moves a little more
+
+// typing: the eyes follow the caret; each kind of key gets its own small reaction
+const input = document.getElementById("type"), measure = document.createElement("canvas").getContext("2d");
+const keys = []; let pauseTimer = 0, sinceFlourish = 0;
+function caretGaze() {
+  const r = input.getBoundingClientRect(), cs = getComputedStyle(input); measure.font = cs.font;
+  const w = measure.measureText(input.value.slice(0, input.selectionStart ?? input.value.length)).width;
+  return gazeOf(Math.min(r.left + parseFloat(cs.paddingLeft) + w - input.scrollLeft, r.right - 8), r.top + r.height / 2);
+}
+function typedKey(e) {
+  if (e.isComposing && e.key !== "Enter") return;
+  const now = performance.now(); keys.push(now); while (keys.length && keys[0] < now - 2000) keys.shift();
+  if (S.state === "sleepy") { setState("notice"); setTimeout(() => S.state === "notice" && setState("idle"), 1600); return; }
+  clearTimeout(pauseTimer);
+  pauseTimer = setTimeout(() => { if (S.state === "idle" || S.state === "notice") { look(0, .12, 1400); blink(); sp.nod.kick(1.5); } }, 1400);  // you stopped: it looks up at you
+  const k = e.key;
+  if (k === "Backspace" || k === "Delete") { sp.shake.kick(9.5); return; }        // oops: a quick little head shake
+  if (k === "Enter") { hop(.85); return; }
+  if (k.length !== 1) return;
+  if (/[?？]/.test(k)) { sp.tilt.t = 1.5; setTimeout(() => sp.tilt.t = 0, 1200); sp.nod.kick(1.3); return; }   // a question: tilts its head
+  if (/[!！]/.test(k)) { hop(.55); return; }
+  if (/[。.，,、;；:：]/.test(k)) { sp.nod.kick(3.4); setTimeout(blink, 120); return; }   // end of a phrase: a clear nod, about 8°
+  if (k === " ") { sp.nod.kick(1.9); return; }                                  // about 4–5°
+  sp.nod.kick(.95);                                                                      // every letter: about 2°, reading along
+  if (++sinceFlourish > 8 + Math.random() * 6) { sinceFlourish = 0; play(Math.random() < .5 ? "glance" : "tilt"); }
+}
+// signs by the head: "!", "…", "z", and stars that burst when happy
+const textTex = (ch, weight = 800) => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+  g.font = weight + " 104px ui-rounded, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.shadowColor = "rgba(255,210,130,.9)"; g.shadowBlur = 14;
+  g.fillStyle = "#fff6dc"; g.fillText(ch, 64, 70); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const signs = new THREE.Group(), confetti = [], zs = [], dots = []; let bang = null;
+function buildSigns() {
+  react.add(signs);
+  bang = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex("!"), color: 0xffe7b0, transparent: true, depthWrite: false, toneMapped: false }));
+  bang.position.set(head.x + .3, head.y + .06, .1); signs.add(bang);
+  for (let i = 0; i < 3; i++) { const d = sprite(glowTex, 0xfff0c8, .09, 0); d.position.set(head.x + .26 + i * .085, head.y - .03, .1); signs.add(d); dots.push(d); }
+  for (let i = 0; i < 3; i++) { const z = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex(i === 1 ? "Z" : "z", 700), color: 0xe8e0ff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })); signs.add(z); zs.push(z); }
+  for (let i = 0; i < 16; i++) { const c = sprite(starTex, [0xffd27a, 0xfff2c8, 0xffb860][i % 3], .07, 0); c.userData = { life: 0 }; root.add(c); confetti.push(c); }
+}
+function burst(n) { let k = 0;
+  for (const c of confetti) { if (k >= n) break; if (c.userData.life > 0) continue; k++;
+    const a = Math.random() * Math.PI * 2, sp0 = .6 + Math.random() * .7;
+    c.position.set(head.x + (Math.random() - .5) * .2, head.y - .05 + react.position.y, .15);
+    c.userData = { life: 1.1 + Math.random() * .5, vx: Math.cos(a) * sp0 * .9, vy: 1.1 + Math.random() * .8, vz: Math.sin(a) * .3, spin: (Math.random() - .5) * 8 }; } }
+function signsTick(t, dt) {
+  if (!bang) return;
+  const b = Math.max(0, sp.bang.v); bang.scale.set(.24 * b, .34 * b, 1); bang.material.opacity = Math.min(1, b);
+  bang.position.y = head.y - .02 + Math.sin(t * 7) * .008 * b; bang.material.rotation = Math.sin(t * 9) * .08 * b;
+  dots.forEach((d, i) => { const ph = (t * 2.2 - i * .33) % 1; d.material.opacity = sp.dots.v * (.25 + .75 * Math.max(0, Math.sin(ph * Math.PI)));
+    d.position.y = head.y - .03 + Math.max(0, Math.sin(ph * Math.PI)) * .03 * sp.dots.v; d.scale.setScalar(.09 * Math.max(.01, sp.dots.v)); });
+  zs.forEach((z, i) => { const ph = ((t * .38) + i / 3) % 1;
+    z.position.set(head.x + .18 + ph * .22 + Math.sin(ph * 6 + i) * .03, head.y - .02 + ph * .42, .1);
+    z.scale.setScalar(.06 + ph * .12); z.material.opacity = sp.zz.v * Math.sin(ph * Math.PI) * .9; z.material.rotation = -.2 + Math.sin(ph * 4) * .15; });
+  for (const c of confetti) { const u = c.userData; if (!(u.life > 0)) { c.material.opacity = 0; continue; }
+    u.life -= dt; u.vy -= 2.6 * dt; c.position.x += u.vx * dt; c.position.y += u.vy * dt; c.position.z += u.vz * dt;
+    c.material.rotation += u.spin * dt; c.material.opacity = Math.min(1, u.life * 2); }
+}
+const SACCADE = [[-.9, .5], [.85, .6], [0, .95], [-.6, -.25], [.75, .05], [-.2, .7]];
+// the pointer: eyes follow it, the body follows the eyes; coming close makes it lean in, a fast pass makes it start
+let lastP = null;
+addEventListener("pointermove", e => {
+  const [gx, gy] = gazeOf(e.clientX, e.clientY); ptr.gx = gx; ptr.gy = gy; aim(gx, gy, "pointer");
+  const r = host.getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height * .45)) / Math.max(r.width, 160);
+  sp.near.t = Math.max(0, Math.min(1, 1.15 - d * 1.6));
+  const now = performance.now();
+  if (lastP) { const v = Math.hypot(e.clientX - lastP.x, e.clientY - lastP.y) / Math.max(now - lastP.t, 1) * 1000;
+    if (v > 2600 && d < 1.2 && now - (lastP.pop || 0) > 900) { sp.pop.kick(9); sp.squash.kick(-10); lastP.pop = now; } }
+  lastP = { x: e.clientX, y: e.clientY, t: now, pop: lastP?.pop };
+}, { passive: true });
+document.documentElement.addEventListener("pointerleave", () => { aim(0, -.05, "none"); sp.near.t = 0; });
+input.addEventListener("keydown", typedKey);
+input.addEventListener("input", () => { if (S.state !== "idle") { const [gx, gy] = caretGaze(); aim(gx, gy, "type"); } });
+input.addEventListener("click", () => { const [gx, gy] = caretGaze(); aim(gx, gy, "type"); });
+// a poke: dent where you pressed, recoil away from that side, eyes squeeze shut then open wide, then look at you
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pokeAt(x, y) {
+  const r = renderer.domElement.getBoundingClientRect(); ndc.set((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera); const hit = ray.intersectObjects(bodyMesh, false)[0];
+  const local = hit ? model.worldToLocal(hit.point.clone()) : head.clone().setY(head.y - .25);
+  const into = ray.ray.direction.clone().transformDirection(new THREE.Matrix4().copy(model.matrixWorld).invert()).normalize();
+  poke.at.set(local.x, local.y, local.z, 0); poke.dir.copy(into); poke.amt.v = 0; poke.amt.vel = 0; poke.amt.kick(13);   // dent about 0.04 deep at its deepest
+  const sx = (local.x - head.x) / .25, side = Math.sign(sx || 1) * Math.max(.55, Math.min(1, Math.abs(sx))), high = Math.max(-1, Math.min(1, (local.y - (head.y - .35)) / .3));
+  sp.tilt.kick(side * 18); sp.yaw.kick(-side * 1.0);        // pushed on one side: leans and turns away from it
+  sp.nod.kick(-1.6 - Math.max(0, high) * 1.4);              // pushed from the front: rocks back (more when poked on the head)
+  sp.squash.kick(-9); sp.shake.kick(side * 4);
+  if (S.state !== "happy" && S.state !== "sleepy") { blinking = true; sp.lid.t = .08; setTimeout(() => { sp.lid.t = 1; blinking = false; sp.pop.kick(10); }, 240); }
+  const [gx, gy] = gazeOf(x, y); setTimeout(() => look(gx * .9, gy * .9, 900), 260);
+}
+let clicks = [];
+host.addEventListener("pointerdown", e => {
+  const now = performance.now(); clicks = clicks.filter(t => t > now - 900); clicks.push(now); pokeAt(e.clientX, e.clientY);
+  if (S.state === "sleepy") { setState("notice"); setTimeout(() => S.state === "notice" && setState("idle"), 1600); clicks = []; return; }
+  if (clicks.length >= 3 && S.state !== "happy") { const back = S.state; setState("happy"); setTimeout(() => S.state === "happy" && setState(back), 1900); clicks = []; }
+});
+document.getElementById("states").addEventListener("click", e => { const b = e.target.closest("[data-s]"); if (b) setState(b.dataset.s); });
+// characters: each one is its own page load (one character on screen at a time)
+document.querySelectorAll("#chars button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === MODEL));
+document.getElementById("chars").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (!b) return;
+  const u = new URL(location.href); u.searchParams.set("m", b.dataset.m); location.href = u; });
+document.getElementById("sizes").addEventListener("click", e => { const b = e.target.closest("[data-z]"); if (!b) return; host.className = b.dataset.z; resize();
+  document.querySelectorAll("#sizes button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+
+// lantern: a real pendulum, pushed by how the body moves
+const pend = { a: 0, w: 0 }, lastPivot = new THREE.Vector3(), lastVel = new THREE.Vector3(), pivotW = new THREE.Vector3();
+function resize() { const w = host.clientWidth, h = host.clientHeight; renderer.setPixelRatio(devicePixelRatio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+resize(); addEventListener("resize", resize);
+
+// frame loop: follows the display's refresh rate; stops while the page can't be seen
+let last = performance.now(), raf = 0; const dts = [];
+function frame(now) { if (paused) return; raf = requestAnimationFrame(frame); tick(now); }
+function tick(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 20); last = now; S.t += dt; dts.push(now);
+  if (!window.ready) return;
+  const t = S.t, st = S.state === "deep" ? "think" : S.state;
+  for (const k in sp) sp[k].step(dt);
+  hopTick(dt); blinkTick(t);
+  // eyes go to what holds attention (with tiny restless moves when it stays put); the body turns after the eyes,
+  // by a state-dependent amount, softly limited to about 32° because the model has no back
+  const free = st !== "think" && st !== "confused" && st !== "sleepy", nowMs = performance.now();
+  if (free && nowMs > lookUntil) {
+    if (nowMs - att.at > 1200 && nowMs > (S.microAt || 0)) { S.micro = [(Math.random() - .5) * .22, (Math.random() - .5) * .14]; S.microAt = nowMs + 600 + Math.random() * 900; }
+    if (nowMs - att.at < 100) S.micro = [0, 0];
+    sp.gx.t = att.gx + (S.micro?.[0] || 0); sp.gy.t = att.gy + (S.micro?.[1] || 0);
+  }
+  const g = sp.yawGain.v * 2.5, soft = (x, m) => m * Math.tanh(x / m);
+  sp.yaw.t = soft(sp.gx.v * g, .6); sp.pitch.t = soft(-sp.gy.v * .24 * g / .5, .2);
+  if (charLook.headOnly && free && nowMs - att.at > 4500 && nowMs > lookUntil && !keys.length) {   // nobody around: it watches the cat
+    sp.gx.t = -.25 + (S.micro?.[0] || 0) * .3; sp.gy.t = -.75; sp.yaw.t = -.2; sp.pitch.t = .26; }
+  keys.length && (keys[0] < nowMs - 2000) && keys.shift();
+  sp.engage.t = Math.min(1, keys.length / 9);                    // typing fast: leans in, eyes wider and brighter
+  // typing in the idle state: the eyes wander from spot to spot (each jump lands with the eyes' own small overshoot)
+  if (st === "idle" && keys.length && t > (S.wanderAt || 0)) {
+    const a = Math.random() * Math.PI * 2, r = .35 + Math.random() * .6;
+    aim(Math.cos(a) * r, Math.sin(a) * r * .7 + .05, "type"); S.wanderAt = t + .26 + Math.random() * .64;
+  }
+  // cloak physics, in the model's own space: the shoulders' acceleration swings two linked pendulums (gravity pulls
+  // them back; pushing up makes the cloth heavier, falling makes it float), a turn twists it, the air flares it
+  if (model) {
+    const pw = model.localToWorld(cloth.sh.clone()), inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    if (cloth.last && dt > 0) {
+      const v = pw.clone().sub(cloth.last).divideScalar(dt).add(MV), a = v.clone().sub(cloth.lastV).divideScalar(dt); cloth.lastV.copy(v);
+      const len = Math.min(a.length(), 60); a.transformDirection(inv).multiplyScalar(len); cloth.acc = a.clone(); if (arm.node) a.addScaledVector(arm.acc, .35);
+      const vm = v.clone(), vl = Math.min(vm.length(), 6); vm.transformDirection(inv).multiplyScalar(vl);   // velocity in the model's space (air drag)
+      const G = 13.5, ratio = Math.max(0, (G + a.y) / G), L = .34, w0 = Math.sqrt(G / L), z1 = .16;
+      if (cloth.n < 4) a.set(0, 0, 0);
+      const acc1 = new THREE.Vector2(
+        -w0 * w0 * ratio * Math.sin(cloth.sw1.x) - 2 * z1 * w0 * cloth.w1.x - a.z / L * Math.cos(cloth.sw1.x) - vm.z * 9,
+        -w0 * w0 * ratio * Math.sin(cloth.sw1.y) - 2 * z1 * w0 * cloth.w1.y - a.x / L * Math.cos(cloth.sw1.y) - vm.x * 9);
+      cloth.w1.addScaledVector(acc1, dt); cloth.sw1.addScaledVector(cloth.w1, dt).clampLength(0, 1.1);
+      const w2 = 10, z2 = .14;                                        // the hem: pulled straight by gravity, flung by the upper cloak
+      const acc2 = new THREE.Vector2(-w2 * w2 * ratio * cloth.sw2.x - 2 * z2 * w2 * cloth.w2.x - acc1.x * .9,
+                                     -w2 * w2 * ratio * cloth.sw2.y - 2 * z2 * w2 * cloth.w2.y - acc1.y * .9);
+      cloth.w2.addScaledVector(acc2, dt); cloth.sw2.addScaledVector(cloth.w2, dt).clampLength(0, .9);
+      const yaw = turn.rotation.y + root.rotation.z * 0, yv = (yaw - cloth.lastYaw) / dt, ya = (yv - cloth.lastYawV) / dt; cloth.lastYaw = yaw; cloth.lastYawV = yv;
+      cloth.tww += (-30 * cloth.tw - 2 * .2 * Math.sqrt(30) * cloth.tww - THREE.MathUtils.clamp(ya, -60, 60) * .6) * dt; cloth.tw += cloth.tww * dt;
+      const flT = THREE.MathUtils.clamp(.04 * (1 - ratio) - vm.y * .03, -.03, .08) + Math.min(.03, Math.abs(yv) * .01);   // falling: the air lifts it
+      cloth.flv += (160 * (flT - cloth.fl) - 2 * .32 * Math.sqrt(160) * cloth.flv) * dt; cloth.fl += cloth.flv * dt;
+    }
+    cloth.last = pw; cloth.n++;
+    poke.amt.step(dt); poke.at.w = Math.max(0, poke.amt.v) * .05;
+  }
+  // float: a phase that never restarts, so changing states never jumps
+  S.ph = (S.ph || 0) + dt * Math.PI * 2 * sp.bobHz.v;
+  root.position.y = fix.on ? 0 : Math.sin(S.ph) * sp.bob.v - sp.sink.v; root.rotation.z = fix.on ? 0 : Math.sin(t * (st === "happy" ? 7.5 : .95)) * sp.wig.v;
+  if (st === "happy" && t >= (S.nextHop || 0) && !J.air && J.crouch <= 0) { hop(.75); burst(3); S.nextHop = t + .62; }
+  if (st === "think") sp.tilt.t = Math.sin(t * .9) * 1.3; else if (st === "sleepy") sp.tilt.t = .9;
+  const into = (sp.near.v * .1 + sp.engage.v * .07) * (st === "sleepy" ? 0 : 1);
+  // the whole figure: jumps, leans, follows the head a little; the head does the nodding, tilting, shaking and most of the turning
+  react.position.y = fix.on ? 0 : J.y; react.rotation.x = fix.on ? 0 : sp.lean.v + into + sp.nod.v * .2; react.rotation.z = fix.on ? 0 : sp.tilt.v * 0.025 - sp.yaw.vel * .03 + sp.go.v;
+  if (charLook.headOnly) {   // lying down: the hips and the arms round the cat stay; the chest follows the head
+    const dz = (x, d) => x - d * Math.tanh(x / d), yt = spine.yt = sp.yaw.v * (sp.yaw.v < 0 ? .85 : 1.15), pt = sp.pitch.v * .9 + sp.nod.v * .15;
+    if (t > spine.next) { spine.sh = [(Math.random() - .5) * .07, (Math.random() - .5) * .05]; spine.next = t + 7 + Math.random() * 9; }   // now and then it shifts its weight
+    spine.y.t = dz(yt, .1) * .56 + spine.sh[0]; spine.p.t = dz(pt, .06) * .3 + (sp.lean.v + into) * .2 - J.y * .5 + sp.sink.v * .6;
+    spine.r.t = -spine.y.t * .5 + spine.sh[1] + sp.tilt.v * .02;                  // the weight goes onto the shoulder on the far side
+    spine.y.step(dt); spine.p.step(dt); spine.r.step(dt);
+    S.bph = (S.bph || 0) + dt * (st === "sleepy" ? 1.1 : 1.7 + sp.engage.v * .6); const bb = Math.sin(S.bph), amp = st === "sleepy" ? 1.8 : 1;   // it breathes: the chest lifts
+    const v = new THREE.Vector3(spine.p.v - bb * .006 * amp, spine.y.v, spine.r.v), an = v.length();
+    spine.a.value = spine.on ? an : 0; spine.b.value = spine.on ? (bb * .0035 * amp + J.y * .1 - Math.abs(spine.y.v) * .02) : 0; if (an > 1e-5) spine.ax.copy(v).divideScalar(an);
+    const P = spine.piv;
+    fix.chest.makeTranslation(P.x, P.y + spine.b.value, P.z).multiply(new THREE.Matrix4().makeRotationAxis(spine.ax, spine.a.value)).multiply(new THREE.Matrix4().makeTranslation(-P.x, -P.y, -P.z)); }
+  else if (fix.on) {   // lying down: the chest rises and leans (a jump becomes perking up), the head does the rest
+    const P = fix.piv, R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler((sp.lean.v + into) * .35 + sp.nod.v * .05 - J.y * .5 + Math.sin(S.ph) * sp.bob.v * .6,
+      sp.yaw.v * .16, sp.tilt.v * .012 - sp.yaw.vel * .008 + Math.sin(t * .95) * sp.wig.v * .3, "YXZ"));
+    fix.chest.makeTranslation(P.x, P.y + J.y * .12 - sp.sink.v * .3, P.z).multiply(R).multiply(new THREE.Matrix4().makeTranslation(-P.x, -P.y, -P.z)); }
+  const sq = sp.squash.v * 0.05, br = st === "sleepy" ? Math.sin(t * 1.6) * .025 : 0;   // sleepy: big slow breaths through the whole body
+  react.scale.set(1, 1, 1); rig.sq = charLook.headOnly ? 0 : (sq + br) * (fix.on ? .25 : 1);
+  turn.rotation.y = fix.on ? 0 : sp.yaw.v * .6; turn.rotation.x = fix.on ? 0 : sp.pitch.v * .3;
+  { const nk = rig.jointed ? rig.joint : new THREE.Vector3(rig.axis.x, rig.neck, rig.axis.y), soft2 = (x, m) => m * Math.tanh(x / m);
+    let R;
+    if (charLook.headOnly) {   // a person lying down turns the head about 35° on the neck and up to about 10° more with the chest; a turn tilts it a little
+      const yw = soft2(spine.yt + sp.shake.v * .25, .8) - spine.y.v * .8, pt = THREE.MathUtils.clamp(sp.nod.v * .8 + sp.pitch.v * .9 + (sp.lean.v + into) * .5 - J.y * 1.6 + sp.sink.v * 1.2 - spine.p.v * .7, -.35, .44);
+      const dyw = Math.sin(t * .29) * .05 + Math.sin(t * .71 + 1) * .025, dpt = Math.sin(t * .37 + 2) * .03 + Math.sin(t * 1.25) * .01;   // drifts a little by itself
+      R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pt + dpt, yw + dyw, sp.tilt.v * .09 - (yw + dyw) * .14 + Math.sin(t * .55) * .015, "YXZ"));
+    } else R = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(sp.nod.v * .8 + sp.pitch.v * .7, sp.yaw.v * .45 + sp.shake.v * .25, sp.tilt.v * .09, "YXZ"));
+    rig.head.makeTranslation(0, (rig.neck - rig.feet) * rig.sq, 0).multiply(new THREE.Matrix4().makeTranslation(nk.x, nk.y, nk.z)).multiply(R).multiply(new THREE.Matrix4().makeTranslation(-nk.x, -nk.y, -nk.z));
+    rig.headS.copy(rig.head);                                  // the shader adds the chest itself
+    if (fix.on) rig.head.premultiply(fix.chest);              // the head sits on the chest (eyes)
+    if (rig.headGrp) rig.headGrp.matrix.copy(rig.head);
+    if (lantern) lantern.position.y = lantern.userData.base.y + (lantern.userData.base.y - rig.feet) * rig.sq;
+    if (arm.node && dt > 0) {   // the staff's weight: it lags the body's moves and swings back; now and then it is lifted and planted
+      const k = 70, z = .32, pv = arm.vel.clone(), acc = cloth.acc || new THREE.Vector3();
+      arm.vel.addScaledVector(arm.off, -k * dt).addScaledVector(arm.vel, -2 * z * Math.sqrt(k) * dt).addScaledVector(acc, -.004 * dt);
+      if (t > arm.next && st !== "sleepy" && !J.air) { arm.vel.y += .55; arm.vel.x -= .12; arm.next = t + 3.5 + Math.random() * 5; }
+      if (arm.off.y < 0 && arm.vel.y < 0) { if (arm.vel.y < -.25) { sp.squash.kick(arm.vel.y * 6); } arm.vel.y *= -.15; arm.off.y = 0; }   // the foot hits the ground
+      arm.off.addScaledVector(arm.vel, dt).clampLength(0, .06); arm.acc.copy(arm.vel).sub(pv).divideScalar(dt);
+    }
+    const sqY = (b) => b.y + (b.y - rig.feet) * rig.sq;
+    if (hand) hand.position.set(hand.userData.base.x + arm.off.x, sqY(hand.userData.base) + arm.off.y, hand.userData.base.z + arm.off.z);
+    if (staff) { staff.position.copy(staff.userData.base).add(arm.off); staff.rotation.z = -arm.off.x * .6; staff.rotation.x = arm.off.z * .6; staff.scale.y = 1 + rig.sq * .5; }
+    if (arm.node) arm.node.position.y = sqY(arm.node.userData.base);
+    if (pet.base && dt > 0) {   // stroking: forehead to neck pressing down (1.5 s), lift and bring it back (0.9 s); sometimes it rests
+      let f = 0, lift = 0;
+      if (pet.rest > 0) { pet.rest -= dt; pet.t = 0; }
+      else {
+        pet.t += dt * (st === "sleepy" ? .6 : 1); const D = 1.5, U = .9;
+        if (pet.t < D) { const k = pet.t / D; f = k * k * (3 - 2 * k); }
+        else if (pet.t < D + U) { const k = (pet.t - D) / U; f = 1 - k * k * (3 - 2 * k); lift = Math.sin(k * Math.PI) * .022; }
+        else { pet.t = 0; if (Math.random() < .3) pet.rest = 1.5 + Math.random() * 3; }
+      }
+      const P = pet.path, x = 4 / (P.length - 1) + f * (1 - 4 / (P.length - 1)), i = Math.min(P.length - 2, Math.floor(x * (P.length - 1))), u = x * (P.length - 1) - i;
+      const q = P[i].clone().lerp(P[i + 1], u); q.y += lift; pet.off.copy(q);
+      pet.hand.position.copy(pet.base).add(q);
+      const slope = (P[i + 1].y - P[i].y) / Math.max(1e-4, P[i].distanceTo(P[i + 1]));
+      pet.hand.rotation.set(-Math.atan(slope) * .7 - lift * 6, 0, 0);
+      pet.press += ((lift > 0 || pet.rest > 0 ? .0015 : .0045) - pet.press) * Math.min(1, dt * 8);
+      pet.at.set(pet.hand.position.x, pet.hand.position.y - .012, pet.hand.position.z, pet.press);
+    } }
+  if (uni) {   // the cat breathes about 23 times a minute: a quicker inhale, a longer exhale, a short pause; slower when sleepy
+    if (pet.base || catA.on) { pet.bph = (pet.bph || 0) + dt / ((st === "sleepy" ? 3.4 : 2.6) * (1 + .08 * Math.sin(t * .23)));
+      const k = pet.bph % 1, b = k < .38 ? (1 - Math.cos(k / .38 * Math.PI)) / 2 : k < .88 ? (1 + Math.cos((k - .38) / .5 * Math.PI)) / 2 : 0;
+      uni.uCatB.value = b * .06; }
+    if (catA.tail && dt > 0) moveTail(catA.tail, t, Math.min(dt, .05), keys.length > 0);   // typing catches its ear: the tip flicks more often
+    if (catA.on && dt > 0) {
+      catA.ears.forEach((E, i) => {   // a twitch: flicked back in a blink, back in place in a quarter second
+        if (t > E.next) { E.v += 26 + Math.random() * 10; E.again = Math.random() < .35 ? t + .2 : 0; E.next = t + 2.5 + Math.random() * 7; }
+        if (E.again && t > E.again) { E.v += 20; E.again = 0; }
+        E.v += (-320 * E.a - 2 * .45 * Math.sqrt(320) * E.v) * dt; E.a = THREE.MathUtils.clamp(E.a + E.v * dt, -.2, .55); });
+      catA.earU.set(catA.ears[0].a, catA.ears[1].a); }
+    if (cape.on && dt > 0) { const a = cape.acc = (cape.acc || new THREE.Vector3()).lerp(cloth.acc || new THREE.Vector3(), Math.min(1, dt * 25)), cl = v => THREE.MathUtils.clamp(v, -14, 14);
+      const yv = (turn.rotation.y - (cape.yaw ?? turn.rotation.y)) / dt, ya = THREE.MathUtils.clamp((yv - (cape.yv || 0)) / dt, -40, 40); cape.yaw = turn.rotation.y; cape.yv = yv; cape.ya = (cape.ya || 0) + (ya - (cape.ya || 0)) * Math.min(1, dt * 20);
+      cape.left = Math.min(.05, cape.left + dt); while (cape.left >= 1 / 120) { capeStep(1 / 120, cl(a.x), cl(a.y), cl(a.z), cape.ya); cape.left -= 1 / 120; } capeOut(); }
+    if (charLook.flap && dt > 0) {   // the flap: a spring pushed by the body's moves (up when falling, out when turning)
+      const a = cloth.acc || new THREE.Vector3(), force = -a.y * .9 + Math.abs(a.x) * .6 + Math.abs(a.z) * .3 + cloth.fl * 300 + arm.acc.length() * .4;
+      flapS.v += (-28 * flapS.a - 2 * .22 * Math.sqrt(28) * flapS.v + force) * dt; flapS.a = THREE.MathUtils.clamp(flapS.a + flapS.v * dt, -.3, 1.2);
+      flapS.f += (Math.min(.22, Math.abs(flapS.v) * .12) - flapS.f) * Math.min(1, dt * 3);
+      uni.uFlapA.value.set(flapS.a, flapS.f); } }
+  if (uni) { uni.uTime.value = t * (st === "sleepy" ? .5 : 1); uni.uSway.value = charLook.headOnly ? 0 : sp.sway.v; uni.uBreath.value = sp.breath.v; uni.uSq.value = rig.sq; uni.uTwist.value = cloth.tw; uni.uFlare.value = cloth.fl;
+    if (fix.on) { model.updateWorldMatrix(true, false); uni.uFix.value.copy(model.matrixWorld).invert().multiply(fix.w0); } }
+  // eyes: where they look depends on the state
+  if (st === "think") { const k = Math.floor(t / .48) % SACCADE.length; sp.gx.t = SACCADE[k][0]; sp.gy.t = SACCADE[k][1]; }
+  if (st === "confused") { const line = (t * .9) % 1; sp.gx.t = line < .85 ? -.7 + line * 1.6 : -.7; sp.gy.t = -.45 - Math.floor(t * .9 % 3) * .12; }
+  if (st === "sleepy") { sp.gx.t = 0; sp.gy.t = -.3; }
+  const showArcsHappy = st === "happy", showCalm = st === "sleepy";
+  eyes.forEach((e, i) => {
+    e.grp.position.copy(e.base).add(new THREE.Vector3(sp.gx.v * 0.034, sp.gy.v * 0.022, charLook.headOnly ? Math.min(.026, Math.abs(sp.gx.v) * .026) : 0).applyQuaternion(e.grp.quaternion));
+    const wide = 1 + sp.near.v * .16 + sp.engage.v * .12 + Math.max(0, sp.pop.v) * .2;
+    e.lids.scale.set(sp.eyeW.v * (1 + Math.max(0, sp.pop.v) * .03), Math.max(0.04, sp.lid.v) * sp.eyeH.v * wide, 1); e.lids.visible = !showArcsHappy && !showCalm && !window.lu3d?.hideEyes;
+    arcsHappy[i].visible = showArcsHappy && !window.lu3d?.hideEyes; arcsCalm[i].visible = showCalm && !window.lu3d?.hideEyes;
+    e.bloom.material.opacity = .2 + Math.min(1, sp.glow.v + sp.near.v * .3 + sp.engage.v * .25) * .6; e.bloom.scale.setScalar(e.open.geometry.parameters.length * (2.2 + sp.glow.v * 1.6));
+  });
+  signsTick(t, dt);
+  // lantern swing: gravity + damping + the push of the pivot's acceleration
+  for (const n of props) { const f = n.userData.float, a = t * .7 + f.ph;
+    n.position.set(f.p.x + Math.sin(a) * .006, f.p.y + Math.sin(a * 1.3) * .012, f.p.z); n.rotation.set(f.r.x + Math.sin(a * .9) * .05, f.r.y, f.r.z + Math.cos(a) * .06); }
+  for (const p of papers) {   // a loose sheet in the air: the figure's moves push it (it trails behind, then floats back), and it flaps while pushed
+    const acc = cloth.acc || new THREE.Vector3(), k = 22, z = .22;
+    p.vel.addScaledVector(p.off, -k * dt).addScaledVector(p.vel, -2 * z * Math.sqrt(k) * dt).addScaledVector(acc, -.012 * dt);
+    p.off.addScaledVector(p.vel, dt).clampLength(0, .12);
+    p.n.position.add(p.off); p.n.rotation.z += p.vel.x * .9; p.n.rotation.x -= p.vel.z * .9;
+    p.u.uT.value = t; p.u.uGust.value += (Math.min(1, p.vel.length() * 3 + sp.sway.v * 8) - p.u.uGust.value) * Math.min(1, dt * 4);
+  }
+  if (lantern) {
+    lantern.getWorldPosition(pivotW);
+    const vel = pivotW.clone().sub(lastPivot).divideScalar(Math.max(dt, 1e-3)).add(MV), acc = vel.clone().sub(lastVel).divideScalar(Math.max(dt, 1e-3));
+    lastPivot.copy(pivotW); lastVel.copy(vel);
+    const gL = 9.8 / 0.35;
+    const drive = st === "think" ? Math.sin(t * Math.sqrt(gL)) * 9 : 0;      // searching: pushed at its own swing rate, so the sweep grows
+    pend.w += (-gL * Math.sin(pend.a) - 2.2 * pend.w - Math.max(-40, Math.min(40, acc.x)) * 2.4 * Math.cos(pend.a) + drive) * dt;
+    pend.a += pend.w * dt; lantern.rotation.z = pend.a; lantern.rotation.x = Math.sin(t * 0.8) * 0.03;
+    const flick = 0.85 + Math.sin(t * 9.1) * .06 + Math.sin(t * 13.7) * .05 + Math.sin(t * 3.3) * .04;
+    const pulse = st === "confused" ? 1 + .35 * Math.sin(t * 10) : 1;
+    lampLight.intensity = 1.4 * sp.lamp.v * flick * pulse; lampGlow.material.opacity = .45 * sp.lamp.v * flick;
+  }
+  // halo floats on its own and turns while Claude works; sparks orbit while Jev or Claude work
+  halo.position.y = root.position.y * .6 + Math.sin(t * 0.7) * 0.015; halo.rotation.z = Math.sin(t * 0.45) * 0.04;
+  sp.haloSpin.t = st === "confused" ? 1 : st === "think" ? .6 : st === "sleepy" ? 0 : .12;
+  const run = halo.children[0].userData.runner; if (run) { run.userData.a = (run.userData.a || 0) - dt * (0.3 + sp.haloSpin.v * 4.2); run.rotation.z = run.userData.a; run.material.opacity = .25 + sp.haloSpin.v * .75; }
+  halo.children[0].material.opacity = .55 + sp.glow.v * .45;
+  const busy = st === "think" || st === "confused";
+  const lw = lantern ? lantern.localToWorld(new THREE.Vector3(0, -.12, 0)) : new THREE.Vector3();
+  sparks.forEach((s, i) => { const u = s.userData; u.ang = (u.ang ?? u.a) + dt * u.sp * (st === "confused" ? 7 : st === "think" ? 4 : st === "sleepy" ? .3 : 1);
+    const a = u.ang, tgt = st === "confused" ? new THREE.Vector3(head.x + Math.cos(a) * .3, head.y - .08 + Math.sin(a * 2) * .03 + root.position.y, Math.sin(a) * .15 + .05)
+      : st === "think" ? new THREE.Vector3(lw.x + Math.cos(a) * .17, lw.y + Math.sin(a) * .12, lw.z + .1)
+      : new THREE.Vector3(Math.cos(a) * u.r, u.y + Math.sin(t * 1.3 + i) * 0.04, Math.sin(a) * u.r * .4);
+    s.position.lerp(tgt, 1 - Math.exp(-dt * 8));
+    s.material.opacity = (busy ? .85 + .15 * Math.sin(t * 6 + i) : Math.max(0, Math.sin(t * (1.1 + i * .3) + i * 2)) * .7) * (st === "sleepy" ? .2 : 1); s.material.rotation = t * .6; });
+  renderer.render(scene, camera);
+}
+// dev: ?still=1 never runs on its own, so hand-stepped screenshots of different files show exactly the same moment
+const STILL = new URLSearchParams(location.search).has("still");
+if (!STILL) raf = requestAnimationFrame(frame);
+document.addEventListener("visibilitychange", () => { if (document.hidden) cancelAnimationFrame(raf); else { last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); } });
+setInterval(() => { const n = performance.now(); while (dts.length && dts[0] < n - 1000) dts.shift();
+  document.getElementById("fps").textContent = dts.length + " fps"; }, 500);
+// dev: camera views for close comparisons
+function setView(v) {
+  scene.updateMatrixWorld(true);
+  const target = v === "face" ? model.localToWorld(head.clone().setY(head.y - .2)) : v === "lantern" && lantern ? lantern.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, -.13, 0)) : new THREE.Vector3(0, .02, 0);
+  const dist = v === "full" ? (Q.has("bare") ? 3.1 * 1.3 : 3.1) : .95;   // in an app frame: room around it for the star, the halo and the tail
+  camera.position.set(target.x, target.y + .02, dist); camera.lookAt(target);
+}
+// dev: step the animation by hand (for screenshots in a window that isn't on screen)
+function points(n) {   // points on the surface as seen on screen (0..1 across and down), for the light
+  scene.updateMatrixWorld(true); camera.updateMatrixWorld(); const ms = []; let tot = 0; model.traverse(m => { if (m.isMesh && m.material !== eyes[0]?.open.material && m.geometry.attributes.position.count > 60) { ms.push(m); tot += m.geometry.attributes.position.count; } });
+  const out = [], v = new THREE.Vector3();
+  for (const m of ms) { const pa = m.geometry.attributes.position, k = Math.max(4, Math.round(n * pa.count / tot)), cp = m.geometry.attributes._cape;
+    for (let i = 0; i < k && out.length < n; i++) { const a = Math.floor(Math.random() * pa.count); v.fromBufferAttribute(pa, a);
+      if (cp && cape.on && cp.getZ(a) > .3) v.addScaledVector(cape.d.value[Math.round(cp.getY(a)) * cape.nc + Math.round(cp.getX(a))], cp.getZ(a));
+      v.applyMatrix4(m.matrixWorld).project(camera); out.push([v.x / 2 + .5, .5 - v.y / 2]); } }
+  while (out.length < n) out.push(out[Math.floor(Math.random() * out.length)].slice());
+  return out; }
+window.lu3d = { look, move(x, y) { MV.set(x * 2.1, -y * 2.1, 0).clampLength(0, 2.6); sp.go.t = Math.max(-.2, Math.min(.2, -MV.x * .08)); }, points, resize, dissolve(v) { DIS.value = v; },
+  pause(p) { if (p === paused) return; paused = p; cancelAnimationFrame(raf); if (!p && !STILL) { last = performance.now(); raf = requestAnimationFrame(frame); } },
+  feed(x, y) { dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y })); },
+  tap(x, y) { host.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, bubbles: true })); },
+  fps: () => dts.length, dbg: () => ({ cam: camera.position.toArray().map(v => +v.toFixed(4)), piv: (lantern || model).getWorldPosition(new THREE.Vector3()).toArray().map(v => +v.toFixed(4)), ang: +pend.a.toFixed(4), t: +S.t.toFixed(3) }), setView, setState, play, hop, J, att, sp, S, typedKey, pokeAt, cloth, poke, spin(a) { root.rotation.y = a; }, obj: n => scene.getObjectByName(n), cat: () => catA, spine, uni: () => uni, cam(px, py, pz, tx, ty, tz) { camera.position.set(px, py, pz); camera.lookAt(tx, ty, tz); }, steps(n, pointer) {
+  cancelAnimationFrame(raf); if (pointer) dispatchEvent(new PointerEvent("pointermove", { clientX: pointer[0], clientY: pointer[1] }));
+  for (let i = 0; i < n; i++) { last -= 0; tick(last + 1000 / 60); last += 1000 / 60; }
+} };
+</script>
+</body></html>
