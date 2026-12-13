@@ -20,8 +20,8 @@ import urllib.request
 
 APP = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__)
 EXE = os.path.join(APP, "Contents", "MacOS", "Lumen")
-FIRST_START = 600                       # seconds: the first launch downloads Python
-START = 60
+FIRST_START = int(os.environ.get("LAUNCHER_FIRST_START", 600))     # seconds: the first launch downloads Python
+START = int(os.environ.get("LAUNCHER_START", 60))                  # (launcher_selftest.py shortens both)
 
 
 RUNNING = []                            # the app opened last, quit if a check fails
