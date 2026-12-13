@@ -28,7 +28,7 @@ The folder is an ordinary folder on your computer. A folder that already holds M
 You need macOS and Python 3 (the one that comes with the system is fine). Nothing else to install.
 
 ```
-git clone https://github.com/ooo07q/lumen.git ~/Lumen
+git clone https://github.com/ooo07q/lumen-app.git ~/Lumen
 python3 ~/Lumen/server.py --open
 ```
 
