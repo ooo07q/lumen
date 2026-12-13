@@ -43,6 +43,9 @@ python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos
 ```
 
 The launcher test downloads Python into a fresh temporary data folder, so it needs the network.
+`python3 src-tauri/scripts/launcher_selftest.py` checks the launcher test itself against fake apps (no build, no
+network). CI (`.github/workflows/ci.yml`) runs the two checks, the self-test, the Mac build and the launcher test on
+pull requests and on `main`.
 
 ## Interface text
 

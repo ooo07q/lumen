@@ -1,0 +1,53 @@
+# Builds the Mac app and checks it from outside (spec #2, seam 2; ticket #5). Needs no Jev key and no test vault.
+name: CI
+
+on:
+  push:
+    branches: [main]                   # branches get their run from the pull request
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4          # ui_check runs tools/keys_test.js with node
+        with:
+          node-version: 24
+      - name: ui_check
+        run: python3 tools/ui_check.py
+      - name: i18n_check
+        run: python3 tools/i18n_check.py
+
+  launcher-macos:
+    runs-on: macos-latest                    # Apple Silicon
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "2.13.1" --locked
+      - name: Build Lumen.app
+        working-directory: src-tauri
+        run: cargo tauri build
+      - name: Launcher test (empty vault, fresh app data; closes with SIGTERM, the app's window-close path)
+        run: python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos/Lumen.app
+      - name: The launcher test tells a good app from a broken one
+        if: ${{ !cancelled() }}
+        # The fakes run server.py with the app's own Python (3.12 from the bundled uv). The runner's python.org
+        # 3.12 takes so long to start listening here that the server never answers in time.
+        run: |
+          UV=src-tauri/binaries/uv-aarch64-apple-darwin
+          $UV python install 3.12
+          "$($UV python find --managed-python 3.12)" src-tauri/scripts/launcher_selftest.py

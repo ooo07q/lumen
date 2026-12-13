@@ -20,8 +20,8 @@ import urllib.request
 
 APP = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__)
 EXE = os.path.join(APP, "Contents", "MacOS", "Lumen")
-FIRST_START = 600                       # seconds: the first launch downloads Python
-START = 60
+FIRST_START = int(os.environ.get("LAUNCHER_FIRST_START", 600))     # seconds: the first launch downloads Python
+START = int(os.environ.get("LAUNCHER_START", 60))                  # (launcher_selftest.py shortens both)
 
 
 RUNNING = []                            # the app opened last, quit if a check fails
@@ -39,14 +39,18 @@ def fail(msg):
     sys.exit(1)
 
 
+LAST_ERROR = []                         # why the last check that failed failed, for the timeout message
+
+
 def wait(cond, secs, what):
     end = time.time() + secs
+    LAST_ERROR[:] = []
     while time.time() < end:
         v = cond()
         if v:
             return v
         time.sleep(0.5)
-    fail("timed out waiting for " + what)
+    fail("timed out waiting for " + what + (" (last: %s)" % LAST_ERROR[0] if LAST_ERROR else ""))
 
 
 def saved_port(data):
@@ -59,8 +63,11 @@ def saved_port(data):
 def answers(port):
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=2) as r:
+            if r.status != 200:
+                LAST_ERROR[:] = ["HTTP %d" % r.status]
             return r.status == 200
-    except OSError:
+    except OSError as e:
+        LAST_ERROR[:] = [repr(e)]
         return False
 
 
@@ -147,7 +154,7 @@ def main():
     with open(os.path.join(data, "settings.json"), "w") as f:
         json.dump({"vaults": [{"path": vault, "opened": time.time()}]}, f)
     env = dict(os.environ, LUMEN_APP_DIR=data)
-    print("app data: " + data)
+    print("app data: " + data)                      # launcher_selftest.py reads this line
 
     p, port = open_app(env, FIRST_START)
     print("ok  1. the server answers on the saved port %d" % port)
