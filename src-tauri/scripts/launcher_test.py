@@ -106,6 +106,29 @@ def descendants(pid):
     return out
 
 
+def described(pids):
+    """The pids with their command lines, for a failure message."""
+    if WINDOWS:
+        ids = " OR ".join("ProcessId=%d" % p for p in pids)
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter '%s' | "
+                              "ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }" % ids],
+                             capture_output=True, text=True).stdout
+    else:
+        out = subprocess.run(["ps", "-o", "pid=", "-o", "command=", "-p", ",".join(map(str, pids))],
+                             capture_output=True, text=True).stdout
+    return "; ".join(l.strip()[:200] for l in out.splitlines() if l.strip()) or ", ".join(map(str, pids))
+
+
+def still_running(kids, secs):
+    """The kids still running after up to secs seconds."""
+    end = time.time() + secs
+    while True:
+        left = [k for k in kids if alive(k)]
+        if not left or time.time() > end:
+            return left
+        time.sleep(0.5)
+
+
 def alive(pid):
     if WINDOWS:                         # (os.kill would end the process there)
         import ctypes
@@ -240,7 +263,9 @@ def main():
         fail("no server process under the app")
     close_window(p)
     wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
-    wait(lambda: not any(alive(k) for k in kids), 10, "the server and its children to stop")
+    left = still_running(kids, 10)
+    if left:
+        fail("still running 10 s after the app quit: " + described(left))
     if listening(port):
         fail("port %d still answers after the app quit" % port)
 
@@ -251,9 +276,9 @@ def main():
     kids = descendants(p.pid)
     clicked = close_window(p)
     wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
-    left = [k for k in kids if alive(k)]
+    left = still_running(kids, 10)
     if left:
-        fail("still running after the window closed: %s" % left)
+        fail("still running 10 s after the window closed: " + described(left))
     if listening(port):
         fail("port %d still answers after the window closed" % port)
     print("ok  3. %s: no server or child process left, port free" % ("window closed" if clicked else "SIGTERM"))

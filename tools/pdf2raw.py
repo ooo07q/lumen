@@ -754,7 +754,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
 def main():
     # The PDF libraries print notices straight to the terminal (some only at exit).
     # Send all of that to /dev/null and keep a private handle for this script's own lines.
-    out = os.fdopen(os.dup(1), "w", buffering=1)
+    out = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")     # (PYTHONIOENCODING doesn't reach this one)
     null = os.open(os.devnull, os.O_WRONLY)
     os.dup2(null, 1)
     os.dup2(null, 2)
