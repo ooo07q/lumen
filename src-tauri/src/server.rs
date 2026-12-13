@@ -95,6 +95,10 @@ impl Server {
         cmd.arg(res.join("server.py")).args(["--port", &port.to_string()]).current_dir(res)
             .env("PYTHONDONTWRITEBYTECODE", "1").env("PYTHONUNBUFFERED", "1")
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log_file(data)?);
+        if cfg!(windows) {
+            // UTF-8 pipes and files, not the code page (lines() below stops at bytes that aren't UTF-8)
+            cmd.env("PYTHONUTF8", "1");
+        }
         own_group(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| format!("starting server.py: {e}"))?;
         let out = child.stdout.take().unwrap();

@@ -2594,7 +2594,8 @@ def pdf_tool():
     """The tool PDFs are converted with (uv, which fetches the converter the first time): Lumen's own copy in the
     app data folder, else one the user has. "" when there is none."""
     import shutil
-    for p in (os.path.join(APP, "bin", "uv"), shutil.which("uv") or "", os.path.expanduser("~/.local/bin/uv")):
+    for p in connect.exe_places((os.path.join(APP, "bin", "uv"), shutil.which("uv") or "",
+                                 os.path.expanduser("~/.local/bin/uv"))):
         if p and os.path.exists(p):
             os.environ["LUMEN_UV"] = p
             return p
@@ -2620,7 +2621,7 @@ def api_pdf_setup(body):
         try:
             env = dict(os.environ, UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
             r = subprocess.run(["/bin/sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env,
-                               capture_output=True, text=True, timeout=600)
+                               capture_output=True, **connect.UTF8, timeout=600)
             if not pdf_tool():
                 raise RuntimeError((r.stderr or r.stdout or "").strip()[-300:] or "安裝沒有完成")
             _PDFSETUP["status"] = "idle"
@@ -2652,11 +2653,11 @@ def background_tidy(force=False):
     tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools")
     cmd = [sys.executable, os.path.join(tools, "jev.py"), "triage"] if has_jev() else \
           [sys.executable, os.path.join(tools, "wiki.py"), "status", "-n", "0"]
-    env = dict(os.environ)                     # LUMEN_VAULT / LUMEN_DATA of the vault open now
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")    # LUMEN_VAULT / LUMEN_DATA of the vault open now; UTF-8 output
 
     def run():
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, env=env)
+            r = subprocess.run(cmd, capture_output=True, **connect.UTF8, timeout=3600, env=env)
             _BG["out"] = ((r.stdout or "") + (r.stderr or ""))[-3000:]
         except Exception as e:                 # noqa: BLE001 - the list says it couldn't rank; nothing else depends on it
             _BG["out"] = str(e)
@@ -3787,7 +3788,7 @@ def api_clip_summary(body):
     try:
         cwd = os.path.join(APP, "agent")              # an empty folder: no CLAUDE.md, no project settings
         os.makedirs(cwd, exist_ok=True)
-        r = subprocess.run(cmd, input=words, capture_output=True, text=True, timeout=180, cwd=cwd)
+        r = subprocess.run(cmd, input=words, capture_output=True, **connect.UTF8, timeout=180, cwd=cwd)
     except subprocess.TimeoutExpired:
         return 400, {"error": "摘要寫太久，先保留影片原本的說明。"}
     out = re.sub(r"\s+", " ", (r.stdout or "").strip())
@@ -4073,8 +4074,9 @@ AI_JOBS = {}
 
 def claude_bin():
     import shutil
-    for c in (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"), "/opt/homebrew/bin/claude",
-              "/usr/local/bin/claude", os.path.expanduser("~/.claude/local/claude")):
+    for c in connect.exe_places((shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"),
+                                 "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
+                                 os.path.expanduser("~/.claude/local/claude"))):
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
     return None
@@ -5219,6 +5221,11 @@ def agent_facts(job):
 MCP_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "agent_mcp.py")
 
 
+# What Python needs on Windows (random numbers and sockets need SYSTEMROOT; ~ is USERPROFILE; temp files, app data)
+MCP_ENV_WINDOWS = ("SYSTEMROOT", "WINDIR", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "TEMP",
+                   "TMP", "COMSPEC", "PATHEXT") if os.name == "nt" else ()
+
+
 def mcp_env(job, phase):
     """The app's tool server for this run. Modes: "agent" (Claude Code's own Read/Glob/Grep/Edit/Write, held to
     the vault by its permission rules, plus these tools), "app" (these tools only: they read and write files
@@ -5229,10 +5236,11 @@ def mcp_env(job, phase):
            "LUMEN_AGENT_FILES": "1" if job["mode"] == "app" else "0",
            "LUMEN_AGENT_WHOLE": "1" if job.get("whole") else "0", "PYTHONIOENCODING": "utf-8",
            "LUMEN_AGENT_NOTE": job.get("path") or "", "LUMEN_AGENT_PART": (job.get("part") or {}).get("lines", "")}
-    for k in ("TYPESAFE_API_KEY", "HOME", "PATH", "LUMEN_READ_WHOLE"):
+    for k in ("TYPESAFE_API_KEY", "HOME", "PATH", "LUMEN_READ_WHOLE") + MCP_ENV_WINDOWS:
         if os.environ.get(k):
             env[k] = os.environ[k]
     return env
+
 
 
 def agent_cmd(job, phase):
@@ -7463,7 +7471,8 @@ def main():
         raise KeyboardInterrupt
     import signal
     signal.signal(signal.SIGTERM, quit_now)
-    signal.signal(signal.SIGHUP, quit_now)
+    if hasattr(signal, "SIGHUP"):                       # Windows has no SIGHUP: registering it crashed the start
+        signal.signal(signal.SIGHUP, quit_now)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

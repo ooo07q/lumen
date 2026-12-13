@@ -78,12 +78,26 @@ def http(url, data=None, headers=None, form=False, timeout=30):
 
 # ------------------------------------------------------------------ Claude (through Claude Code)
 
+# Text pipes to other programs: UTF-8 on every system (Windows would read them in its own code page).
+UTF8 = {"text": True, "encoding": "utf-8"}
+
+
+def exe_places(places):
+    """The places a tool may be at; on Windows each one's .exe name comes first (tools there have it)."""
+    out = []
+    for p in places:
+        if p and os.name == "nt" and not p.lower().endswith(".exe"):
+            out.append(p + ".exe")
+        out.append(p)
+    return out
+
+
 def claude_bin():
     places = (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"), "/opt/homebrew/bin/claude",
               "/usr/local/bin/claude", os.path.expanduser("~/.claude/local/claude"))
     if os.environ.get("LUMEN_CLAUDE_PATHS") is not None:      # tests: only these places (a computer without Claude)
-        places = [os.path.expanduser(x) for x in os.environ["LUMEN_CLAUDE_PATHS"].split(":") if x]
-    for c in places:
+        places = [os.path.expanduser(x) for x in os.environ["LUMEN_CLAUDE_PATHS"].split(os.pathsep) if x]
+    for c in exe_places(places):
         if c and os.path.isfile(c) and os.access(c, os.X_OK):
             return c
     return None
@@ -145,7 +159,7 @@ def fable_now():
     if time.time() - _FABLE["at"] < 30:
         return _FABLE["ok"]
     try:
-        s = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, text=True, timeout=30)
+        s = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, **UTF8, timeout=30)
         ok = fable_allowed(json.loads(s.stdout or "{}"))
     except Exception:                                   # noqa: BLE001
         ok = False
@@ -167,9 +181,9 @@ def claude_status():
     out = {"installed": bool(exe), "logged_in": False, "fable": False, "fable_extra": False}
     if exe:
         try:
-            v = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=20)
+            v = subprocess.run([exe, "--version"], capture_output=True, **UTF8, timeout=20)
             out["version"] = v.stdout.strip().split(" ")[0]
-            s = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, text=True, timeout=30)
+            s = subprocess.run([exe, "auth", "status", "--json"], capture_output=True, **UTF8, timeout=30)
             d = json.loads(s.stdout or "{}")
             out.update({"logged_in": bool(d.get("loggedIn")), "method": d.get("authMethod"),
                         "plan": d.get("subscriptionType") or d.get("planTier"), "expires": d.get("loginExpiresAt")})
@@ -249,7 +263,7 @@ def _curl_home():
     same server, same checksum check. Returns the folder for CURL_HOME, or None to leave curl as it is."""
     plat = "darwin-arm64" if os.uname().machine == "arm64" else "darwin-x64"
     try:
-        ver = subprocess.run(["curl", "-fsSL", "-m", "10", RELEASES + "/latest"], capture_output=True, text=True,
+        ver = subprocess.run(["curl", "-fsSL", "-m", "10", RELEASES + "/latest"], capture_output=True, **UTF8,
                              timeout=15).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -260,7 +274,7 @@ def _curl_home():
     def speed(flag):        # bytes in 3 seconds, one after the other: the first MB come fast on either route
         try:
             r = subprocess.run(["curl", flag, "-s", "-o", "/dev/null", "-r", "0-99999999", "-m", "3",
-                                "-w", "%{size_download}", url], capture_output=True, text=True, timeout=8)
+                                "-w", "%{size_download}", url], capture_output=True, **UTF8, timeout=8)
             return float(r.stdout or 0) / 3
         except (OSError, subprocess.TimeoutExpired, ValueError):
             return 0.0
@@ -290,7 +304,7 @@ def _install():
         if ch:
             env["CURL_HOME"] = ch
         p = subprocess.Popen(["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **UTF8,
                              start_new_session=True, env=env)
         j["proc"] = p
         for line in p.stdout:
