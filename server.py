@@ -305,7 +305,9 @@ def open_vault(path):
             NOTE_INDEX.clear()                                      # the notes of the vault before
         warm_notes()                                                # the search list's index of your notes
         _BG["last"] = 0.0
-        threading.Timer(3, background_tidy, kwargs={"force": True}).start()   # new PDFs, notes to rank
+        tidy = threading.Timer(3, background_tidy, kwargs={"force": True})   # new PDFs, notes to rank
+        tidy.daemon = True                                          # quitting within 3s doesn't wait for it, or start it
+        tidy.start()
         zh_keywords_nowait()                                              # and the Chinese keyword table (search)
         if os.environ.get("LUMEN_NO_RECENT"):                        # tests: a test copy stays out of the user's vault list
             return

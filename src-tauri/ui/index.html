@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- What the Lumen window shows until the server answers. The shell calls say("download") or say("failed"). -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Lumen</title>
+<style>
+  /* Fixed colours on purpose: this page shows before the server, so the theme tokens of static/style.css aren't
+     there yet. These are its default light and dark --bg and --muted; keep them in step. */
+  :root { --bg: #fbfaf7; --muted: #736e65; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1b1a18; --muted: #9a958a; } }
+  html, body { height: 100%; margin: 0; background: var(--bg); }
+  body { display: flex; align-items: center; justify-content: center; font: 14px/1.5 -apple-system, "PingFang TC", "Segoe UI", "Microsoft JhengHei", sans-serif; color: var(--muted); cursor: default; user-select: none; -webkit-user-select: none; }
+  #line { max-width: 32em; padding: 0 24px; text-align: center; opacity: 0; transition: opacity 240ms ease-out; }
+  #line.on { opacity: 1; }
+</style>
+</head>
+<body>
+<p id="line" role="status"></p>
+<script>
+  // Outside static/i18n-*.js (the page loads before the server), so i18n_check doesn't see these. zh-CN is the
+  // zh-TW line through tools/t2s_chars.json, as static/i18n.js does it. The language is the system's: Lumen's own
+  // language setting lives in the server origin's storage, which this page can't read.
+  const WORDS = {
+    "zh-TW": { download: "第一次開啟要先下載 Lumen 需要的檔案，請保持網路連接。", failed: "Lumen 沒有順利開啟，請關閉後再開啟一次。" },
+    "zh-CN": { download: "第一次开启要先下载 Lumen 需要的档案，请保持网路连接。", failed: "Lumen 没有顺利开启，请关闭后再开启一次。" },
+    en: { download: "The first time it opens, Lumen downloads the files it needs, so please stay online.", failed: "Lumen didn't start, so close it and open it again." },
+    ja: { download: "初回は Lumen に必要なファイルをダウンロードするので、ネットワークに接続したままにしてください。", failed: "Lumen を開けなかったので、閉じてからもう一度開いてください。" },
+    ko: { download: "처음 열 때 Lumen에 필요한 파일을 내려받으니 네트워크 연결을 유지해 주세요.", failed: "Lumen을 열지 못했으니 닫은 뒤 다시 열어 주세요." },
+  };
+  function lang() {
+    for (const l of navigator.languages || [navigator.language || ""]) {
+      if (/^zh-(TW|HK|MO|Hant)/i.test(l)) return "zh-TW";
+      if (/^zh/i.test(l)) return "zh-CN";
+      if (WORDS[l.slice(0, 2)]) return l.slice(0, 2);
+    }
+    return "en";
+  }
+  function say(what) {
+    const el = document.getElementById("line");
+    el.textContent = WORDS[lang()][what] || "";
+    el.classList.add("on");
+  }
+</script>
+</body>
+</html>
