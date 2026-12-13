@@ -39,14 +39,18 @@ def fail(msg):
     sys.exit(1)
 
 
+LAST_ERROR = []                         # why the last check that failed failed, for the timeout message
+
+
 def wait(cond, secs, what):
     end = time.time() + secs
+    LAST_ERROR[:] = []
     while time.time() < end:
         v = cond()
         if v:
             return v
         time.sleep(0.5)
-    fail("timed out waiting for " + what)
+    fail("timed out waiting for " + what + (" (last: %s)" % LAST_ERROR[0] if LAST_ERROR else ""))
 
 
 def saved_port(data):
@@ -59,8 +63,11 @@ def saved_port(data):
 def answers(port):
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=2) as r:
+            if r.status != 200:
+                LAST_ERROR[:] = ["HTTP %d" % r.status]
             return r.status == 200
-    except OSError:
+    except OSError as e:
+        LAST_ERROR[:] = [repr(e)]
         return False
 
 
