@@ -32,8 +32,6 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: The launcher test tells a good app from a broken one
-        run: python3 src-tauri/scripts/launcher_selftest.py
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -45,3 +43,10 @@ jobs:
         run: cargo tauri build
       - name: Launcher test (empty vault, fresh app data; closes with SIGTERM, the app's window-close path)
         run: python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos/Lumen.app
+      - uses: actions/setup-python@v5        # the self-test's fakes run server.py; the app's Python is 3.12
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.12"
+      - name: The launcher test tells a good app from a broken one
+        if: ${{ !cancelled() }}
+        run: python src-tauri/scripts/launcher_selftest.py
