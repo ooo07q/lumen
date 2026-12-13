@@ -8,7 +8,7 @@ For each PDF that no raw note points to yet (frontmatter `pdf:`):
 1. Metadata: DOI or arXiv id from the first pages → Crossref / arXiv API (title, authors, date,
    abstract). Falls back to the PDF's own metadata, then the file name.
 2. Convert with pymupdf4llm, page by page, without running headers/footers.
-   - `<!-- p.N -->` marks the start of every page (invisible in Obsidian's reading view).
+   - `<!-- p.N -->` marks the start of every page (an HTML comment, hidden when the note is shown).
    - Figures go to raw/assets/<title>/<Author><Year>-p<page>-<n>.png and are linked as ![[name]].
      Tiny images (logos, icons) are dropped.
    - Hyphenated line breaks are joined. References are kept.
@@ -33,7 +33,7 @@ For each PDF that no raw note points to yet (frontmatter `pdf:`):
 
 Prints one line per PDF.
 """
-import argparse, contextlib, datetime, glob, html, io, json, os, re, subprocess, sys, unicodedata
+import argparse, contextlib, datetime, glob, html, io, json, os, re, shutil, subprocess, sys, unicodedata
 import xml.etree.ElementTree as ET
 
 import pymupdf
@@ -45,30 +45,18 @@ VAULT = os.path.abspath(os.path.expanduser(os.environ.get("LUMEN_VAULT")
 RAW = os.path.join(VAULT, "raw") if os.path.isdir(os.path.join(VAULT, "raw")) else VAULT    # as wiki.py
 DATA = os.path.abspath(os.environ.get("LUMEN_DATA") or (os.path.join(VAULT, "tools") if os.path.isdir(os.path.join(VAULT, "tools"))
                                                         else os.path.join(VAULT, ".lumen")))
-def attachment_folder():
-    """Where attachments go: Obsidian's "attachment folder" setting when it names a folder inside the notes, else
-    <notes>/Attachments/ (<notes>/assets/ in the raw/ layout or where a vault already has one). PDFs are looked
-    for in every attachment folder."""
-    try:
-        f = json.load(open(os.path.join(VAULT, ".obsidian", "app.json"), encoding="utf-8")).get("attachmentFolderPath")
-    except (OSError, ValueError, AttributeError):
-        f = None
-    if isinstance(f, str) and f and not f.startswith(".") and f.strip("/ "):
-        full = os.path.normpath(os.path.join(VAULT, f.strip("/ ")))
-        if full == RAW or full.startswith(RAW + os.sep):
-            return full
-    if RAW != VAULT or os.path.isdir(os.path.join(RAW, "assets")):   # the raw/ layout, or a vault already using assets/
-        return os.path.join(RAW, "assets")
-    return os.path.join(RAW, "Attachments")
-
-
-ATTACH = attachment_folder()
-ATTACH_DIRS = sorted({ATTACH} | ({os.path.join(RAW, "assets")} if os.path.isdir(os.path.join(RAW, "assets")) else set()))
-PDF_DIRS = [d for d in ATTACH_DIRS if not any(d.startswith(o + os.sep) for o in ATTACH_DIRS)]   # PDFs anywhere under these
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wiki                                     # the same vault (LUMEN_VAULT, else this tools/ folder's)
+ATTACH, ATTACH_DIRS, PDF_DIRS = wiki.ATTACH, wiki.ATTACH_DIRS, wiki.PDF_DIRS   # PDFs anywhere under PDF_DIRS
 IMG_DIR = ATTACH                                # figures: <attachments>/<note title>/
 TODAY = datetime.date.today().isoformat()
 SKIPPED = os.path.join(DATA, ".pdf2raw_skipped.json")   # PDFs that could not be converted
 CHAPTERS_DIR = os.path.join(DATA, "chapters")            # hand-written chapter lists (books without an outline)
+# What reading a PDF found (its pages' text and pictures, or what OCR read, and the metadata found online), kept by the
+# PDF's content, so the same PDF again (its note deleted, the PDF added a second time, a run cut short) is not read
+# again. Only in Lumen's app data folder ($LUMEN_DATA), never in the notes; the newest CACHE_KEEP PDFs are kept.
+CACHE_DIR = os.path.join(os.environ["LUMEN_DATA"], "pdf-cache") if os.environ.get("LUMEN_DATA") else None
+CACHE_KEEP = 40
 
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\"<>\])]+)", re.I)
 ARXIV_RE = re.compile(r"arXiv:\s*(\d{4}\.\d{4,5})(v\d+)?", re.I)
@@ -174,17 +162,21 @@ def arxiv(aid):
             "url": f"https://arxiv.org/abs/{aid}", "type": "preprint"}
 
 
-def pdf_date(s):
-    m = re.match(r"D:(\d{4})(\d{2})(\d{2})", s or "")
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
-
-
-def metadata(doc, first_text):
+def online(doc):
+    """The metadata Crossref or arXiv have for the PDF's DOI / arXiv id, or None."""
     doi, aid = ids_from(doc)
     meta = (crossref(doi) if doi else None) or (arxiv(aid) if aid else None)
     if meta:
         meta["id"] = doi or aid
+    return meta
+
+
+def metadata(doc, first_text, found=None):
+    """found: what online() gave (when it was asked before); else it is asked now."""
+    meta = found or online(doc)
+    if meta:
         return meta
+    doi, aid = ids_from(doc)
     pm = doc.metadata
     h1 = re.search(r"^#\s+(.+)$", first_text, re.M)
     title = (pm.get("title") or "").strip() or (re.sub(r"[*_]", "", h1.group(1)).strip() if h1 else "") \
@@ -209,8 +201,10 @@ def short_id(meta):
 
 
 def convert(doc):
-    tmp = os.path.join(IMG_DIR, ".pdf2raw_tmp")
-    os.makedirs(tmp, exist_ok=True)
+    # pymupdf4llm turns spaces in image_path into "_" and then cannot find its own images (a vault named
+    # a test vault failed every PDF with pictures, 2026-12-09): a temporary folder with no spaces
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="pdf2raw_")
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         chunks = pymupdf4llm.to_markdown(doc, page_chunks=True, write_images=True, image_path=tmp,
                                          header=False, footer=False, show_progress=False)
@@ -476,7 +470,7 @@ def place_images(pages, tmp, folder, sid, dry):
             kept += 1
             if not dry:
                 os.makedirs(folder, exist_ok=True)
-                os.replace(src, os.path.join(folder, name))
+                shutil.move(src, os.path.join(folder, name))   # the temporary folder may be on another disk
             return f"![[{name}]]"
 
         out.append((pno, re.sub(r"!\[[^\]]*\]\(([^)]+)\)", sub, text)))
@@ -563,6 +557,61 @@ def rename_pdf(pdf, name, dry, out_dir):
     return new
 
 
+# ---------- what reading a PDF found, kept by its content ----------
+
+def cache_key(pdf, force_ocr):
+    import hashlib
+    h = hashlib.sha256()
+    with open(pdf, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()[:40] + ("-ocr" if force_ocr else "")
+
+
+def cache_get(key):
+    """{pages, langs, skip, meta} and a temporary folder with its pictures, or (None, None)."""
+    if not CACHE_DIR:
+        return None, None
+    d = os.path.join(CACHE_DIR, key)
+    try:
+        got = json.load(open(os.path.join(d, "read.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="pdf2raw_")
+    for f in glob.glob(os.path.join(d, "img", "*")):
+        shutil.copy(f, tmp)
+    os.utime(d)
+    got["pages"] = [tuple(x) for x in got["pages"]]
+    return got, tmp
+
+
+def cache_put(key, pages, tmp, langs, skip, meta):
+    """Keeps what was read (pictures copied from tmp, before they are moved into the notes); drops the oldest beyond
+    CACHE_KEEP. A cache that can't be written is only a slower next time."""
+    if not CACHE_DIR:
+        return
+    try:
+        part = os.path.join(CACHE_DIR, key + ".part")
+        shutil.rmtree(part, ignore_errors=True)
+        os.makedirs(os.path.join(part, "img"))
+        if tmp:
+            for f in glob.glob(os.path.join(tmp, "*")):
+                shutil.copy(f, os.path.join(part, "img"))
+            pages = [(n, re.sub(r"(!\[[^\]]*\]\()[^)]*/([^/)]*\))", r"\1\2", t)) for n, t in pages]   # pictures by name: found in a new folder later
+        with open(os.path.join(part, "read.json"), "w", encoding="utf-8") as f:
+            json.dump({"pages": pages, "langs": langs, "skip": skip, "meta": meta}, f, ensure_ascii=False)
+        d = os.path.join(CACHE_DIR, key)
+        shutil.rmtree(d, ignore_errors=True)
+        os.rename(part, d)
+        old = sorted((e for e in os.scandir(CACHE_DIR) if e.is_dir() and not e.name.endswith(".part")),
+                     key=lambda e: e.stat().st_mtime, reverse=True)[CACHE_KEEP:]
+        for e in old:
+            shutil.rmtree(e.path, ignore_errors=True)
+    except OSError:
+        pass
+
+
 # ---------- main ----------
 
 BOPOMOFO = re.compile(r"[ㄅ-ㄩˇˋˊ˙]")
@@ -584,6 +633,11 @@ def unreadable(text):
 def process(pdf, dry, out_dir, force_ocr=False):
     rel_pdf = os.path.relpath(pdf, VAULT)
     doc = pymupdf.open(pdf)
+    key = cache_key(pdf, force_ocr) if CACHE_DIR else None
+    got, tmp = cache_get(key) if key else (None, None)
+    if got:
+        return write_notes(pdf, rel_pdf, doc, dry, out_dir, got["pages"], tmp, (got["pages"], got["langs"]) if got["langs"] else None,
+                           got["skip"], got["meta"], key)
     chunks, tmp = convert(doc)
     pages = [(c["metadata"].get("page_number") or i + 1, c["text"]) for i, c in enumerate(chunks)]
     plain = [re.sub(r"!\[[^\]]*\]\([^)]*\)|\s", "", t) for _, t in pages]
@@ -605,12 +659,29 @@ def process(pdf, dry, out_dir, force_ocr=False):
         ok = ocr and sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) >= 150 * max(1, doc.page_count) * 0.3
         if not ok:
             why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr else "; OCR unavailable")
-            if not dry and not out_dir and os.path.abspath(os.path.join(VAULT, rel_pdf)).startswith(RAW + os.sep):
-                remember_skip(rel_pdf, why)
-            return f"skip  {os.path.basename(pdf)}: {why}; not converted"
+            if ocr and key:                 # OCR missing for now: not kept, so it is tried again once there
+                cache_put(key, [], None, None, why, None)
+            return write_notes(pdf, rel_pdf, doc, dry, out_dir, [], None, None, why, None, None)
         pages, langs = ocr
+        tmp = None
+    found = online(doc)
+    if key:
+        cache_put(key, pages, tmp, ocr[1] if ocr else None, None, found)
+    return write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, None, found, None)
 
-    meta = metadata(doc, pages[0][1] if pages else "")
+
+def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, cached):
+    """The notes from what reading the PDF found (pages, pictures in tmp, OCR's (pages, languages)); `skip`: why it
+    can't be converted. meta: what online() found, else None (then it is read from the PDF itself, which is quick)."""
+    if skip:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if not dry and not out_dir and os.path.abspath(os.path.join(VAULT, rel_pdf)).startswith(RAW + os.sep):
+            remember_skip(rel_pdf, skip)
+        return f"skip  {os.path.basename(pdf)}: {skip}; not converted"
+    if ocr:
+        langs = ocr[1]
+    meta = metadata(doc, pages[0][1] if pages else "", meta)
     manual = read_chapter_list(pdf)
     if manual:
         meta.update(manual[0])
@@ -674,6 +745,8 @@ def process(pdf, dry, out_dir, force_ocr=False):
         msg += "; wiki page relinked: " + ", ".join(relinked)
     if warns:
         msg += "; " + "; ".join(warns)
+    if cached:
+        msg += "; read before, not again"
     return msg + ")" + ("  [dry run]" if dry else "")
 
 

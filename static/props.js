@@ -7,7 +7,7 @@
 const Props = (() => {
   // friendly names for the common keys; any other key shows as written
   const LABEL = { title: "標題", tags: "標籤", tag: "標籤", aliases: "別名", alias: "別名", created: "建立日期", updated: "更新日期",
-    date: "日期", author: "作者", source: "來源", url: "網址", published: "發布日期", description: "說明", summary: "摘要",
+    date: "日期", author: "作者", source: "來源", url: "網址", published: "發佈日期", description: "說明", summary: "摘要",
     type: "類型", pdf: "PDF", pages: "頁碼", book: "書", ocr: "文字辨識", sources: "參考來源", cssclasses: "樣式",
     status: "狀態", rating: "評分", category: "分類", categories: "分類", ingested: "整理日期", kind: "種類" };
   const LISTY = /^(tags?|aliases|alias|sources|cssclasses|categories|not_aliases)$/;
@@ -136,13 +136,12 @@ const Props = (() => {
         if (st.raw) { const ta = box.querySelector(".pp-yaml"); if (ta && ta.value !== yaml(st.props)) { touch(); st.props = parse(ta.value).map(x => Object.assign(x, { dirty: true })); done(); } }
         st.raw = !st.raw; render(box); return;
       }
-      if (e.target.closest(".pp-new")) {
-        touch();
+      if (e.target.closest(".pp-new")) {                  // an empty row isn't a change: the note changes when its name is typed (input below)
         st.props.push({ key: "", kind: "text", value: "", dirty: true, isNew: true, lines: [] });
         render(box);
         const keys = box.querySelectorAll(".pp-key");
         if (keys.length) keys[keys.length - 1].focus();
-        done(); return;
+        return;
       }
       if (!p) return;
       if (e.target.closest(".pp-del")) { touch(); st.props.splice(+row.dataset.i, 1); render(box); done(); return; }
@@ -202,5 +201,5 @@ const Props = (() => {
     try { if (v === undefined) return localStorage.getItem("lumen.props-open") !== "0"; localStorage.setItem("lumen.props-open", v ? "1" : "0"); } catch (e) {}
     return true;
   }
-  return { mount, value, parse, yaml, label };
+  return { mount, value, parse };
 })();

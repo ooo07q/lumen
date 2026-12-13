@@ -39,11 +39,11 @@ style.css），沒有 React、沒有建置步驟、沒有 package.json。之後�
 - **嚴格審查**：`/ask-emil 這次改了屬性區和編輯器工具列，合併前我該依序跑哪些審查 skill？每個說明要找什麼。`
 - **修 bug／重構**：`/ask-emil 整個 app 感覺很慢，但不確定是動畫還是渲染，先用哪個 skill 找原因？`
 
-## emil-design-eng
-- **一般**：`/emil-design-eng make this button feel more responsive`
-- **Lumen**：`/emil-design-eng 〔背景〕 重做 static/style.css 的按鈕與側欄項目：按壓狀態、hover（只在有 hover 的裝置）、focus 樣式。附 Before／After／Why 表。`
-- **嚴格審查**：`/emil-design-eng 〔背景〕 審 static/style.css 和 static/app.js 的互動細節，不要改檔，列出每個問題的 Before／After／Why 與檔名:行號，依影響排序。`
-- **修 bug／重構**：`/emil-design-eng 〔背景〕 tooltip 每個都等 500ms 才出現，改成同一組裡第一個之後立刻出現，只改 tooltip 相關的程式。`
+## 流程 4：實作介面（不指定 skill）
+2026-12-09 起流程 4 不指定 skill，由 Claude 直接改。`emil-design-eng` 還裝著，只在你自己打 `/emil-design-eng` 時用。
+- **Lumen**：`〔背景〕 重做 static/style.css 的按鈕與側欄項目：按壓狀態、hover（只在有 hover 的裝置）、focus 樣式。附 Before／After／Why 表。`
+- **嚴格審查**：`〔背景〕 審 static/style.css 和 static/app.js 的互動細節，不要改檔，列出每個問題的 Before／After／Why 與檔名:行號，依影響排序。`
+- **修 bug／重構**：`〔背景〕 tooltip 每個都等 500ms 才出現，改成同一組裡第一個之後立刻出現，只改 tooltip 相關的程式。`
 
 ## animate
 - **一般**：`/animate animate this dropdown so it opens from the button`

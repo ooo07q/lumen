@@ -1,5 +1,4 @@
 /* the knowledge base as one map, asked from the top box */
-.nx .proto-picker.km-picker { display: none !important; } body.km-at .proto-picker.km-picker:not([hidden]) { display: flex !important; }
 body.nx.proto-home.proto-v3.km-at #search-form { display: block !important; visibility: visible !important; }
 body.km-at .view, body.km-at .center { overflow: hidden; } body.km-at .view { height: 100%; }
 body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: border-box; }
@@ -7,49 +6,141 @@ body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: bord
 .km svg.km-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .km-lines line { stroke: color-mix(in srgb, var(--text) 24%, var(--bg)); stroke-width: 1; } .km-lines line.on { stroke: var(--text); stroke-width: 1.5; }
 .km-n { position: absolute; left: 50%; top: 50%; will-change: transform, opacity; }
-.km-n > .km-b { transform: none; transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease; }
+/* a label's colour and opacity (a grey name turning to the text colour on hover, faint for Jev below 0.8, met or off under several
+   things) change over 150ms rather than at once (2026-12-12, the user); on the label itself, so a change both ways fades */
+.km-n > .km-b { transform: none; transition: transform 160ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms var(--ease-out), opacity 150ms var(--ease-out); }
 .km-b { display: block; width: max-content; max-width: var(--km-w, 190px); min-height: 30px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
 .km-b:is(:active, .pressed) { transform: scale(.97); }
 .km-n .km-k { color: var(--muted); font-size: 11px; margin-right: 6px; }
-.km-n.hit .km-b { border-color: var(--text); } .km-n.sel .km-b { background: var(--text); color: var(--bg); border-color: var(--text); } .km-n.sel .km-k { color: inherit; }
+.km-n.hit .km-b { border-color: var(--text); } .km-n.sel .km-b { background: var(--sel); color: var(--text); border-color: transparent; box-shadow: inset 0 0 0 1px var(--line); } .km-n.sel .km-k { color: var(--muted); }   /* chosen with the arrow keys: the chosen look of every list (vis.css 4); a fill is for 你在這裡 alone (圈點, 2026-12-11) */
 .km-n.ai .km-b, .km-n.note .km-b { background: var(--panel); }
 @media (hover: hover) and (pointer: fine) { .km-n:not(.sel) > .km-b:hover { background-color: var(--panel); border-color: var(--muted); } .km-n.ai:not(.sel) > .km-b:hover { background-color: var(--sel); } }
 .km-n.dot { z-index: 0; } .km-n.dot .km-b { width: 20px; min-height: 0; height: 20px; padding: 0; border: none; border-radius: 50%; background: none; display: grid; place-items: center; font-size: 0; }
 .km-n.dot .km-b::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); } .km-n:not(.dot) { z-index: 2; }
-.km-core { position: absolute; left: 50%; top: 50%; z-index: 3; width: min(400px, calc(100% - 32px)); box-sizing: border-box; padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-pop); will-change: transform; }
+.km-core { position: absolute; left: 50%; top: 50%; z-index: 3; width: min(400px, calc(100% - 32px)); box-sizing: border-box; padding: 18px 20px; border: 1px solid var(--line); border-radius: 24px; background: var(--panel); box-shadow: var(--shadow-pop); will-change: transform; }
 .km-core .lu-slot { position: absolute; left: 14px; bottom: 100%; width: 72px; height: 72px; margin-bottom: -6px; }
 .km-core .km-t { font-size: 12px; color: var(--muted); } .km-core h1 { margin: 2px 0 6px; font: 600 22px/1.3 var(--serif); overflow-wrap: anywhere; }
 .km-core p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.km-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; } .km-acts button { min-height: 30px; font-size: 13px; } .km-acts .cost { color: var(--muted); font-size: 12px; }
-.km-sug { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; min-height: 22px; } .km-sug .tier { margin-right: 6px; } .km-sug .km-acts { margin-top: 8px; }
+.km-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; } .km-acts button { min-height: 30px; font-size: 13px; }
+.km-sug { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-faint, var(--line)); font-size: 13px; line-height: 1.5; min-height: 22px; } .km-sug .tier { margin-right: 6px; font-size: inherit; vertical-align: baseline; }   /* Jev as large as the words beside it, on their line (the user, 2026-12-12) */ .km-sug .km-acts { margin-top: 8px; }
 .km-sug:empty { display: none; }
-.km-foot { position: absolute; left: 20px; bottom: 16px; z-index: 4; font-size: 12px; color: var(--muted); max-width: calc(50% - 210px); } .km-foot .ph-link { font-size: 12px; } .km-foot .cost { display: inline; margin-left: 6px; }
-.km-step { position: absolute; top: calc(100% + 4px); left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted); pointer-events: none; white-space: nowrap; }
-@media (max-width: 760px) { .km-b { --km-w: 130px; font-size: 12px; } .km-core { width: min(300px, calc(100% - 32px)); padding: 14px 16px; } .km-core p { -webkit-line-clamp: 2; } .km-core h1 { font-size: 18px; } .km-foot { max-width: none; right: 20px; bottom: 64px; } .km-core .lu-slot { width: 60px; height: 60px; } }
+.km-core.one-line .km-acts button[data-fit]:not(.wrap) { white-space: nowrap; overflow: hidden; min-width: 0; max-width: 100%; }   /* a window at its full size: each button on one line, the card's size unchanged (km.js fitBtn ends a long name in …); a smaller window wraps them as before */
+.km-sug .km-acts { max-width: 100%; }
+.km-sug > .km-acts:first-child { margin-top: 2px; }   /* only a button under the line: as far below it as the card's buttons stand above it (14 = 12 + 2; fit1 10 = 8 + 2) (the user, 2026-12-12) */
+/* between a map 760 and 660 wide the card and the names shrink a little with every pixel (km.js sets --kn from 0 to 1), so dragging the split's divider never makes them jump (2026-12-13, the user: 「這個動畫過度不順暢」) */
+.km-b { --km-w: calc(190px - 60px * var(--kn, 0)); font-size: calc(13px - 1px * var(--kn, 0)); }
+.km-core { width: min(calc(400px - 100px * var(--kn, 0)), calc(100% - 32px)); padding: calc(18px - 4px * var(--kn, 0)) calc(20px - 4px * var(--kn, 0)); } .km-core h1 { font-size: calc(22px - 4px * var(--kn, 0)); }
+@media (max-width: 760px) { /* the summary keeps its 3 lines: only a short map takes one away (fit3), so a narrower side does not make the card jump (2026-12-13) */ .km-core .lu-slot { width: 60px; height: 60px; } }
 .km-wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; }
 
-/* the comparison demo: three real maps side by side, drawn at half size, so everything in them is twice as large */
-.km-demo header.top, .km-demo body.km-at .proto-picker.km-picker.km-picker, .km-demo .km-foot, .km-demo .lu-slot, .km-demo #nx-job, .km-demo canvas, .km-demo .toast { display: none !important; }
-.km-demo .km-b { --km-w: 300px; font-size: 24px; padding: 9px 20px; border-radius: 26px; border-width: 2px; } .km-demo .km-n .km-k { font-size: 20px; } .km-demo .km-n.dot .km-b { padding: 0; border: none; } .km-demo .km-n.dot .km-b::before { width: 9px; height: 9px; }
-.km-demo .km-core { width: 500px; padding: 24px 28px; border-width: 2px; border-radius: 24px; } .km-demo .km-core h1 { font-size: 36px; } .km-demo .km-core .km-t { font-size: 20px; } .km-demo .km-core p, .km-demo .km-core > .km-acts { display: none; }
-.km-demo .km-sug { font-size: 22px; } .km-demo .km-sug button { font-size: 20px; min-height: 42px; padding: 0 16px; } .km-demo .km-sug .km-acts .cost, .km-demo .km-sug .tier { font-size: 18px; } .km-demo .km-lines line { stroke-width: 2; } .km-demo .km-lines line.on { stroke-width: 4; }
-/* the new three in the comparison demo: narrower names and card, so the columns fit the half-size frame */
-.km-demo-new .km-b { --km-w: 236px; padding: 8px 14px; } .km-demo-new .km-core { width: 400px; padding: 22px 26px; } .km-demo-new .km-core h1 { font-size: 34px; }
-
 /* the time line (km-thread.js) */
-.km.thread { container-type: size; } @container (max-height: 620px) { .km-core p { display: none; } } @container (max-height: 460px) { .km-core > .km-acts { display: none; } }
-.km-lines line.way { stroke: var(--text); stroke-width: 3; } .km-lines line.maybe { stroke: color-mix(in srgb, var(--text) 40%, var(--bg)); stroke-width: 1; } .km-lines line.via { stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 5; }
+.km.thread { container-type: size; } @container (max-height: 620px) { .km-core p { -webkit-line-clamp: 2; } }
+/* a short map: the card gives up a little at a time until it stands at the middle with nothing over the next step (km.js fit, 2026-12-12). Its two buttons always stay */
+.km-core.fit1 { padding: 12px 16px; } .km-core.fit1 h1 { margin: 0 0 4px; } .km-core.fit1 > .km-acts { margin-top: 10px; } .km-core.fit1 .km-sug { margin-top: 10px; padding-top: 8px; min-height: 0; }
+.km-core.fit2 .km-sug .km-acts { display: inline-flex; margin: 0 0 0 8px; vertical-align: middle; } .km-core.fit2 .km-sug .km-acts button { min-height: 26px; }
+.km-core.fit3 p { -webkit-line-clamp: 2; }
+.km-core.fit4 h1 { font-size: 18px; } .km-core.fit4 .km-t { font-size: 11px; } .km-core.fit4 .km-acts button { min-height: 26px; font-size: 12px; } .km-core.fit4 .km-sug { font-size: 12px; }
+.km-core.fit5 p { -webkit-line-clamp: 1; } .km-core.fit5 h1 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.km-core.fit6 p, .km-core.fit6 .km-t { display: none; }
+/* never taller than the map (2026-12-12, the user: 「AI 對話框不能跑到螢幕外面」): on a map shorter than even the smallest card, it stands in the middle and scrolls inside (km.js inside) */
+.km-core { max-height: calc(100% - 12px); overflow-y: auto; overscroll-behavior: contain; }
+/* a short strip (a top/bottom split, about 180px high; km-riff.js strip() uses the same size): a wide, low card, its words kept: the summary in two lines, Lumen's line in one (2026-12-08) */
+/* the card leaves 210px on each side for the lists and 補上 beside it (2026-12-13, the user: 「上下兩邊的時候，左邊的字不能完全消失」), narrowing with the map a pixel at a time, never under 340px */
+@container (max-height: 300px) and (min-width: 640px) { .km-core { width: min(600px, max(340px, calc(100% - 420px))); padding: 12px 18px; } .km-core h1 { font-size: 18px; margin: 0 0 4px; } .km-core .km-t { font-size: 11px; }
+  .km-core .km-sug { margin-top: 8px; padding-top: 8px; min-height: 0; } .km-core .km-sug .km-acts { display: inline-flex; margin: 0 0 0 8px; vertical-align: middle; } .km-core .km-sug .km-acts button { min-height: 26px; } }
 .km-n.step .km-b { border: 1.5px solid var(--text); font-weight: 500; } .km-n.now .km-b { background: var(--text); color: var(--bg); } .km-n.now .km-k { color: inherit; }
-.km-n.via .km-b { border: 1px dashed var(--muted); } .km-n.quiet .km-b { color: var(--muted); border-color: transparent; background: none; }
-.km-n.lead .km-b { --km-w: 340px; background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; min-height: 36px; } .km-n.lead .km-k { color: inherit; font-weight: 400; } .km-n.next1:not(.lead) .km-b { border-color: var(--text); }
-.km-n.say .km-b { --km-w: 300px; border: none; background: none; padding: 0; min-height: 0; border-radius: 4px; text-align: left; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.km-n.quiet .km-b { color: var(--muted); border-color: transparent; background: none; }
+.km-n.quiet.trail .km-b { background: var(--bg); }   /* the line between the pages you walked runs behind their names */
+/* 圈點 (2026-12-11, the user kept it from the marks demo): lines say only that two pages are linked, so the way you walked and
+   the pages passed on it are drawn as any line, neither thick nor dashed; a page you went to is grey with a filled circle before
+   it (.been: done), 你在這裡 the one filled pill, the page suggested next lifted (.lead, surface.css); Jev under 0.8 faint (.55) */
+.km-lines line.maybe { opacity: .55; }   /* way, via: the plain line (they were 3px, and 2px dashed) */
+.km-lines line.maybe2 { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
+.km-n.via .km-b { color: var(--muted); border: 1px solid transparent; background: var(--bg); }   /* 經過, 只有連結: its label says it */
+/* 圈點: a walked page has its dot, on 接著上次 (.trail) too, as the marks prototype had it (the user, 2026-12-12, undoing the same day's no-dot change) */
+.km-n.been .km-b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.km-n.now:is(.quiet, .trail, .step) .km-b { background: var(--text); color: var(--bg); border-color: var(--text); } .km-n.now .km-k { color: inherit; }
+.km-n.lead .km-b { --km-w: 340px; color: var(--text); font-weight: 600; min-height: 36px; } .km-n.lead .km-k { color: var(--muted); font-weight: 400; }   /* lifted (surface.css), not filled (圈點, 2026-12-11) */ .km-n.next1:not(.lead) .km-b { border-color: var(--text); }
+.km-n.say .km-b { --km-w: 300px; border: none; background: none; padding: 0; min-height: 0; border-radius: 4px; text-align: left; font-size: clamp(11px, calc(.55vw + 5px), 13px); line-height: 1.45; color: var(--muted); }
 .km-n.head { pointer-events: none; } .km-n.head .km-b { background: var(--bg); color: var(--text); font-weight: 600; padding: 2px 8px; }
-.km-demo .km-n.say .km-b { --km-w: 240px; font-size: 20px; } .km-demo .km-n.lead .km-b { --km-w: 440px; min-height: 52px; } .km-demo .km-lines line.way { stroke-width: 5; } .km-demo .km-lines line.via { stroke-width: 3; stroke-dasharray: 9 8; }
 
 /* 日記給誰看 */
 .j-sw { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 44px; padding: 8px 0; background: none; border: none; text-align: left; } .j-sw small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); font-weight: 400; white-space: normal; }
 .j-sw i { flex: none; width: 34px; height: 20px; border-radius: 10px; border: 1px solid var(--muted); position: relative; transition: background-color 150ms ease; } .j-sw i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
-.j-sw[aria-checked="true"] i { background: var(--accent); border-color: var(--accent); } .j-sw[aria-checked="true"] i::after { transform: translateX(14px); background: var(--bg); } .j-share p { font-size: 12px; margin: 4px 0 0; }
-.j-share { order: 10; } .j-share summary { font-size: 13px; color: var(--muted); cursor: pointer; padding: 6px 0; width: max-content; } #j-ask { order: 9; }
-.km-n.over .km-b { background: var(--bg); padding: 3px 6px; text-align: center; } .km-n.over .km-b { --km-w: 280px; } .km-demo .km-n.over .km-b { --km-w: 290px; font-size: 19px; } .km-n.say .km-b { background: var(--bg); } .km-demo .km-n.say .km-b { line-height: 1.35; }
-.km-n.lead.chain .km-b { --km-w: 280px; } .km-demo .km-n.lead.chain .km-b { --km-w: 270px; } .km-demo .km-n.say.over .km-b { --km-w: 290px; }
+.j-sw[aria-checked="true"] i { background: var(--accent); border-color: var(--accent); } .j-sw[aria-checked="true"] i::after { transform: translateX(14px); background: var(--bg); }
+#j-ask { order: 9; }
+.km-n.over .km-b { background: var(--bg); padding: 3px 6px; text-align: center; } .km-n.over .km-b { --km-w: 280px; } .km-n.say .km-b { background: var(--bg); }
+.km-n.lead.chain .km-b { --km-w: 280px; }
+.km-core.home > .km-acts { display: none; }   /* the home card is no page: nothing to open or ask yet */
+/* the question offered on the start screen: as wide as the main suggestion, but outlined, so the card stays the main thing (2026-12-03) */
+.km-n.ask .km-b { --km-w: 340px; min-height: 36px; }
+/* names and notes that wrap break into even lines, never one word alone on the last (2026-12-03) */
+.km-n:is(.quiet, .over, .step, .ask) .km-b { text-wrap: balance; } .km-n.say:not(.over) .km-b { text-wrap: pretty; }
+/* the grey names beside the home card when the room beside it is small (km.js home): smaller letters, then a narrower box */
+.km-n.fs12 .km-b, .km-n.say.fs12 .km-b { font-size: 12px; } .km-n.fs11 .km-b, .km-n.say.fs11 .km-b { font-size: 11px; padding-left: 6px; padding-right: 6px; }
+/* the small headings over the left list (2026-12-04): grey, smaller, centred over their names, not pressable */
+.km-n.say.cap .km-b { padding-top: 12px; text-align: center; font-size: 11px; color: var(--muted); letter-spacing: .02em; cursor: default; }
+/* the map's side headings (你常看的頁面, 和常看的頁面相近, 接著上次的頁面) take the theme's own colour, readable on light and dark (the user, 2026-12-12) */
+.km { --km-cap: var(--go-ink, var(--go)); }   /* themes.js moves the theme's colour toward the text only as far as 4.5:1 needs */
+.km-n.say.cap .km-b, .km-n.trail .km-k { color: var(--km-cap); font-weight: 500; }
+.km-n.now.trail .km-k { color: inherit; }
+/* a grey caption that belongs to no page (a heading, 「還有 N 頁」; km.js plain): words only, no hover, nothing to click (2026-12-06).
+   One that belongs to a page opens it, as its name does; on hover its words turn to the text colour (2026-12-10, the user: 「灰字說明要能點」) */
+.km-n.say.plain { pointer-events: none; } .km-n.say.plain .km-b { cursor: default; }
+@media (hover: hover) and (pointer: fine) { .km-n.say:not(.plain) > .km-b:hover { color: var(--text); } }
+/* Jev below 0.8 (km.js faint): the name is faint as well as its line, at .55 like .pal-row.weak and .as-weak (one look for faint everywhere); no words say so.
+   The lit next step, 你在這裡 and a chosen name keep their filled look (2026-12-10, the user on the decide page and after the demo) */
+.km-n.unsure:not(.lead, .now, .sel) > .km-b { opacity: .55; }
+.km-n.unsure2:not(.lead, .now, .sel) > .km-b { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
+/* the slot under the card (Jev 覺得最有幫助的頁面, .lead) keeps its lifted look and its label, but its page name follows Jev's tiers too (2026-12-13, the user) */
+.km-n.lead.unsure > .km-b .km-l { opacity: .55; } .km-n.lead.unsure2 > .km-b .km-l { opacity: .32; }
+/* several things (匯流, km-relate.js): what the line under the card says, the picture shows (2026-12-12, the user). A thing the card discusses is joined
+   to it by a solid line in the theme's colour and its name takes that colour; one Jev is not sure of is the same at .55 (.unsure, line.maybe);
+   one the card does not discuss stands faint, a plain grey name with no line */
+.km-lines line.meet { stroke: var(--go-line); stroke-width: 1.5; }
+.km-n.step.met:not(.now, .sel, .hit) > .km-b { color: var(--km-cap); border-color: var(--go-line); }
+.km-n.step.off:not(.now, .sel, .hit) > .km-b { color: var(--muted); font-weight: 400; background-color: var(--bg); border-color: var(--line); box-shadow: none; }
+
+/* the opening, once per page load (2026-12-06; timing measured frame by frame from the user's reference recording): the top bar
+   opens from the middle, 560ms, the + riding its right edge; the map blooms as one layer 120ms later, 420ms. Until the map's
+   first pages are there the bar waits hidden (lx-wait, set in index.html), so bar and map play in step. km.js starts it
+   (lx-in); home.js lets the bar show at once when the page opens on something other than the map. */
+html.lx-wait .top, html.lx-wait #nx-row { opacity: 0; }
+@keyframes lx-orb { from { width: 96px; translate: calc((var(--lx-w) - 96px) / 2) 0; opacity: .4; scale: .92; } }
+@keyframes lx-side { from { translate: calc((96px - var(--lx-w)) / 2) 0; opacity: .4; } }
+@keyframes lx-show { from { opacity: .4; scale: .92; } }
+@keyframes lx-bloom { from { opacity: 0; scale: .95; translate: 0 8px; } }
+html.lx-in { --lx-w: min(820px, calc(100vw - 32px)); }   /* the bar's own width (one.css), known before it is laid out */
+html.lx-in body.nx .top { overflow: hidden; white-space: nowrap; animation: lx-orb 560ms var(--ease-out) backwards; }
+html.lx-in body.nx #nx-row { animation: lx-side 560ms var(--ease-out) backwards; }
+@media (max-width: 760px) { html.lx-in body.nx .top, html.lx-in body.nx #nx-row { animation-name: lx-show; } }   /* two rows there: it only grows in */
+html.lx-in .km { transform-origin: 50% 50%; animation: lx-bloom 420ms var(--ease-out) 120ms backwards; }
+/* coming back to the map (from a note, the journal, a chat): the same bloom, without waiting for the bar, which is already there (2026-12-07) */
+.km.km-back { transform-origin: 50% 50%; animation: lx-bloom 420ms var(--ease-out) backwards; }
+
+/* no pages yet (km.js NX.brain): the card stands alone in the middle, arriving like a menu (2026-12-08, break-ui) */
+.km-empty .km-core { transform: translate(-50%, -50%); animation: km-empty-in 150ms var(--ease-out); } .km-empty .km-core.home > .km-acts { display: flex; }
+@keyframes km-empty-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.97); } }
+/* a side note that is one long link (a summary that is only a URL) breaks inside its width (2026-12-08, break-ui) */
+.km-n.say .km-b { overflow-wrap: anywhere; }
+/* a page's note under its name (a map with no room beside the card, km-relate.js) */
+.km-n.say.under .km-b { text-align: center; }
+/* a map both narrow and short (a small split, under 300px high): the card leaves out its summary, so it is never cut off (2026-12-09) */
+@container (max-height: 300px) and (max-width: 639.98px) { .km-core p { display: none; } }
+/* a map 440–600px wide (a narrow split, 2026-12-10): the card gives up width, 300px down to 220px, so the names and notes beside it keep
+   their room (km-relate.js SIDE); under 440px there is no room beside it anyway and the card is as before (its notes go under it) */
+@container (min-width: 440px) and (max-width: 599.98px) { .km .km-core { width: max(220px, min(300px, calc(100% - 240px))); } }
+/* names in a tight column (11px, km-relate.js / km.js home): a narrower inner margin, so a long English word fits whole, and a word breaks only when it is wider than the column (2026-12-10) */
+.km-n.quiet.fs11 .km-b { padding-left: 3px; padding-right: 3px; overflow-wrap: break-word; }
+/* a name's small label (你在這裡, 起點, 來源) stays in one piece; the name wraps after it (km.js face: <wbr>) (2026-12-10) */
+.km-n .km-k { word-break: keep-all; }
+/* the search under the line is not about the card's page: no frame, softer text and the search box's magnifier, so it reads apart
+   from 打開 and 請 … 說明 above (2026-12-13, the user: 「最下面的按鈕和上面兩個做一個視覺上的區分」); one symbol, one meaning: the magnifier is search */
+/* 搜尋全部 and 列出全部 (2026-12-13, the user: clearly apart from 打開 in fill and colour, in harmony with each theme's light and dark set; no magnifier):
+   a tonal capsule mixed from the theme's own colours: a little of its action colour (--go) over a text-tinted card, its words tinted the same way.
+   The shares are in vis.css (--tone-*), one set for light and one for dark, measured on every theme: words at least 4.5:1, the fill apart from the card. */
+.km-core .km-sug :is(button[data-km="full"], button[data-km="list"]) { text-align: left; border-color: transparent; padding-left: 12px;
+  background-color: color-mix(in srgb, var(--go) var(--tone-g), color-mix(in srgb, var(--text) var(--tone-t), var(--panel))); color: color-mix(in srgb, var(--go) var(--tone-f), var(--text));
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
+.km-core .km-sug :is(button[data-km="full"], button[data-km="list"]):is(:focus-visible, .pressed) { color: var(--text); background-color: color-mix(in srgb, var(--go) var(--tone-g), color-mix(in srgb, var(--text) calc(var(--tone-t) + 6%), var(--panel))); }
+@media (hover: hover) and (pointer: fine) { .km-core .km-sug :is(button[data-km="full"], button[data-km="list"]):hover { color: var(--text); background-color: color-mix(in srgb, var(--go) var(--tone-g), color-mix(in srgb, var(--text) calc(var(--tone-t) + 6%), var(--panel))); } }

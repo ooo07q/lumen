@@ -111,7 +111,7 @@ Inside the existing `@media (prefers-reduced-motion: reduce)` block:
 ## Verification
 
 - **Mechanical**: `node --check static/app.js` passes; `python3 tools/i18n_check.py` still reports 0 missing (no new UI text).
-- **Feel check** (test vault in a test vault only; never the iCloud vault): open a note, press "請 AI 整理這篇":
+- **Feel check** (test vault in `~/Documents/the test folder` only; never the iCloud vault): open a note, press "請 AI 整理這篇":
   - When the plan arrives, the plan block rises 4px and fades in once; the buttons are clickable immediately.
   - Typing in the plan's note box, scrolling the chat, or another turn streaming text does NOT replay it.
   - When the run finishes, the report fades in and the changed pages follow one after another, the last starting by 240ms.

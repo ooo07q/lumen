@@ -1,29 +1,24 @@
 "use strict";
-// Three-column notes prototype: tree | note tabs | links & suggestions. Talks to app/server.py.
+// Lumen's page: the notes tree, note tabs and editor, search, the AI chat and settings. Talks to server.py.
 // md.js (loaded first) renders Markdown and reads window.TREE.
 
 const $ = (s, el = document) => el.querySelector(s);
 const TYPE_ZH = { concept: T("概念"), entity: T("人物・實體"), source: T("來源"), analysis: T("分析"), overview: T("總覽") };
 const TYPE_ORDER = ["concept", "entity", "source", "analysis", "overview"];
-const QUEUE_LABEL = { "ingest": T("建議整理"), "continue a work": T("接著整理（同一本書已開始）"), "check": T("Jev 沒把握：請你先看看值不值得整理"),
-  "duplicate?": T("可能和別篇重複"), "reconvert": T("轉檔不完整，要重新轉"), "skip (no content)": T("沒有內容") };
+const QUEUE_LABEL = { "ingest": T("建議整理"), "continue a work": T("接著整理同一本書"), "check": T("其他筆記"),
+  "duplicate?": T("可能和別的筆記重複"), "reconvert": T("轉檔不完整，要重新轉檔"), "skip (no content)": T("沒有內容") };
 // Jev in plain words: the people using Lumen may never have heard of it, nor of probabilities
-const pct = p => Math.round(p * 100) + "%";
-const JEV_WHAT = T("Jev 是幫 Lumen 做小判斷的 AI；它沒把握的會標成「待確認」，由你決定。");
-const jevWhat = () => '<details class="what help"><summary>' + T("Jev 是什麼？") + "</summary><p>" + JEV_WHAT + "</p></details>";
-const REL_WORD = [T("和 Lumen AI 現有的主題都無關，整理它等於開一個新主題"), T("只順帶提到 Lumen AI 裡有的人或概念"),
-  T("和 Lumen AI 裡的主題相同，能補上新的論點、例子或資料"), T("是 Lumen AI 好幾頁都在談的原著或重要研究")];
-const SUB_WORD = [T("幾乎沒有內容（封面、目錄、幾行字）"), T("短文或簡介"), T("完整的文章、章節或訪談")];
-function triageExplain(t) {
-  if (!t || t.priority == null) return "";
-  let h = T("排序分數 ") + t.priority + T(" 分：分數越高，在「還沒整理」清單排越前面。");
-  if (t.relevance != null && t.substance != null) {
-    h += "<br>" + T("和 Lumen AI 的關係：") + esc(REL_WORD[t.relevance] || "") + T("（") + t.relevance + T(" 分，最高 3，算三倍）") +
-      "<br>" + T("內容多少：") + esc(SUB_WORD[t.substance] || "") + T("（") + t.substance + T(" 分，最高 2）");
-    if (t.decision === "continue a work") h += "<br>" + T("同一本書已經開始整理：再加 2 分");
-  }
-  return '<div class="note-line help">' + h + "</div>";
+const REL_WORD = [T("和知識庫現有的主題都無關，整理它等於開一個新主題"), T("只順帶提到知識庫裡有的內容"),
+  T("和知識庫裡的主題相同，能補上新的論點、例子或資料"), T("是原著或重要研究，知識庫好幾個頁面都在討論")];
+// what Jev suggests, said as the suggestion itself, never as a score (the user, 2026-12-12: 不要寫分數直接寫具體的建議內容)
+function jevSays(t) {
+  const rel = t.relevance != null ? REL_WORD[t.relevance] : "";
+  if (t.decision === "ingest" && rel) return KL("Jev 建議整理：{0}。", esc(rel));
+  if (t.decision === "continue a work") return T("Jev 建議接著整理：同一本書已經開始整理。");
+  if (t.decision === "check") return rel ? esc(rel) + T("。") : "";   // Jev between 0.2 and 0.8: no suggestion and no words of doubt
+  return KL("Jev：{0}。", esc(QUEUE_LABEL[t.decision] || t.decision));
 }
+function triageExplain() { return ""; }   // how much a note holds is not said (the user, 2026-12-12)
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -32,13 +27,14 @@ const S = {
   tree: null, rawRoot: null, sideTab: store.get("side-tab", "raw"), rawMode: store.get("raw-mode", "tree"), results: null,
   locked: new Set(store.get("locked-notes", [])),   // notes locked to reading; every other editable note opens ready to type in
   open: new Set(store.get("open-folders", [])), queueOpen: new Set(),
-  kbType: store.get("kb-type", "concept"), jevOn: store.get("jev-on", true), pdfTidy: store.get("pdf-tidy", true),
-  tabs: [], active: -1, checking: new Set(), panelFor: null, sigs: null,
+  kbType: store.get("kb-type", "concept"), pdfTidy: store.get("pdf-tidy", true),
+  tabs: [], active: -1, checking: new Set(), checkFail: new Map(), panelFor: null, sigs: null,
 };
 window.TREE = { names: {}, images: {} };
 
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  let r; try { r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); }
+  catch (e) { if (e && e.name === "AbortError") throw e; const x = new Error(T("連接不上 Lumen，確認它還開著再試一次。")); x.offline = true; throw x; }   // the browser's own words ("Failed to fetch") are English: say it in the interface's (break-ui)
   const j = await r.json().catch(() => ({ error: "bad response" }));
   if (r.status === 401 && j.nokey) showStart("nokey");
   else if (r.status === 409 && j.novault) showStart();
@@ -57,14 +53,23 @@ function toast(msg, action) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), action ? 8000 : 3500);
 }
 
-// a small dialog in place of confirm(): resolves true on OK
-function dialog(title, html, ok = T("確定"), danger = false) {
+// a small dialog in place of confirm(): resolves true on OK. With a text field the field takes the keyboard, its name
+// picked (data-sel: how much of it, e.g. a file's name without its extension); closed, the focus goes back where it was
+// (opened from a menu: to the button that opened the menu). keys(e): a key the dialog's own content takes first (true: taken)
+function dialog(title, html, ok = T("確定"), danger = false, keys = null) {
+  const was = document.activeElement, fromMenu = !was || was === document.body || $("#menu").contains(was);
+  const back = fromMenu ? (MENU.src && MENU.src.isConnected && $("#menu").contains(was) ? MENU.src : null) : was;
   return new Promise(res => {
     $("#modal-title").textContent = title; $("#modal-body").innerHTML = html;
     const okb = $("#modal-ok"); okb.textContent = ok; okb.classList.toggle("danger", danger); $("#modal-cancel").hidden = false; $("#modal-body").onchange = null;
-    $("#modal").hidden = false; okb.focus();
-    const done = v => { $("#modal").hidden = true; document.removeEventListener("keydown", key, true); res(v); };
-    const key = e => { if (e.key === "Escape") { e.preventDefault(); done(false); } else if (e.key === "Enter") { e.preventDefault(); done(true); } };
+    $("#modal").hidden = false;
+    const fld = $("#modal-body").querySelector('input:not([type]), input[type=text], textarea');
+    if (fld) { fld.focus(); const n = fld.dataset.sel != null ? +fld.dataset.sel : fld.value.length; fld.setSelectionRange(0, n); }
+    else okb.focus();
+    const done = v => { $("#modal").hidden = true; document.removeEventListener("keydown", key, true); if (back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true }); res(v); };
+    const key = e => { if (e.isComposing || e.keyCode === 229) return;   // Enter that ends a typed word (IME) is not OK
+      if (keys && keys(e)) return;
+      if (e.key === "Escape") { e.preventDefault(); done(false); } else if (e.key === "Enter") { e.preventDefault(); if (!okb.disabled) done(true); } };   // a disabled OK (nothing chosen yet) takes no Enter either
     document.addEventListener("keydown", key, true);
     okb.onclick = () => done(true); $("#modal-cancel").onclick = () => done(false);
     $("#modal").onclick = e => { if (e.target.id === "modal") done(false); };
@@ -72,72 +77,101 @@ function dialog(title, html, ok = T("確定"), danger = false) {
 }
 
 // How Lumen looks, per browser: theme, text size, reading width, the help lines, the right column's sections.
-const VIEW_DEF = { theme: "auto", size: "m", width: "m", help: true, summaries: true, hide: [] };
+// side: the 旁註 beside notes, journals and Lumen pages, one switch (2026-12-12, the user; it was 6 section switches and 這頁的摘要)
+const VIEW_DEF = { theme: "auto", size: "m", width: "m", pal: "default", help: true, side: true, bigAsk: true };   // bigAsk: a web page that makes a very big note asks first (addsrc.js)
 const VIEW = Object.assign({}, VIEW_DEF, store.get("view", {}));
-const PANEL_SECS = [["suggest", T("建議")], ["organized", T("整理狀況")], ["atts", T("這篇的附件")], ["links", T("潛在連結")],
-  ["linked", T("已連結")], ["backlinks", T("誰連到這頁")]];
+// the old section switches are not carried over (the user, 2026-12-12): everyone starts from the one switch, on
+if ("hide" in VIEW || "summaries" in VIEW) { delete VIEW.hide; delete VIEW.summaries; store.set("view", VIEW); }
 function applyView() {
   const r = document.documentElement;
   r.classList.add("no-trans");                     // a theme switch is instant: no colour fades on every button
   VIEW.theme === "auto" ? r.removeAttribute("data-theme") : r.setAttribute("data-theme", VIEW.theme);
   void getComputedStyle(r).color; setTimeout(() => r.classList.remove("no-trans"), 0);
-  r.dataset.size = VIEW.size; r.dataset.width = VIEW.width; r.dataset.hide = VIEW.hide.join(" ");
-  r.classList.toggle("no-help", !VIEW.help); r.classList.toggle("no-summaries", !VIEW.summaries);
+  if (window.LumenThemes) LumenThemes.set(VIEW.pal);
+  r.dataset.size = VIEW.size; r.dataset.width = VIEW.width;
+  r.classList.toggle("no-help", !VIEW.help); r.classList.toggle("no-side", !VIEW.side);   // no-side: assist.js takes the 旁註 away at once
 }
 applyView();
-const PAGES = [[3, "Lumen AI"], [2, T("筆記")], [1, T("日記")]], startPage = () => { const n = NX.lsGet("start", 3); return n === 1 || n === 2 ? n : 3; };   // where Lumen opens
+const PAGES = [[3, T("知識庫")], [2, T("筆記")], [1, T("日記")]], startPage = () => { const n = NX.lsGet("start", 3); return n === 1 || n === 2 ? n : 3; };   // where Lumen opens
 const vsw = (k, label, on) => '<label class="vsw"><span>' + label + '</span><input type="checkbox" role="switch" data-k="' + esc(k) + '"' + (on ? " checked" : "") + "><i></i></label>";
 const GENERAL = { en: "General", ja: "一般", ko: "일반" }[LANG.slice(0, 2)] || "一般";   // T("一般") is already the thinking level
+const THEME = { en: "Theme", ja: "テーマ", ko: "테마" }[LANG.slice(0, 2)] || toHans("主題");   // T("主題") is already "topic"
+// 「主題」 (2026-12-07): one row shows the theme in use; the 24 others fold under it and open on a press
+const palDots = v => { const p = LumenThemes.list.find(x => x.id === v); return p ? p.sw.map(c => '<i style="background:' + c + '"></i>').join("") : '<i class="pd-def"></i>'; };
+const palName = v => { const p = LumenThemes.list.find(x => x.id === v); return p ? T(p.n) : T("預設"); };
+const palHtml = () => {
+  const cur = LumenThemes.get(), one = (v, name) => '<label><input type="radio" name="v-pal" data-v="pal" value="' + esc(v) + '"' + (cur === v ? " checked" : "") + '><b class="pdots">' + palDots(v) + "</b><span>" + esc(name) + "</span></label>";
+  return "<h4>" + THEME + '</h4><div class="vpal-w"><button type="button" class="vpal-cur" aria-expanded="false" aria-controls="vpal"><b class="pdots">' + palDots(cur) + "</b><span>" + esc(palName(cur)) + '</span><i class="vpal-chev" aria-hidden="true"></i></button>' +
+    '<div class="vpal-fold"><div><div class="vpal" id="vpal" role="radiogroup" aria-label="' + THEME + '">' + one("default", T("預設")) + LumenThemes.list.map(p => one(p.id, T(p.n))).join("") + "</div></div></div></div>";
+};
 function showViewSettings() {
   const seg = (k, label, list, cur) => "<h4>" + label + '</h4><div class="vseg" role="radiogroup" aria-label="' + label + '" style="--n:' + list.length + '">' + list.map(([v, l]) => '<label><input type="radio" name="v-' + k + '" data-v="' + k + '" value="' + v + '"' + (String(cur) === String(v) ? " checked" : "") + "><span>" + l + "</span></label>").join("") + "<i></i></div>";
   const html = '<div class="vset">' +
     seg("theme", T("外觀"), [["auto", T("跟隨系統")], ["light", T("淺色")], ["dark", T("深色")]], VIEW.theme) +
+    palHtml() +
     seg("size", T("內文字級"), [["s", T("小")], ["m", T("中")], ["l", T("大")]], VIEW.size) +
     seg("width", T("內文寬度"), [["s", T("窄")], ["m", T("中")], ["l", T("寬")]], VIEW.width) +
     seg("start", T("預設頁面"), PAGES, startPage()) +
-    "<h4>" + T("筆記下面顯示") + '</h4><div class="vsws">' + PANEL_SECS.map(([k, l]) => vsw("sec:" + k, l, !VIEW.hide.includes(k))).join("") + vsw("summaries", T("這頁的摘要"), VIEW.summaries) + "</div>" +
+    "<h4>" + T("旁註顯示") + '</h4><div class="vsws one">' + vsw("side", T("在文字旁列出相關的頁面和筆記"), VIEW.side) + "</div>" +
     privHtml(S.tree.private || [], true) +
-    "<h4>" + T("說明文字") + '</h4><div class="vsws one">' + vsw("help", T("顯示功能說明（熟悉之後可以關掉）"), VIEW.help) + "</div></div>";
+    "<h4>" + T("說明文字") + '</h4><div class="vsws one">' + vsw("help", T("顯示功能說明"), VIEW.help) + "</div>" +
+    "<h4>" + T("加入網頁或檔案") + '</h4><div class="vsws one">' + vsw("bigAsk", T("網頁轉成的筆記太大時先問"), VIEW.bigAsk) + "</div></div>";
   const out = dialog(GENERAL, html, T("完成"));
   $("#modal-cancel").hidden = true;
   $("#modal-body").onchange = e => {
     const i = e.target, v = i.dataset.v, k = i.dataset.k || "";
     if (k.startsWith("ai:")) { privSet({ [k.slice(3)]: i.checked }).catch(() => { i.checked = !i.checked; }); return; }
     if (v === "start") { NX.lsSet("start", +i.value); return; }
+    if (v === "pal") { const c = $("#modal-body .vpal-cur"); if (c) { c.querySelector(".pdots").innerHTML = palDots(i.value); c.querySelector("span").textContent = palName(i.value); } }
     if (v) VIEW[v] = i.value;
-    else if (k.startsWith("sec:")) VIEW.hide = VIEW.hide.filter(x => x !== k.slice(4)).concat(i.checked ? [] : [k.slice(4)]);
-    else if (k === "help" || k === "summaries") VIEW[k] = i.checked;
+    else if (k === "help" || k === "side" || k === "bigAsk") VIEW[k] = i.checked;
     else return;
     store.set("view", VIEW); applyView();
   };
-  $("#modal-body").onclick = e => { const b = e.target.closest("[data-priv-add]"); if (b) privAdd(b); };
+  $("#modal-body").onclick = e => { const b = e.target.closest("[data-priv-add]"); if (b) privAdd(b);
+    const f = e.target.closest(".vpal-cur"); if (f) { const open = f.getAttribute("aria-expanded") !== "true"; f.setAttribute("aria-expanded", open); f.parentElement.classList.toggle("open", open); } };
   return out;
 }
 // ---- folders no AI sees: what Lumen found by itself, and what the user adds
 const privName = x => x.path === "#notes" ? KL("檔名或標籤像日記的單篇筆記（{0} 篇）", x.n) : x.path.replace(/^raw\//, ""), privWhy = x => x.path === "#notes" ? T("例如：") + x.names.join(T("、")) : x.why === "name" ? T("名稱像日記") : x.why === "dates" ? KL("{0} 篇，檔名多半是日期", x.n) : "";
 const privRow = x => vsw("ai:" + x.path, esc(privName(x)) + (privWhy(x) ? "<small>" + esc(privWhy(x)) + "</small>" : ""), x.on);
-const privHtml = (rows, add) => '<div class="vpriv"><h4>' + T("不給 AI 看的資料夾") + '</h4><p class="help">' + T("開關打開的資料夾，任何 AI 都看不到，也不會整理進 Lumen AI。日記資料夾一開始就不給看，要給誰看，到「日記」頁決定。") + '</p><div class="vsws one">' + rows.map(privRow).join("") + "</div>" + (add && !S.tree.read_only ? '<button type="button" class="ghost" data-priv-add>' + T("＋ 加資料夾") + "</button>" : "") + "</div>";
+const privHtml = (rows, add) => '<div class="vpriv"><h4>' + T("不提供給 AI 的資料夾") + '</h4><div class="vsws one">' + rows.map(privRow).join("") + "</div>" + (add && !S.tree.read_only ? '<button type="button" class="ghost" data-priv-add>' + T("＋ 加入資料夾") + "</button>" : "") + "</div>";
 async function privSet(set) {
   try { S.tree.private = (await api("/api/private", { set })).private; await refreshTree(); }
-  catch (e) { toast(T("沒有改成：") + e.message); throw e; }
+  catch (e) { toast(T("修改失敗：") + e.message); throw e; }
 }
 function privAdd(b) {
   const have = new Set(S.tree.private.map(x => x.path)), dirs = new Set(), r = b.getBoundingClientRect(), root = S.tree.notes_root;
   for (const f of S.tree.raw) for (let d = f.path.split("/").slice(0, -1); d.length; d.pop()) { const p = d.join("/"); if (p !== root && p !== S.tree.journal && !inJournal(p) && !have.has(p) && !p.startsWith(S.tree.assets + "/") && p !== S.tree.assets) dirs.add(p); }
   const list = [...dirs].sort((a, c) => a.localeCompare(c)).map(p => ({ label: p.replace(/^raw\//, ""), fn: () => privSet({ [p]: true }).then(() => { const o = $("#modal-body .vpriv"); if (o) o.outerHTML = privHtml(S.tree.private, true); }).catch(() => {}) }));
   showMenu(r.left, r.bottom + 4, list.length ? list : [{ label: T("沒有別的資料夾"), fn: () => {} }], [r.left, r.top], false, b);
+  if (list.length) menuFind(list.map(x => x.label));
+}
+// a search field at the top of a menu of folders (2026-12-12, the user: 「這個點開加入一個 Lumen 搜尋功能」): the rows that match stay,
+// by the same keys as 移動到 (pinyin, zhuyin), Enter takes the first, ↓ goes into the list, the first Esc empties the field
+function menuFind(labels) {
+  const m = $("#menu"), ks = labels.map(folderKeys), bs = [...m.querySelectorAll("button[data-i]")];
+  const f = document.createElement("input"); f.type = "search"; f.className = "m-find"; f.placeholder = T("搜尋資料夾"); f.setAttribute("aria-label", T("搜尋資料夾"));
+  const none = document.createElement("div"); none.className = "m-none muted"; none.textContent = T("沒有符合的資料夾"); none.hidden = true;
+  m.prepend(f, none);
+  f.addEventListener("input", () => { const q = fold(findNorm(f.value)); let n = 0; bs.forEach((b, i) => { const on = !q || folderHit(ks[+b.dataset.i], q); b.hidden = !on; n += on; }); none.hidden = n > 0; });
+  f.addEventListener("keydown", e => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") { e.preventDefault(); const b = bs.find(x => !x.hidden); if (b) b.click(); }
+  });
+  f.focus({ preventScroll: true });
 }
 // Opening a vault for the first time: what Lumen closed by itself is said, and the user decides. Until then it stays closed.
 let privAsked = "";
 async function privAsk() {
   const ask = (S.tree.private || []).filter(x => x.ask); if (!ask.length || privAsked === S.tree.vault_path || !$("#modal").hidden || document.hidden) return; privAsked = S.tree.vault_path;
-  const pr = dialog(T("這些看起來是日記"), '<div class="vset"><p class="muted">' + T("Lumen 先不讓任何 AI 看這些筆記。有不是日記的，關掉它的開關，AI 就能讀。之後到設定的「一般」也能改。") + '</p><div class="vsws one">' + ask.map(privRow).join("") + "</div></div>", T("確定"));
+  const pr = dialog(T("這些看起來是日記"), '<div class="vset"><p class="muted">' + T("這些筆記先不提供給任何 AI。之後也可以到「設定」的「一般」更改。") + '</p><div class="vsws one">' + ask.map(privRow).join("") + "</div></div>", T("儲存設定"));
   $("#modal-cancel").hidden = true; const on = Object.fromEntries(ask.map(x => [x.path, x.on]));
   $("#modal-body").onchange = e => { const k = e.target.dataset.k || ""; if (k.startsWith("ai:")) on[k.slice(3)] = e.target.checked; };
   if (await pr) privSet(on).catch(() => { privAsked = ""; });
 }
 
-const jevUsable = () => S.tree && S.tree.jev && S.jevOn;
+const jevUsable = () => S.tree && S.tree.jev;   // Jev runs whenever it is connected; there is no on/off switch (2026-12-08, the user)
 const baseName = p => p.split("/").pop().replace(/\.md$/, "");
 const tab = () => S.tabs[S.active];
 
@@ -162,6 +196,11 @@ const closedName = n => { closed("x"); return (closed.rx || []).some(r => r.test
 const ROOT = () => (S.tree && S.tree.notes_root) || "";
 const joinPath = (a, b) => a ? a + "/" + b : b;
 const notesRel = p => ROOT() && p.startsWith(ROOT() + "/") ? p.slice(ROOT().length + 1) : p;    // path inside the notes
+function fileFolder(d) {   // a folder as the folder panel names it: 附件 / sub for the attachments (the server's attachment folders), else inside the notes
+  const r = [S.tree.assets, (ROOT() ? ROOT() + "/" : "") + "assets"].filter(Boolean).sort((a, b) => b.length - a.length).find(x => d === x || d.startsWith(x + "/"));
+  if (r) return [T("附件")].concat(d.slice(r.length + 1).split("/").filter(Boolean)).join(" / ");
+  return !d || d === ROOT() ? T("筆記最上層") : notesRel(d).split("/").join(" / ");
+}
 const unitOf = p => { const r = notesRel(p).split("/"); return r.length === 1 ? p : joinPath(ROOT(), r[0]); };
 
 function buildRawTree(files) {
@@ -183,13 +222,14 @@ function buildRawTree(files) {
 const TRASH_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 // the human's files (movable, deletable): not wiki/ (the AI's), the tools, templates or hidden folders
 const mine = p => ROOT() ? p.startsWith(ROOT() + "/") : !/^(wiki|tools|templates)\//.test(p) && !/(^|\/)\./.test(p);
+const thisOne = p => T(inJournal(p) ? "這篇日記" : !/\.md$/i.test(p) ? "這個檔案" : mine(p) ? "這篇筆記" : "這個頁面");   // names what a sentence is about (2026-12-12, the user: no vague 這篇)
 const nf = n => Number(n).toLocaleString(document.documentElement.lang || undefined);   // 1,209
-function rowFile(path, label, extra = "", pre = "") {
+function rowFile(path, label, extra = "", pre = "", bare = false) {
   const t = tab();
   const on = t && (t.path === path);
-  const own = mine(path) && !S.tree.read_only;
-  return '<div class="row' + (on ? " active" : "") + '" data-path="' + esc(path) + '" title="' + esc(label) + '"' + (own ? ' draggable="true"' : "") + '><span class="caret">' + pre + '</span><span class="name">' + esc(label) + "</span>" + extra +
-    (own ? '<button class="row-del" data-del="' + esc(path) + T('" title="刪除（移到垃圾桶，可復原）">') + TRASH_SVG + "</button>" : "") + "</div>";
+  const own = !bare && mine(path) && !S.tree.read_only, drag = mine(path) && !S.tree.read_only;   // bare (the search-results tab): no trash, but a note still drags into a folder (2026-12-12)
+  return '<div class="row' + (on ? " active" : "") + '" data-path="' + esc(path) + '" title="' + esc(label) + '"' + (drag ? ' draggable="true"' : "") + '><span class="caret">' + pre + '</span><span class="name">' + esc(label) + "</span>" + extra +
+    (own ? '<button class="row-del" data-del="' + esc(path) + T('" title="移到垃圾桶">') + TRASH_SVG + "</button>" : "") + "</div>";
 }
 // Long lists (a 1,200-chapter folder): rows are built in chunks of VCHUNK, and only chunks within VMARGIN px of
 // the view are in the page; the rest are empty boxes of the same height, so the scrollbar is right. Rows are 28px.
@@ -226,14 +266,14 @@ function vObserve() {                               // after the tree is rebuilt
 function ingestLabel(path) {
   const f = (S.tree.raw || []).find(x => x.path === path);
   return f && f.parts && f.parts[0] > 0 && f.parts[0] < f.parts[1]
-    ? T("✦ 接著整理下一部分（已整理 ") + f.parts[0] + "/" + f.parts[1] + T("）") : T("✦ 整理進 Lumen AI");
+    ? T("接著整理下一部分（已整理 ") + f.parts[0] + "/" + f.parts[1] + T("）") : T("整理進知識庫");
 }
 function dot(f) {
   if (f.done) return "";
   if (f.parts && f.parts[0] > 0)                  // a long note organised a part at a time, not finished yet
     return T('<span class="count" title="長篇一次整理一部分：已整理 ') + f.parts[0] + " / " + f.parts[1] + T(' 部分"><span class="new"></span>') + f.parts[0] + "/" + f.parts[1] + "</span>";
   const skip = SKIP_DECISIONS.has(f.d);
-  return '<span class="new' + (skip ? " skip" : "") + '" title="' + (skip ? T("不用整理：") + esc(QUEUE_LABEL[f.d]) : T("待整理") + (f.d ? T("：Jev 建議「") + esc(QUEUE_LABEL[f.d] || f.d) + T("」") : "")) + '"></span>';
+  return '<span class="new' + (skip ? " skip" : "") + '" title="' + (skip ? T("不用整理：") + esc(QUEUE_LABEL[f.d]) : T("還沒整理") + (f.d && f.d !== "check" ? T("：Jev 建議「") + esc(QUEUE_LABEL[f.d] || f.d) + T("」") : "")) + '"></span>';
 }
 
 function renderRawNode(node, prefix, filter) {
@@ -244,7 +284,7 @@ function renderRawNode(node, prefix, filter) {
     if (filter && !inner && !d.toLowerCase().includes(filter)) continue;
     const open = S.open.has(key) || (filter && inner);
     html += '<div class="folder"><div class="row" data-folder="' + esc(key) + '" title="' + esc(d) + '"><span class="caret">' + (open ? "▾" : "▸") + '</span><span class="name">' + esc(d) +
-      '</span><span class="count" title="' + (child.todo ? child.todo + T(" 篇還沒整理，共 ") : T("共 ")) + child.total + T(' 篇">') + (child.todo ? '<span class="new"></span>' + nf(child.todo) + " / " : "") + nf(child.total) + "</span></div>" +
+      '</span><span class="count" title="' + (child.todo ? KL("{0} 篇還沒整理，共 {1} 篇", child.todo, child.total) : KL("共 {0} 篇", child.total)) + '">' + (child.todo ? '<span class="new"></span>' + nf(child.todo) + " / " : "") + nf(child.total) + "</span></div>" +
       (open ? '<div class="kids">' + (inner || renderRawNode(child, key, "")) + "</div>" : "") + "</div>";
   }
   const rows = [];
@@ -290,7 +330,7 @@ function renderTree() {
   else if (S.sideTab === "raw" && S.rawMode === "todo") renderQueue(el, filter);
   else if (S.sideTab === "raw") {
     const notes = S.tree.raw.filter(f => !inJournal(f.path));
-    el.innerHTML = '<div class="hint">' + nf(notes.length) + T(" 篇筆記，") + nf(notes.filter(f => f.done).length) + T(' 篇已整理進 Lumen AI。<span class="new"></span> 還沒整理。</div>') + renderRawNode(S.rawRoot, ROOT(), filter);
+    el.innerHTML = '<div class="hint">' + KL('{0} 篇筆記，{1} 篇已整理進知識庫。<span class="new"></span> 還沒整理。', nf(notes.length), nf(notes.filter(f => f.done).length)) + "</div>" + renderRawNode(S.rawRoot, ROOT(), filter);
   } else if (S.sideTab === "assets") renderAssets(el, filter);
   else if (S.sideTab === "wiki") {
     const types = S.kbType === "all" ? TYPE_ORDER : [S.kbType];
@@ -301,7 +341,7 @@ function renderTree() {
       if (types.length > 1) html += '<div class="group sticky">' + TYPE_ZH[t] + " · " + ps.length + "</div>";
       html += rowsHtml(ps.map(p => rowFile(p.path, p.title)));
     }
-    el.innerHTML = html || T('<div class="hint">沒有符合的頁。</div>');
+    el.innerHTML = html || T('<div class="hint">沒有符合的頁面。</div>');
   } else if (S.sideTab === "results") renderResults(el, filter);
   vObserve();
 }
@@ -310,17 +350,22 @@ function renderTree() {
 // then your own notes and journal by keywords in their text (searched on this Mac only).
 function renderResults(el, filter) {
   const r = S.results;
-  if (!r) { el.innerHTML = '<div class="hint">' + esc(T("在上方搜尋框輸入後按 ↵。")) + "</div>"; return; }
-  if (r.loading) { el.innerHTML = '<div class="hint"><span class="spin"></span> ' + esc(r.jev ? T("Jev 正在找相關的頁…") : T("搜尋中…")) + "</div>"; return; }
+  if (!r) { el.innerHTML = '<div class="hint">' + esc(T("在上方搜尋框輸入後按 Enter。")) + "</div>"; return; }
+  if (r.loading) { el.innerHTML = '<div class="hint"><span class="spin"></span> ' + esc(r.jev ? T("Jev 正在搜尋相關的頁面…") : T("正在搜尋…")) + "</div>"; return; }
+  el.innerHTML = resultsHtml(r, filter);
+}
+// the two groups of a search, for the left column and for the results' own tab (tab: every row in the page, no trash button)
+function resultsHtml(r, filter, tabbed) {
   const pick = xs => (xs || []).filter(x => x.path && !x.missing && (!filter || x.title.toLowerCase().includes(filter)));
-  const pages = pick(r.results), notes = pick(r.notes);
-  let html = r.error ? '<div class="hint">' + esc(T("Jev 沒有回應，Lumen AI 改用關鍵字。")) + "</div>" : "";
-  if (pages.length) html += '<div class="group sticky">' + esc(T("Lumen AI")) + " · " + nf(pages.length) + '<span class="r-how">' + esc(r.mode === "jev" ? T("依意思") : T("依關鍵字")) + "</span></div>" +
-    rowsHtml(pages.map(x => rowFile(x.path, x.title, '<span class="r-kind">' + esc(TYPE_ZH[x.type] || "") + "</span>")));
+  // with Jev the pages are Jev's alone, best first: none at 0.2 or below, faint below 0.8; the pages found by keywords are left out (2026-12-13, the user)
+  const pages = pick(r.mode === "jev" ? (r.results || []).filter(x => !x.bm25 && !(x.score <= .2)) : r.results), notes = pick(r.notes), rows = tabbed ? a => a.join("") : rowsHtml, row = (p, t, x) => rowFile(p, t, x, "", tabbed);
+  let html = r.error ? '<div class="hint">' + esc(T("Jev 沒有回應，Lumen 改用關鍵字搜尋。")) + "</div>" : "";
+  if (pages.length) html += '<div class="group sticky">' + esc(T("知識庫")) + " · " + nf(pages.length) + '<span class="r-how">' + esc(r.mode === "jev" ? T("依語意") : T("依關鍵字")) + "</span></div>" +
+    rows(pages.map(x => { const h = row(x.path, x.title, '<span class="r-kind">' + esc(TYPE_ZH[x.type] || "") + "</span>"); return r.mode === "jev" && x.score < .8 ? h.replace('<div class="row', '<div class="row unsure' + (jevTier(x.score) === 2 ? " unsure2" : "")) : h; }));
   if (notes.length) html += '<div class="group sticky">' + esc(T("你的筆記")) + " · " + nf(notes.length) + '<span class="r-how">' + esc(T("內文含關鍵字")) + "</span></div>" +
-    rowsHtml(notes.map(x => rowFile(x.path, x.title, inJournal(x.path) ? '<span class="r-kind">' + esc(T("日記")) + "</span>" : "")));
-  if (!pages.length && !notes.length) html += '<div class="hint">' + esc(filter ? T("沒有符合篩選的結果。") : T("「{q}」沒有找到。換個說法，或按 ⌘↵ 問 AI。").replace("{q}", r.q)) + "</div>";
-  el.innerHTML = html;
+    rows(notes.map(x => row(x.path, x.title, inJournal(x.path) ? '<span class="r-kind">' + esc(T("日記")) + "</span>" : "")));
+  if (!pages.length && !notes.length) html += '<div class="hint">' + esc(filter ? T("沒有符合篩選的結果。") : T("「{q}」沒有找到。換個說法，或按 ⌘ + Enter 問 AI。").replace("{q}", r.q)) + "</div>";
+  return html;
 }
 
 // ---------- 日記
@@ -329,8 +374,8 @@ const WEEK = [T("日"), T("一"), T("二"), T("三"), T("四"), T("五"), T("六
 function renderJournal(el, filter) {
   const js = S.tree.raw.filter(f => inJournal(f.path)).map(f => ({ ...f, name: baseName(f.path) }))
     .filter(f => !filter || f.name.toLowerCase().includes(filter)).sort((a, b) => b.name.localeCompare(a.name));
-  let html = '<div class="hint help">' + js.length + (JANY().length ? T(" 篇日記，") + JSAY() + "</div>" : T(" 篇日記，只留在這台電腦：不送給 Jev，也不會整理進 Lumen AI。</div>"));
-  if (!js.length) html += T('<div class="hint">還沒有日記。按上面的「＋ 今天的日記」開始寫。</div>');
+  let html = '<div class="hint help">' + (JANY().length ? KL("{0} 篇日記，", js.length) + JSAY() : KL("{0} 篇日記，只留在這台電腦：不提供給任何 AI，也不會整理進知識庫。", js.length)) + "</div>";
+  if (!js.length) html += T('<div class="hint">現在還沒有日記。可以按上面的「＋ 今天」開始寫。</div>');
   let month = null;
   for (const f of js) {
     const m = f.name.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -347,7 +392,7 @@ function renderJournal(el, filter) {
 let queueData = null;
 async function renderQueue(el, filter) {
   if (!queueData) {
-    el.innerHTML = T('<div class="hint"><span class="spin"></span> 讀取中…</div>');
+    el.innerHTML = T('<div class="hint"><span class="spin"></span> 正在讀取…</div>');
     try { queueData = await api("/api/queue"); } catch (e) { el.innerHTML = '<div class="hint">' + esc(e.message) + "</div>"; return; }
     if (S.sideTab !== "raw" || S.rawMode !== "todo") return;
   }
@@ -360,26 +405,25 @@ async function renderQueue(el, filter) {
     if (!judged.has(unit)) unranked.set(unit, (unranked.get(unit) || 0) + 1);
   }
   const units = [...q.units, ...[...unranked].map(([unit, files]) => ({ unit, files, decision: "unranked" }))];
-  let html = T('<div class="hint">打開一篇，按「✦ 整理進 Lumen AI」；你的筆記不會被改。</div>') +
-    (S.tree.jev && S.jevOn ? T('<div class="hint">排列的順序由 Jev 決定：分數越高，越值得先整理。</div>') + jevWhat() : "") +
+  let html = T('<div class="hint">打開一篇筆記，按「整理進知識庫」；你的筆記不會被更改。</div>') +
     (q.ranking ? T('<div class="hint"><span class="spin"></span> Jev 正在替新筆記排順序…</div>') : "") +
-    (q.pdfs && q.pdfs.waiting ? '<div class="hint">' + (q.pdfs.converting ? T('<span class="spin"></span> 正在把 ') + q.pdfs.waiting + T(" 個 PDF 轉成筆記…")
-      : q.pdfs.setup === "installing" ? T('<span class="spin"></span> 正在下載轉檔工具（只有第一次需要）…')
-      : !q.pdfs.tool ? T("有 ") + q.pdfs.waiting + T(" 個 PDF 要先轉成筆記，才能搜尋和整理。第一次轉檔會先下載轉檔工具，大約一兩分鐘，之後就自動轉。") +
-        (q.pdfs.error ? T('<br><span class="cn-err">上次沒裝好：') + esc(q.pdfs.error) + "</span>" : "") +
+    (q.pdfs && q.pdfs.waiting ? '<div class="hint">' + (q.pdfs.converting ? KL('<span class="spin"></span> 正在把 {0} 個 PDF 轉成筆記…', q.pdfs.waiting)
+      : q.pdfs.setup === "installing" ? T('<span class="spin"></span> 正在下載轉檔工具…')
+      : !q.pdfs.tool ? KL("有 {0} 個 PDF 要先轉成筆記，第一次會先下載轉檔工具。", q.pdfs.waiting) +
+        (q.pdfs.error ? T('<br><span class="cn-err">上次安裝失敗：') + esc(q.pdfs.error) + "</span>" : "") +
         T(' <button class="primary" data-pdf-setup>轉成筆記</button>')
-      : T("有 ") + q.pdfs.waiting + T(" 個 PDF 等著轉成筆記。")) + "</div>" : "") +
-    (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF（可能是掃描檔或加密）：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) + "</div>" : "");
+      : KL("有 {0} 個 PDF 等著轉成筆記。", q.pdfs.waiting)) + "</div>" : "") +
+    (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) + "</div>" : "");
   if (q.ranking || (q.pdfs && (q.pdfs.converting || q.pdfs.setup === "installing"))) setTimeout(() => { if (S.sideTab === "raw" && S.rawMode === "todo") { queueData = null; renderTree(); } }, 8000);
   let last = null;
   for (const u of units.filter(u => !filter || u.unit.toLowerCase().includes(filter))) {
-    if (u.decision !== last) { html += '<div class="group">' + esc(u.decision === "unranked" ? (q.ranking ? T("還沒排順序（Jev 排序中）") : !S.tree.jev ? T("還沒排順序（連接 Jev 後會自動排）") : !S.jevOn ? T("還沒排順序（Jev 關著）") : T("還沒排順序")) : QUEUE_LABEL[u.decision] || u.decision) + "</div>"; last = u.decision; }
+    if (u.decision !== last) { html += '<div class="group">' + esc(u.decision === "unranked" ? (q.ranking ? T("Jev 正在排順序") : !S.tree.jev ? T("還沒排順序，連接 Jev 後會自動排") : T("還沒排順序")) : QUEUE_LABEL[u.decision] || u.decision) + "</div>"; last = u.decision; }
     const name = notesRel(u.unit).replace(/\.md$/, "");
-    const pr = u.priority != null ? u.priority + T(" 分") : "";
-    if (/\.md$/.test(u.unit)) { html += rowFile(u.unit, name, '<span class="count" title="' + T("Jev 給的排序分數：越高越值得先整理") + '">' + (u.parts ? T("已整理 ") + u.parts[0] + "/" + u.parts[1] + (pr ? " · " : "") : "") + pr + "</span>", u.decision === "unranked" ? "" : ""); continue; }
+    const pr = "";   // no score on the list: the order says it, and the note says why (the user, 2026-12-12)
+    if (/\.md$/.test(u.unit)) { html += rowFile(u.unit, name, u.parts ? '<span class="count">' + T("已整理 ") + u.parts[0] + "/" + u.parts[1] + "</span>" : ""); continue; }
     const open = S.queueOpen.has(u.unit);
     html += '<div class="folder"><div class="row" data-queue-folder="' + esc(u.unit) + '"><span class="caret">' + (open ? "▾" : "▸") + '</span><span class="name">' + esc(name) +
-      '</span><span class="count">' + u.files + T(" 篇") + (pr ? " · " + pr : "") + "</span></div>";
+      '</span><span class="count">' + KL("{0} 篇筆記", u.files) + (pr ? " · " + pr : "") + "</span></div>";
     if (open) html += '<div class="kids">' + rowsHtml(S.tree.raw.filter(f => f.path.startsWith(u.unit + "/")).map(f => rowFile(f.path, f.path.slice(u.unit.length + 1).replace(/\.md$/, ""), dot(f)))) + "</div>";
     html += "</div>";
   }
@@ -394,23 +438,24 @@ const FILE_KIND = [[/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i, T("圖片"), "🖼"
 const fileKind = p => (FILE_KIND.find(([rx]) => rx.test(p)) || [null, T("檔案"), "📎"]).slice(1);
 const fmtSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
 
+let assetsP = null;   // one request at a time: a file page and its panel ask together
 async function loadAssets(force) {
-  if (!assetsData || force) assetsData = await api("/api/attachments");
+  if (!assetsData || force) assetsData = await (assetsP || (assetsP = api("/api/attachments").finally(() => { assetsP = null; })));
   return assetsData;
 }
 
 async function renderAssets(el, filter) {
   if (!assetsData) {
-    el.innerHTML = T('<div class="hint"><span class="spin"></span> 讀取中…</div>');
+    el.innerHTML = T('<div class="hint"><span class="spin"></span> 正在讀取…</div>');
     try { await loadAssets(); } catch (e) { el.innerHTML = '<div class="hint">' + esc(e.message) + "</div>"; return; }
     if (S.sideTab !== "assets") return;
   }
   const fs = assetsData.files.filter(f => !filter || f.path.toLowerCase().includes(filter));
-  let html = '<div class="hint">' + assetsData.files.length + T(" 個附件，在 <code>") + esc(assetsData.dir) + T("/</code>。把檔案拖進筆記或在編輯時貼上，會自動存到這裡並連結到那篇筆記。</div>");
+  let html = '<div class="hint">' + KL("{0} 個附件；把檔案拖進筆記或貼上，就會儲存成附件並加上連結。", assetsData.files.length) + "</div>";
   if (!assetsData.files.length) html += T('<div class="hint">還沒有附件。') + (S.tree.vault ? "" : "") + "</div>";
   let folder = null;
   for (const f of fs) {
-    const inside = f.path.startsWith(assetsData.dir + "/");     // or next to a note, as Obsidian allows
+    const inside = f.path.startsWith(assetsData.dir + "/");     // or next to a note
     const sub = inside ? f.path.slice(assetsData.dir.length + 1).split("/").slice(0, -1).join(" / ")
       : T("筆記資料夾裡：") + (dirOf(notesRel(f.path)).split("/").join(" / ") || T("最上層"));
     if (sub !== folder) {
@@ -466,7 +511,7 @@ async function openToday() {
     S.sideTab = "journal"; store.set("side-tab", "journal"); renderTree();
     await openNote(r.path, { edit: true });
     toast(r.created ? T("建立了今天的日記。") : T("打開今天的日記。"));
-  } catch (e) { toast(T("沒辦法建立日記：") + e.message); }
+  } catch (e) { toast(T("建立日記失敗：") + e.message); }
 }
 
 // ---------- moving, importing and deleting files (raw/ only; wiki pages belong to the AI)
@@ -490,6 +535,16 @@ tree.addEventListener("dragstart", e => {
   e.dataTransfer.setData("text/plain", "[[" + baseName(dragPath) + "]]");   // dropped into the editor: a link
 });
 tree.addEventListener("dragend", () => { dragPath = null; clearDrop(); });
+// a note in the search-results tab drags the same way: onto 資料夾 (it opens) and a folder there (folders.js), or into a note as a link
+$("#view").addEventListener("dragstart", e => {
+  const r = e.target.closest(".fr-list .row[data-path][draggable]"); if (!r) return;
+  dragPath = r.dataset.path; r.classList.add("dragging");
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("application/x-vault-path", dragPath);
+  e.dataTransfer.setData("text/plain", "[[" + baseName(dragPath) + "]]");
+});
+$("#view").addEventListener("dragend", e => { const r = e.target.closest && e.target.closest(".row"); if (r) r.classList.remove("dragging"); dragPath = null; clearDrop(); });
+window.dragNote = () => dragPath;
 const clearDrop = () => document.querySelectorAll(".drop-target").forEach(x => x.classList.remove("drop-target"));
 tree.addEventListener("dragover", e => {
   const files = [...e.dataTransfer.types].includes("Files");
@@ -509,35 +564,107 @@ tree.addEventListener("drop", async e => {
   if (files.length) importFiles(files, dir);
 });
 
+// 「搬到哪裡？」 (2026-12-10, the user: option 2 on the decide page): the keyboard starts in a small field above the folders. Typing
+// filters them, anywhere in the name, or by pinyin initials from each level on (課程/哲學: "kczx", "zx"); 注音 and 拼音 typing land as
+// characters and match as such; typed text matches as search does (fold: 哲學 finds 哲学, 軟體 finds 软件). ↑↓ and Home／End move
+// the chosen row, Enter moves, Esc empties the field first, then closes.
+// No table to ship: a character's initial is where it falls among the first characters of each initial in the browser's own
+// pinyin order (Intl.Collator); a character with several readings counts one (行: x). Each listed character is the first of its
+// initial in that order (扨 sorts as rèn and 它 after 他, so 软 was s and 他 was s; fixed 2026-12-11).
+const PY = (() => { try { const c = new Intl.Collator("zh-Hans-CN-u-co-pinyin"); return c.compare("八", "阿") > 0 && c.compare("妈", "八") > 0 ? c : null; } catch (e) { return null; } })();
+const PYB = "吖丷嚓咑妸发旮哈丌咔垃呣拏喔妑七呥仨他屲夕丫帀", PYL = "abcdefghjklmnopqrstwxyz";
+const findNorm = s => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+const pyInitial = ch => { if (!PY || !/\p{Script=Han}/u.test(ch)) return ch; let k = -1; for (let i = 0; i < PYB.length && PY.compare(ch, PYB[i]) >= 0; i++) k = i; return k < 0 ? ch : PYL[k]; };
+function folderKeys(label) {
+  const segs = label.split("/").map(x => [...findNorm(x)].map(pyInitial).join(""));
+  return { text: fold(findNorm(label)), py: segs.map((_, i) => segs.slice(i).join("")) };
+}
+const folderHit = (k, q) => k.text.includes(q) || (/^[a-z]+$/.test(q) && k.py.some(p => p.startsWith(q)));
+// the folder chosen, or null; dirs: the folders listed, here: where the note is now, label(d): a folder's name in the list
+async function pickFolder(dirs, here, label) {
+  const ks = dirs.map(d => folderKeys(label(d)));
+  let view = dirs.map((_, i) => i), sel = Math.max(0, dirs.indexOf(here)), find, list, none;
+  const okb = $("#modal-ok");
+  const pick = i => {
+    const os = list.querySelectorAll(".mv-opt");
+    if (!os.length) { sel = 0; find.removeAttribute("aria-activedescendant"); return; }
+    sel = Math.max(0, Math.min(os.length - 1, i));
+    os.forEach((o, k) => o.setAttribute("aria-selected", String(k === sel)));
+    find.setAttribute("aria-activedescendant", os[sel].id); os[sel].scrollIntoView({ block: "nearest" });
+  };
+  const draw = () => {
+    const q = fold(findNorm(find.value)), was = view[sel];
+    view = dirs.map((_, i) => i).filter(i => !q || folderHit(ks[i], q));
+    list.innerHTML = view.map((i, k) => '<div class="mv-opt" role="option" id="mv-' + i + '" data-k="' + k + '"><span class="mv-lab">' + esc(label(dirs[i])) + "</span>" +
+      (dirs[i] === here ? '<span class="mv-here">' + T("目前位置") + "</span>" : "") + "</div>").join("");
+    none.hidden = view.length > 0; list.hidden = !view.length; okb.disabled = !view.length;
+    pick(q ? 0 : Math.max(0, view.indexOf(was)));   // typing: the first match; emptied: the row that was chosen
+  };
+  const keys = e => {
+    if (e.key === "Escape" && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ""; draw(); find.focus(); return true; }   // the first Esc empties the field
+    if (document.activeElement !== find) return false;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); pick(sel + (e.key === "ArrowDown" ? 1 : -1)); return true; }
+    if (e.key === "Home" || e.key === "End") { e.preventDefault(); pick(e.key === "Home" ? 0 : view.length - 1); return true; }
+    return false;
+  };
+  const shown = dialog(T("移動到哪裡？"), '<div class="mv-pick"><input type="text" class="mv-find" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="mv-list" aria-label="' +
+    T("搜尋資料夾") + '" placeholder="' + T("搜尋資料夾") + '" autocomplete="off" spellcheck="false"><div class="mv-list" id="mv-list" role="listbox" aria-label="' + T("資料夾") + '"></div>' +
+    '<p class="mv-none" role="status" hidden>' + T("沒有符合的資料夾") + "</p></div>", T("移動"), false, keys);
+  const body = $("#modal-body");
+  find = body.querySelector(".mv-find"); list = body.querySelector(".mv-list"); none = body.querySelector(".mv-none");
+  find.addEventListener("input", e => { if (!e.isComposing) draw(); });   // while 注音 or 拼音 composes, the list waits for the characters
+  find.addEventListener("compositionend", draw);
+  list.addEventListener("mousedown", e => { if (e.target.closest(".mv-opt")) e.preventDefault(); });   // the field keeps the keyboard
+  list.addEventListener("click", e => { const o = e.target.closest(".mv-opt"); if (o) pick(+o.dataset.k); });
+  list.addEventListener("dblclick", e => { if (e.target.closest(".mv-opt")) okb.click(); });
+  draw();
+  const yes = await shown, to = yes && view.length ? dirs[view[sel]] : null;
+  okb.disabled = false;
+  return to;
+}
+
 async function moveFile(path, dir) {
   if (dirOf(path) === dir) return;
   const f = S.tree.raw.find(x => x.path === path);
-  if (f && f.done && !(await dialog(T("搬移已整理的筆記？"), T("<p>「") + esc(baseName(path)) + T("」已經整理進 Lumen AI。Lumen AI 是靠這篇所在的位置找到它的。</p><p>搬到「") + esc(dir) +
-    T("」之後，這篇會暫時顯示成「還沒整理」，等 AI 下次整理時記下新位置。其他筆記連到它的連結只認檔名，不受影響。</p>"), T("搬移")))) return;
+  if (f && f.done && !(await dialog(T("移動已整理的筆記？"), T("<p>移動後，這篇筆記會先顯示成「還沒整理」，等 AI 下次整理時記錄新位置。</p>"), T("移動")))) return;
+  const release = holdSaves(path);
   try {
     const r = await api("/api/move", { path, dir });
-    for (const t of S.tabs) if (t.path === path) { t.path = r.path; }
+    if (MOVING) MOVING.to = r.path;
+    let kept = null;
+    for (const t of S.tabs) if (t.path === path) {
+      t.path = r.path;
+      if (!t.note) continue;
+      t.note = Object.assign({}, t.note, { path: r.path });          // the note shows its new folder, as after a rename
+      if (t === tab() && t.editing && $("#editor")) kept = t;        // the editor stays, with what was typed meanwhile (keepEditing)
+      else if (!t.dirty) reloadTab(t);
+      else if (tab() === t) renderView();                            // unsaved words stay (t.editText)
+    }
+    if (kept) await keepEditing(kept, true);
+    release();
     lockMoved(path, r.path);
     if (tab() && tab().path === r.path) history.replaceState(Object.assign({}, history.state, { path: r.path }), "", "#" + encodeURIComponent(r.path));
+    if (NX.renamePath) NX.renamePath(path, r.path);
     if (dir && dir !== ROOT() && S.sideTab === "raw") S.open.add(dir);
     await refreshTree();
-    toast(T("搬到 ") + (notesRel(dir) && dir !== ROOT() ? notesRel(dir) + "/" : T("筆記最上層")), { label: T("復原"), fn: () => moveFile(r.path, dirOf(path)) });
-  } catch (e) { toast(T("沒搬成：") + e.message); }
+    toast(T("移動到 ") + (notesRel(dir) && dir !== ROOT() ? notesRel(dir) + "/" : T("筆記最上層")), { label: T("復原"), fn: () => moveFile(r.path, dirOf(path)) });
+  } catch (e) { toast(T("移動失敗：") + e.message); }
+  finally { release(); }
 }
 
 async function importFiles(files, dir) {
   let notes = 0, atts = 0, last = null, needPdf = false;
   for (const f of files) {
-    if (f.size > 200 * 1048576) { toast(T("「") + f.name + T("」超過 200MB")); continue; }
+    if (f.size > 200 * 1048576) { toast(T("「") + f.name + T("」超過 200 MB")); continue; }
     try {
       const r = await api("/api/import", { name: f.name, dir, data: await fileToBase64(f) });
       r.note ? notes++ : atts++; last = r.path;
       if (r.pdf_tool === false) needPdf = true;
-    } catch (e) { toast(T("「") + f.name + T("」沒匯入：") + e.message); }
+    } catch (e) { toast(T("「") + f.name + T("」匯入失敗：") + e.message); }
   }
   if (!last) return;
   await refreshTree();
-  toast(T("匯入 ") + (notes ? notes + T(" 篇筆記") : "") + (notes && atts ? T("、") : "") + (atts ? atts + T(" 個附件") : "") + T("。"));
+  toast(notes && atts ? KL("匯入 {0} 篇筆記、{1} 個附件。", notes, atts) : notes ? KL("匯入 {0} 篇筆記。", notes) : KL("匯入 {0} 個附件。", atts));
   if (files.length === 1) openNote(last);
   if (needPdf) offerPdfSetup();
 }
@@ -545,66 +672,142 @@ async function importFiles(files, dir) {
 // A PDF needs converting into a note before it can be searched or organised; the first time, Lumen asks once and then
 // downloads the converter itself (the user never has to know its name).
 async function offerPdfSetup() {
-  if (!(await dialog(T("把 PDF 轉成筆記？"), T("<p>轉成筆記後，PDF 就能搜尋、連結和用 AI 整理；原檔會留在附件裡。</p><p>第一次會先從網路下載轉檔工具，之後放進來的 PDF 都會自動轉。</p>"), T("轉成筆記")))) return;
+  if (!(await dialog(T("把 PDF 轉成筆記？"), T("<p>轉成筆記後就能搜尋和整理，第一次會先下載轉檔工具。</p>"), T("轉成筆記")))) return;
   await setupPdf();
 }
 async function setupPdf() {
   try { await api("/api/pdf/setup", {}); toast(T("正在準備轉檔，完成後 PDF 會出現在筆記裡。")); queueData = null; renderTree(); }
-  catch (e) { toast(T("沒辦法開始轉檔：") + e.message); }
+  catch (e) { toast(T("開始轉檔失敗：") + e.message); }
 }
 
 async function deleteFile(path) {
-  if (!mine(path)) { toast(T("Lumen AI 的頁是 AI 維護的，不能從這裡刪。")); return; }
+  if (!mine(path)) { toast(T("知識庫的頁面由 AI 維護，不能在這裡刪除。")); return; }
   let warn = [];
   try { warn = (await api("/api/delete", { path, dry: true })).warnings; } catch (e) {}
   const name = path.split("/").pop();
-  let body = T("<p>會移到筆記庫的垃圾桶，之後可以復原。</p>");
-  if (warn.includes("processed")) body += T("<p>AI 已經把這篇整理進 Lumen AI。刪掉這篇，Lumen AI 裡整理好的頁還會留著，只是點不回這篇原文。</p>");
+  let body = T("<p>會移到垃圾桶，之後可以復原。</p>");
+  if (warn.includes("processed")) body += T(/\.html?$/i.test(path) ? "<p>AI 已經把這個網頁整理進知識庫。刪除後，整理好的頁面會留著，但頁面上這個網頁的來源連結會打不開。</p>" : /\.pdf$/i.test(path) ? "<p>AI 已經把這個 PDF 整理進知識庫。刪除後，整理好的頁面會留著，但頁面上這個 PDF 的來源連結會打不開。</p>" : "<p>AI 已經把這篇筆記整理進知識庫。刪除後，整理好的頁面會留著，但頁面上這篇筆記的來源連結會打不開。</p>");
   const used = warn.find(w => w.startsWith("used:"));
-  if (used) body += T("<p>有 ") + used.slice(5) + T(" 篇筆記用到這個附件，刪掉後那些地方會顯示找不到。</p>");
+  if (used) body += KL("<p>有 {0} 篇筆記連結到這個附件。刪除後，這些筆記裡會顯示找不到檔案。</p>", used.slice(5));
   const t = S.tabs.find(x => x.path === path);
-  if (t && t.dirty) body += T("<p>這篇還有沒儲存的修改，會一起丟掉。</p>");
+  if (t && t.dirty) body += KL("<p>{0}還有沒儲存的修改，會一起刪除。</p>", thisOne(path));
   if (!(await dialog(T("刪除「") + name + T("」？"), body, T("刪除"), true))) return;
   try {
     const r = await api("/api/delete", { path });
-    for (let i = S.tabs.length - 1; i >= 0; i--) if (S.tabs[i].path === path) { S.tabs[i].dirty = false; closeTab(i); }
+    for (let i = S.tabs.length - 1; i >= 0; i--) if (S.tabs[i].path === path) { S.tabs[i].dirty = false; await closeTab(i); }
+    recentRenamed(path, null);         // and it leaves 最近
+    closedForget(c => c.p === path);   // deleted: ⌘Z won't open it again, not even after 復原 brings it back (2026-12-09, the user)
     await refreshTree();
     toast(T("已刪除「") + name + T("」。"), { label: T("復原"), fn: async () => {
       try { await api("/api/restore", { trash: r.trash, path: r.path }); await refreshTree(); toast(T("已復原。")); }
-      catch (e) { toast(T("沒辦法復原：") + e.message); }
+      catch (e) { toast(T("復原失敗：") + e.message); }
     } });
-  } catch (e) { toast(T("沒刪成：") + e.message); }
+  } catch (e) { toast(T("刪除失敗：") + e.message); }
 }
 
+// the panel of 加入網頁或檔案 (addsrc.js) shows how it goes: the line, the count, 停止, and the question when the note
+// will be too big; it also says why when it fails
+const CONVERTING = new Set();   // pages being turned into notes: their 轉成筆記 stays off until it ends or is stopped, even when the view is drawn again (2026-12-10 QA: a second press stopped the first run)
 async function htmlToNote(path, btn) {
+  if (CONVERTING.has(path)) return;
+  CONVERTING.add(path);
   if (btn) { btn.disabled = true; btn.textContent = T("轉換中…"); }
+  let r = null;
+  try { r = await NX.addSource.convertPage(path, btn); }
+  finally { CONVERTING.delete(path); }
+  if (!r) { const b = tab() && tab().path === path && $('#view [data-act="html2note"]'); if (b) { b.disabled = false; b.textContent = T("轉成筆記"); } return; }
   try {
-    const r = await api("/api/html2note", { path });
     await refreshTree(); await loadAssets(true);
     if (tab() && tab().path === path) renderView();
     await openNote(r.path, { newTab: true });
-    toast(r.existing ? T("這個網頁之前已經轉成筆記了，打開那一篇。") : T("轉成筆記了，在筆記最上層。可以拖到別的資料夾。"));
-  } catch (e) { toast(T("沒轉成：") + e.message); if (btn) { btn.disabled = false; btn.textContent = T("轉成筆記"); } }
+    toast(r.existing ? T("這個網頁之前已經轉成筆記了，打開那篇筆記。") : T("轉成筆記了，在筆記最上層。可以拖到別的資料夾。"));
+  } catch (e) { toast(e.message); }
 }
 
 // right-click menu on files and tabs
 function showMenu(x, y, items, from, instant, src) {    // from: the trigger point it grows out of (default x, y); instant: a right-click menu, no entry motion
   const m = $("#menu");
   m.classList.toggle("instant", !!instant);
-  m.innerHTML = items.map((it, i) => it ? '<button data-i="' + i + '"' + (it.danger ? ' class="danger"' : "") + ">" + esc(it.label) + "</button>" : "<hr>").join("");
+  const one = (it, i) => '<button data-i="' + i + '"' + (it.danger ? ' class="danger"' : "") + ">" + esc(it.label) + "</button>";
+  // a row that can leave the menu (it.x: a recent vault, 2026-12-10): a × at its end, seen on hover and on the keyboard's focus
+  m.innerHTML = items.map((it, i) => !it ? "<hr>" : it.x ? '<div class="mrow">' + one(it, i) + '<button type="button" class="mx" data-x="' + i + '" tabindex="-1" aria-label="' + esc(it.xLabel || T("從清單移除（資料夾不動）")) + '" title="' + esc(it.xLabel || T("從清單移除（資料夾不動）")) + '">' + X_ICON + "</button></div>" : one(it, i)).join("");
   m.hidden = false;
+  m.querySelectorAll("button[data-i]").forEach(b => { if (b.scrollWidth > b.clientWidth) b.title = items[+b.dataset.i].label.replace(/^[✓\s　]+/, ""); });   // cut short (…): the whole label on hover
   const r = { width: m.offsetWidth, height: m.offsetHeight };   // its real size (the entry animation starts it scaled)
   if (x == null) x = from[0] - r.width;                           // x null: right edge lines up with the trigger
   const left = Math.max(8, Math.min(x, innerWidth - r.width - 8)), top = Math.min(y, innerHeight - r.height - 8);
   m.style.left = left + "px"; m.style.top = top + "px";
   const [fx, fy] = from || [x, y], clamp = (v, hi) => Math.max(0, Math.min(hi, v));
   m.style.transformOrigin = clamp(fx - left, r.width) + "px " + clamp(fy - top, r.height) + "px";   // grows out of its trigger
-  m.onclick = e => { const b = e.target.closest("button"); if (b) { m.hidden = true; items[+b.dataset.i].fn(); } };
+  m.onclick = e => { const x = e.target.closest("[data-x]"); if (x) return menuDrop(x.closest(".mrow"), items[+x.dataset.x]);
+    const b = e.target.closest("button"); if (b) { m.hidden = true; items[+b.dataset.i].fn(); } };
   const ev = window.event, tg = ev && ev.target && ev.target.closest ? ev.target : null;
   MENU.src = src || (!instant && tg ? tg.closest("button, [data-act], .icon-btn") : null);   // the button that opened it: pressing it again closes the menu
   MENU.skip = null;
+  if (!instant) { const f = m.querySelector("button"); if (f) f.focus({ preventScroll: true }); }   // the keyboard goes on inside the menu (↑ ↓, Enter, Esc)
 }
 const MENU = { src: null, skip: null };
+const X_ICON = '<svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg>';
+// a row taken out of the open menu: it goes as a menu comes (150ms, opacity and .97, --ease-out, its height closing with
+// it) and the menu stays open; the keyboard moves to the row now in its place, else the one before
+function menuDrop(row, it) {
+  if (!row || row.classList.contains("out")) return;
+  const m = $("#menu"), kb = row.contains(document.activeElement), rows = [...m.querySelectorAll(":scope > button[data-i], :scope > .mrow:not(.out) > button[data-i]")], mine = row.querySelector("button[data-i]"), i = rows.indexOf(mine);
+  row.style.height = row.offsetHeight + "px"; void row.offsetHeight; row.classList.add("out");
+  setTimeout(() => row.remove(), 150);
+  if (kb) { const n = rows[i + 1] || rows[i - 1]; if (n) n.focus({ preventScroll: true }); }
+  it.x();
+}
+// a recent vault off the list (the folder stays), from the menu of 「Lumen」; 復原 puts it back where it stood
+async function forgetVault(x) {
+  let r; try { r = await api("/api/vault/forget", { path: x.path }); } catch (e) { toast(e.message); return; }
+  if (!r.was) return;
+  toast(KL("已從清單移除「{0}」。", x.name), { label: T("復原"), fn: async () => {
+    try { await api("/api/vault/forget", { restore: r.was, at: r.at }); toast(T("已復原。")); } catch (e) { toast(T("復原失敗：") + e.message); } } });
+}
+// the dialogs (2026-12-09): the top one keeps the keyboard. Esc closes it wherever the focus is; Tab and ⇧Tab go round inside it
+function modalTop() {
+  if (!$("#modal").hidden) return $("#modal");
+  const c = $("#connect"); if (c && !c.hidden) return c;
+  return $("#start").hidden ? null : $("#start");
+}
+// the keyboard ring follows the last way the focus moved (2026-12-10): a press hides it; Tab, the arrows, Home, End and Page keys show it.
+// So a menu opened with the mouse and shut with Esc leaves no ring on its button; one opened from the keyboard does (style.css .by-mouse).
+// Before the menu and dialog keys below, which stop the event.
+addEventListener("pointerdown", () => document.documentElement.classList.add("by-mouse"), true);
+addEventListener("keydown", e => { if (/^(Tab|Arrow|Home$|End$|Page)/.test(e.key)) document.documentElement.classList.remove("by-mouse"); }, true);
+const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+addEventListener("keydown", e => {
+  const top = modalTop(); if (!top || e.isComposing || e.keyCode === 229 || !$("#menu").hidden) return;
+  if (e.key === "Escape" && top !== $("#modal")) {           // #modal: dialog() closes it itself
+    if (top.id === "connect") { e.preventDefault(); e.stopImmediatePropagation(); closeConnect(); }
+    else if (startState && startState.v.current) { e.preventDefault(); e.stopImmediatePropagation(); top.hidden = true; }
+    return;
+  }
+  if (e.key !== "Tab") return;
+  const radio = x => x.type === "radio" && x.name, pick = x => radio(x) ? top.querySelector('input[type=radio][name="' + CSS.escape(x.name) + '"]:checked') || x : x;
+  const all = [...top.querySelectorAll(FOCUSABLE)].filter(x => x.getClientRects().length && getComputedStyle(x).visibility !== "hidden"); if (!all.length) return;
+  const same = (a, b) => a === b || (radio(a) && radio(b) && a.name === b.name), a = document.activeElement, first = all[0], last = all[all.length - 1];
+  if (!top.contains(a) || (e.shiftKey ? same(a, first) : same(a, last))) { e.preventDefault(); pick(e.shiftKey ? last : first).focus(); }
+}, true);
+addEventListener("keydown", e => {                 // Esc closes an open menu (it closes the same way a click outside does) and nothing behind it
+  const m = $("#menu");
+  if (m.hidden) return;
+  const a = document.activeElement, row = a && a.closest && a.closest("#menu .mrow:not(.out)");
+  if (row && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {   // a row with a ×: → goes to it, ← back to the row
+    e.preventDefault(); e.stopImmediatePropagation(); row.querySelector(e.key === "ArrowRight" ? ".mx" : "button[data-i]").focus({ preventScroll: true }); return; }
+  if (row && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); e.stopImmediatePropagation(); const x = row.querySelector(".mx"); if (window.pressKey) pressKey(x); x.click(); return; }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {   // ↑ ↓ move between the items, round the ends (the × are reached with →)
+    const bs = [...m.querySelectorAll("button:not([disabled]):not(.mx):not([hidden])")].filter(b => !b.closest(".out")), i = bs.indexOf(a && a.matches(".mx") ? a.closest(".mrow").querySelector("button[data-i]") : a); if (!bs.length) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const j = e.key === "Home" ? 0 : e.key === "End" ? bs.length - 1 : i < 0 ? (e.key === "ArrowDown" ? 0 : bs.length - 1) : (i + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length;
+    bs[j].focus({ preventScroll: true }); return;
+  }
+  if (e.key !== "Escape") return;
+  if (a && a.matches && a.matches("#menu .m-find") && a.value) { e.preventDefault(); e.stopImmediatePropagation(); a.value = ""; a.dispatchEvent(new Event("input")); return; }   // the first Esc empties the menu's search field
+  e.preventDefault(); e.stopImmediatePropagation(); m.hidden = true;
+  if (MENU.src && MENU.src.isConnected) MENU.src.focus({ preventScroll: true });
+}, true);
 document.addEventListener("mousedown", e => {
   const m = $("#menu");
   MENU.skip = !m.hidden && MENU.src && MENU.src.isConnected && MENU.src.contains(e.target) ? MENU.src : null;
@@ -624,11 +827,15 @@ function pressEnd() { clearTimeout(pressTimer); if (pressEl) pressEl.classList.r
 document.addEventListener("pointerdown", e => {
   pressEnd();
   if (e.button !== 0 || e.ctrlKey) return;                       // left button only: ctrl-click is a right-click on a Mac
-  const b = e.target.closest && e.target.closest("button, [role=button], .search");
+  const b = e.target.closest && e.target.closest("button, [role=button], .search, #ai-input");   // the box to ask presses like the search box (2026-12-04)
   if (!b || b.disabled || b.getAttribute("aria-disabled") === "true") return;
   pressEl = b; pressAt = performance.now(); b.classList.add("pressed");
 }, true);
-function pressUp() { if (pressEl) { clearTimeout(pressTimer); pressTimer = setTimeout(pressEnd, Math.max(0, PRESS_MS - (performance.now() - pressAt))); } }
+function pressUp() {                                            // timers can fire a ms early, so it checks again: the press really lasts PRESS_MS (2026-12-13, the user)
+  if (!pressEl) return; clearTimeout(pressTimer);
+  const left = PRESS_MS - (performance.now() - pressAt);
+  pressTimer = left > 0 ? setTimeout(pressUp, left + 1) : (pressEnd(), 0);
+}
 document.addEventListener("pointerup", pressUp, true);
 function pressKey(el) {                                          // a key did what this button does: it shows the same press
   if (!el || el.disabled || !el.offsetParent) return;
@@ -653,7 +860,7 @@ tree.addEventListener("contextmenu", e => {
   const p = r.dataset.path, items = [{ label: T("打開"), fn: () => openNote(p) }, { label: T("在新分頁打開"), fn: () => openNote(p, { newTab: true }) }];
   if (/\.html?$/i.test(p) && mine(p) && !S.tree.read_only) items.push({ label: T("轉成筆記"), fn: () => htmlToNote(p) });
   if (mine(p) && !S.tree.read_only) {
-    items.push(null, { label: T("改名…"), fn: () => renameFile(p) });
+    items.push(null, { label: T("更改名稱…"), fn: () => renameFile(p) });
     if (/\.md$/.test(p)) items.push({ label: T("版本紀錄…"), fn: () => showHistory(p) });
     items.push({ label: T("刪除…"), danger: true, fn: () => deleteFile(p) });
   }
@@ -662,11 +869,61 @@ tree.addEventListener("contextmenu", e => {
 
 // ============================================================ tabs
 
+// The open tabs stay until you close them (2026-12-07, the user: 「原本的tab都不要消失，包括agent對話匡，除非用戶自己關掉」).
+// A light list per notes folder: notes and files by path, conversations by their saved id. Kept on every tab-bar draw
+// and when the page goes away; read back once at start (restoreTabs). Nothing is written to the notes folder.
+let TABS_READY = false;
+const tabsKey = () => "tabs:" + (S.tree ? S.tree.vault_path : "");
+function keepTabs() {
+  if (!TABS_READY || !S.tree || !(window.NX && NX.booted)) return;   // not while the kept tabs are still coming back
+  const list = [], at = [];
+  S.tabs.forEach((t, i) => { const e = t.kind === "note" || t.kind === "file" ? { k: t.kind, p: t.path, s: t.scroll ? Math.round(t.scroll) : undefined } : t.kind === "chat" ? { k: "chat", id: window.chatIdOf ? window.chatIdOf(t) : null, t: t.title } : t.kind === "find" ? { k: "find", q: t.q } : null; if (e) { at[i] = list.length; list.push(e); } });
+  // what was on screen too (2026-12-08, the user: 「重新整理後…維持用戶最後的使用狀態」): only the map, the map with a tab beside it, or a tab alone; and where the map stood
+  const N = window.NX, mode = N && N.split && N.split() ? "split" : N && N.home && N.home() ? "map" : "tab", focus = N && N.kmFocus ? N.kmFocus() : null;
+  store.set(tabsKey(), { list, active: at[S.active] ?? -1, mode, focus: mode === "tab" ? (store.get(tabsKey(), {}) || {}).focus || null : focus });
+}
+addEventListener("pagehide", () => {   // where you were in the note on screen comes back too
+  const t = tab(), N = window.NX; if (t && t.kind === "note" && !(N && N.home && N.home() && !N.split()) && $("#view").dataset.tab === String(t.id)) t.scroll = $(".center").scrollTop;
+  keepTabs();
+});
+// a tab that comes back on screen opens once home.js has started, in place of the main screen (else the main screen would cover it)
+const atBoot = f => { if (window.NX && NX.booted) f(); else NX.atBoot = f; };
+function restoreTabs(h) {
+  const kept = store.get(tabsKey(), null); TABS_READY = true;
+  const was = kept && Array.isArray(kept.list) ? kept.list[kept.active] : null;
+  if (h && was && was.p === h && kept.mode) h = "";        // the address names the tab that was open: the kept list also knows how it showed
+  if (h) atBoot(() => openNote(h));
+  if (kept && kept.focus && !h) whenMap(() => { if (NX.kmGo && NX.kmGo(kept.focus) && history.state && history.state.home) history.replaceState(Object.assign({}, history.state, { focus: kept.focus }), ""); });   // the map comes back to the page it stood on (its history entry too)
+  if (!kept || !Array.isArray(kept.list) || !kept.list.length) return false;
+  const has = p => S.tree.raw.some(f => f.path === p) || S.tree.pages.some(f => f.path === p);
+  NAV.restoring = true; const map = [];
+  try {
+    kept.list.forEach((e, j) => {
+      if ((e.k === "note" && e.p && has(e.p)) || (e.k === "file" && e.p)) { openNote(e.p, { newTab: true, background: true }); map[j] = S.tabs.length - 1; if (e.s > 0) S.tabs[map[j]].scroll = S.tabs[map[j]].scrollBack = e.s; }
+      else if (e.k === "chat" && window.restoreChatTab) { window.restoreChatTab(e.id || "", e.t); map[j] = S.tabs.length - 1; }
+      else if (e.k === "find" && e.q && !S.tabs.some(t => t.kind === "find" && t.q === e.q)) { S.tabs.push({ id: "find:" + (++tabSeq), kind: "find", q: e.q, title: e.q, r: null }); map[j] = S.tabs.length - 1; }   // searched again when shown
+    });
+  } finally { NAV.restoring = false; }
+  if (!S.tabs.length) return false;
+  const i = map[kept.active];
+  const a = i >= 0 ? i : 0;
+  const mode = kept.mode || (S.tabs[a].kind === "chat" ? "split" : "tab");   // lists kept before 2026-12-08 have no mode
+  if (h) renderTabbar();                                    // a note in the address still wins (openNote after this)
+  else if (mode === "map") { S.active = a; renderTabbar(); }   // only the map was showing: the tabs wait in the bar, none opens
+  else if (mode === "split") { S.active = a; renderTabbar(); whenHome(() => { if (S.active === a && tab() === S.tabs[a] && NX.openKeptChat) NX.openKeptChat(a); }); }   // beside the main screen, once it is up
+  else atBoot(() => { if (S.tabs[a]) activate(a); });      // (S.active stays unset till then: activate would take the scroll of a page not drawn yet)
+  return true;
+}
+function whenMap(f) { let n = 0; const go = () => { if (window.NX && NX.atMap && NX.atMap()) f(); else if (++n < 100) setTimeout(go, 100); }; setTimeout(go, 0); }
+function whenHome(f) { let n = 0; const up = () => window.NX && NX.booted && NX.home() && (NX.view() === 3 ? NX.atMap() : $("#view").dataset.shown === "home" + NX.view());
+  const go = () => { if (up()) f(); else if (++n < 100) setTimeout(go, 100); }; setTimeout(go, 0); }
+
 function renderTabbar() {
+  keepTabs(); navRefs();
   const bar = $("#tabbar");
   bar.hidden = S.tabs.length === 0;
-  bar.innerHTML = S.tabs.map((t, i) => '<div class="tab' + (i === S.active ? " on" : "") + '" draggable="true" data-i="' + i + '" title="' + esc(t.path || "") + '">' +
-    (t.kind === "compare" ? T('<span class="tab-kind">比較</span>') : t.kind === "file" ? '<span class="tab-kind file">' + fileKind(t.path)[1] + "</span>" : "") + '<span class="tab-title">' + esc(t.title) + "</span>" + (t.kind === "note" && S.locked.has(t.path) ? '<svg class="tab-lock" viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : "") +
+  bar.innerHTML = S.tabs.map((t, i) => '<div class="tab' + (i === S.active ? " on" : "") + '" draggable="true" data-i="' + i + '" title="' + esc(t.title || "") + '"' + (t.kind === "chat" ? ' data-chat-tab=""' : "") + '>' +
+    (t.kind === "compare" ? T('<span class="tab-kind">比較</span>') : t.kind === "find" ? '<svg class="tab-find" viewBox="0 0 16 16" width="12" height="12" aria-label="' + esc(T("搜尋結果")) + '"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>' : t.kind === "file" ? '<span class="tab-kind file">' + fileKind(t.path)[1] + "</span>" : "") + '<span class="tab-title">' + esc(t.title) + "</span>" + (t.kind === "note" && S.locked.has(t.path) ? '<svg class="tab-lock" viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' : "") +
     (t.dirty ? T('<span class="tab-dirty" title="還沒儲存">●</span>') : "") + '<button class="tab-x" data-close="' + i + T('" title="關閉">×</button></div>')).join("");
 }
 
@@ -739,16 +996,130 @@ function stash() {
 
 // ---------- back / forward
 // Every note or tab you go to is a browser history entry {i, tab, path}, so the browser's back and
-// forward buttons, ⌘[ ⌘], the mouse's side buttons and the ← → buttons in the header all work.
+// forward buttons, ⌘[ ⌘], the mouse's side buttons and the ‹ › in the top bar (topbar.js) all work.
 const NAV = { i: 0, max: 0, restoring: false };
+// every history entry is a step of the map ("home") or of the tabs ("tab"); with a split view 上一頁/下一頁 walk only the half
+// the pointer last pressed (NX.lastPane), skipping the other half's entries. Entries of an unknown kind (before a reload) count for both.
+NAV.kind = {}; NAV.at = {}; NAV.id = {}; NAV.rf = {}; NAV.ua = {};   // at: the entry each half is showing (the other half's steps do not move it); id: the tab of an entry with no path (a conversation, a comparison); rf: which one it is
+// kept for the window's life (as nav-max), so a reload still knows which half each entry belongs to; a tab entry keeps its path when a reload clears its tab id
+try { const k = JSON.parse(sessionStorage.getItem("nav-kind")); if (k) { NAV.kind = k[0] || {}; NAV.at = k[1] || {}; NAV.id = k[2] || {}; NAV.rf = k[3] || {}; NAV.ua = k[4] || {}; } } catch (e) {}
+// a step with no path names WHICH conversation (chat:<saved id>) or comparison (compare:<key>) it is, not only its tab (2026-12-09, the user):
+// tab ids are new after a reload, and a conversation closed and opened again (⌘Z) is a new tab. NAV.ref: tab id → that name, for the steps
+// recorded before the conversation had its id (it gets one when first saved); kept for the window's life like the rest.
+const navRef = t => !t ? null : t.kind === "guide" ? "guide" : t.kind === "find" ? "find:" + t.q : t.kind === "compare" ? String(t.id) : t.kind === "chat" ? ((c => c ? "chat:" + c : null)(window.chatIdOf && window.chatIdOf(t))) : null;
+NAV.ref = {}; try { NAV.ref = JSON.parse(sessionStorage.getItem("nav-ref")) || {}; } catch (e) {}
+const navFind = (id, ref) => { let i = id != null ? S.tabs.findIndex(t => t.id === id) : -1; ref = ref || (id != null ? NAV.ref[id] : null);   // the same tab, else the tab showing the same conversation now
+  if (i < 0 && ref) i = S.tabs.findIndex(t => navRef(t) === ref); return i; };
+function navRefs() {   // what each conversation tab is now (renderTabbar); the step on screen learns it too
+  let ch = false;
+  for (const t of S.tabs) { const r = navRef(t); if (r && NAV.ref[t.id] !== r) { NAV.ref[t.id] = r; ch = true; } }
+  if (ch) { const ks = Object.keys(NAV.ref); if (ks.length > 300) for (const k of ks.slice(0, ks.length - 300)) delete NAV.ref[k];
+    try { sessionStorage.setItem("nav-ref", JSON.stringify(NAV.ref)); } catch (e) {} }
+  const st = history.state, t = tab(), r = navRef(t);
+  if (st && !st.home && !st.path && t && st.tab === t.id && r && st.ref !== r) history.replaceState(Object.assign({}, st, { ref: r }), "");
+}
+const navMark = x => { if (x && x.i != null) { const k = x.home ? "home" : ("tab" in x) || x.path ? "tab" : null; if (k) { NAV.kind[x.i] = k; NAV.at[k] = x.i; } else delete NAV.kind[x.i];
+    if (k === "tab" && !x.path) { NAV.id[x.i] = x.tab; if (x.ref) NAV.rf[x.i] = x.ref; else delete NAV.rf[x.i]; } else { delete NAV.id[x.i]; delete NAV.rf[x.i]; } }
+  try { sessionStorage.setItem("nav-kind", JSON.stringify([NAV.kind, NAV.at, NAV.id, NAV.rf, NAV.ua])); } catch (e) {} };
+// the browser's own back and forward (its buttons, the mouse's side buttons, a swipe) are one step of the whole window. In a split
+// view they act on the half last pressed, as ⌘[ ⌘] and ‹ › do (2026-12-09, the user): a step that lands on the other half's entry
+// is passed on, before anything is drawn, to the entry ⌘[ ⌘] would go to; with nowhere to go, it goes back where it was.
+// A page picked from the browser's held-down list goes to that page, as in any browser, and its half becomes the one in use (2026-12-10, the user).
+// NAV.expect: the entry a step of Lumen's own is going to (it goes through as it is); NAV.bounce: the way back, which draws nothing.
+// NAV.ua: entry → made right after a press or key of the user's. The browser's back passes over steps made without one (Chrome the step
+// before it, Safari the step itself), so a jump of more than one entry is a pick only when some entry jumped over was made by hand.
+NAV.act = false;
+for (const t of ["pointerdown", "keydown", "touchend"]) window.addEventListener(t, e => { if (e.isTrusted) NAV.act = true; }, true);
+const navHand = j => NAV.ua[j] === true;
+window.addEventListener("popstate", e => {
+  const st = e.state, at = st && st.i != null ? st.i : null;
+  if (at == null) return;
+  if (NAV.bounce === at) { NAV.bounce = null; e.stopImmediatePropagation(); return; }
+  if (NAV.expect === at) { NAV.expect = null; return; }
+  NAV.expect = null;
+  const was = NAV.i;
+  if (at === was || !(typeof NX !== "undefined" && NX.split && NX.split() && NX.lastPane)) return;   // one window: as it is
+  let picked = false;
+  for (let j = Math.min(at, was) + 1; j < Math.max(at, was); j++) if (navHand(j) && navHand(j + 1)) { picked = true; break; }
+  if (picked) { const k = st.home ? "home" : ("tab" in st) || st.path ? "note" : null; if (k) NX.lastPane = k; return; }   // picked from the list: that page, in its half
+  const o = NAV.target(at > was ? 1 : -1);   // one step for that half, even when the browser went further (it passes over steps made without a click)
+  if (was + o === at) return;
+  e.stopImmediatePropagation();
+  if (o) { NAV.expect = was + o; history.go(was + o - at); } else { NAV.bounce = was; history.go(was - at); }
+}, true);
+for (const f of ["pushState", "replaceState"]) { const o = history[f]; history[f] = function () {
+  const r = o.apply(this, arguments), x = history.state;
+  if (x && x.i != null) { if (f === "pushState") { for (const k of Object.keys(NAV.ua)) if (+k > x.i) delete NAV.ua[k]; NAV.ua[x.i] = NAV.act && !(navigator.userActivation && !navigator.userActivation.isActive); NAV.act = false; for (const k of Object.keys(NAV.kind)) if (+k > x.i) delete NAV.kind[k]; for (const k of Object.keys(NAV.id)) if (+k > x.i) delete NAV.id[k]; for (const k of Object.keys(NAV.rf)) if (+k > x.i) delete NAV.rf[k]; for (const k in NAV.at) if (NAV.at[k] > x.i) NAV.at[k] = x.i; if (NAV.moved && NAV.moved.some(m => m[2] >= x.i)) { for (const m of NAV.moved) if (m[2] >= x.i) m[2] = x.i - 1; try { sessionStorage.setItem("nav-moved", JSON.stringify(NAV.moved)); } catch (e) {} } } navMark(x); }
+  return r; }; }
+window.addEventListener("popstate", e => { navMark(e.state); if (window.NX && NX.folders && NX.folders.isOpen()) NX.folders.hide(); });   // the 資料夾 panel belongs to the page it opened on, like a menu
+// a conversation's (or comparison's) step whose tab was closed has nothing to open again: 上一頁/下一頁 pass over it (2026-12-09 QA: it left an empty screen)
+const navGone = j => (NAV.id[j] != null || NAV.rf[j] != null) && navFind(NAV.id[j], NAV.rf[j]) < 0;
+NAV.target = d => {   // d = -1 back, +1 forward: the history offset for the half in use (0: nowhere to go)
+  const half = typeof NX !== "undefined" && NX.split && NX.split() && NX.lastPane ? (NX.lastPane === "home" ? "home" : "tab") : null;
+  const from = half && NAV.at[half] != null ? NAV.at[half] : NAV.i, lim = d < 0 ? 0 : NAV.max;
+  for (let j = from + d; d < 0 ? j >= lim : j <= lim; j += d) { if (navGone(j)) continue; const k = NAV.kind[j]; if (!half || !k || k === half) return j - NAV.i; }
+  return 0;
+};
+NAV.step = d => { const o = NAV.target(d); if (o) { NAV.expect = NAV.i + o; history.go(o); } return !!o; };
 try { NAV.max = +sessionStorage.getItem("nav-max") || 0; } catch (e) {}
+// a note renamed or moved (a folder too): the steps made before keep its old path, so the way back follows it to the new one
+// (2026-12-09 QA: back to a renamed note said 找不到這篇筆記). [from, to, upto]: only steps up to upto were made under the old name,
+// so a new note later given the old name is not sent elsewhere. NX.renamePath (home.js) is what the rename and move call.
+NAV.moved = []; try { NAV.moved = JSON.parse(sessionStorage.getItem("nav-moved")) || []; } catch (e) {}
+const navPath = (p, i) => { if (p) for (const [a, b, upto] of NAV.moved) if (i <= upto && (p === a || p.startsWith(a + "/"))) p = b + p.slice(a.length); return p; };
+function navRenamed(from, to) {
+  if (!from || !to || from === to || NAV.moved.some(([a, b, upto]) => a === from && b === to && upto === NAV.max)) return;   // told already (the map and a tab both saw a page renamed outside Lumen)
+  NAV.moved.push([from, to, NAV.max]); if (NAV.moved.length > 200) NAV.moved.shift();
+  try { sessionStorage.setItem("nav-moved", JSON.stringify(NAV.moved)); } catch (e) {}
+  const cl = closedList(); let ch = false;                // a closed tab follows its note too, so ⌘Z opens it where it is now
+  const nm = (k, p) => k === "note" ? baseName(p) : p.split("/").pop();
+  for (const c of cl) if (c.p && (c.p === from || c.p.startsWith(from + "/"))) { const p = to + c.p.slice(from.length); if (c.t === nm(c.k, c.p)) c.t = nm(c.k, p); c.p = p; ch = true; }
+  if (ch) closedSave(cl);
+  recentRenamed(from, to);
+  keptRenamed(from, to);
+  const st = history.state, p = st && st.path && navPath(st.path, st.i);
+  if (p && p !== st.path) history.replaceState(Object.assign({}, st, { path: p }), "", "#" + encodeURIComponent(p));   // the step on screen too
+  else if (!st && location.hash) { const h = decodeURIComponent(location.hash.slice(1)), q = navPath(h, NAV.max); if (q !== h) history.replaceState(st, "", "#" + encodeURIComponent(q)); }   // a fresh start on an address with the old name
+}
+// the other lists kept on this computer that name a file or folder by its place follow it too (2026-12-13): the kept tabs,
+// locked notes, open folders, the map's walk (km.trail), the page the map stands on and what Lumen remembers (home.js
+// proto.focus, proto.mind), the map's own cards (km-extra), where each note was scrolled to, and the conversation's
+// background, @ files and pages (saved with it). What else holds a place itself can listen for "lx-renamed".
+function keptRenamed(from, to) {
+  const hit = p => typeof p === "string" && (p === from || p.startsWith(from + "/")), nw = p => hit(p) ? to + p.slice(from.length) : p;
+  const deep = (x, keys) => Array.isArray(x) ? x.map(y => deep(y, keys)) : x && typeof x === "object"
+    ? Object.fromEntries(Object.entries(x).map(([k, v]) => [keys ? nw(k) : k, typeof v === "string" ? (keys || k === "path" || k === "p" || k === "at" || k === "tip" || k === "focus" ? nw(v) : v) : deep(v, keys)])) : keys ? nw(x) : x;
+  const redo = (area, k, keys) => { try { const a = window[area], v = a.getItem(k); if (v == null) return; const x = JSON.parse(v), y = deep(x, keys); if (JSON.stringify(y) !== v) a.setItem(k, JSON.stringify(y)); } catch (e) {} };
+  redo("localStorage", tabsKey(), false); redo("localStorage", "km.trail", true); redo("localStorage", "proto.focus", true); redo("localStorage", "proto.mind", false);
+  redo("sessionStorage", "km-extra", true);
+  if ([...S.locked].some(hit)) { S.locked = new Set([...S.locked].map(nw)); lockSave(); }
+  if ([...S.open].some(hit)) { S.open = new Set([...S.open].map(nw)); store.set("open-folders", [...S.open]); }
+  for (const [k, v] of [...SCROLL_AT]) { const i = k.indexOf(":"), p = k.slice(i + 1); if (hit(p)) { SCROLL_AT.delete(k); SCROLL_AT.set(k.slice(0, i + 1) + nw(p), v); } }
+  AI.attach.forEach(a => { if (hit(a.path)) a.path = nw(a.path); });
+  if (AI.ctx && hit(AI.ctx.path)) AI.ctx.path = nw(AI.ctx.path);
+  let ch = false; const fix = o => { if (o && hit(o.path)) { o.path = nw(o.path); ch = true; } };
+  AI.turns.forEach(t => { fix(t.ctx); fix(t.ctxUsed); (t.attach || []).forEach(fix); (t.attUsed || []).forEach(fix); (t.used || []).forEach(fix); (t.sources || []).forEach(fix); });
+  if (ch && AI.turns.length) saveChat();
+  window.dispatchEvent(new CustomEvent("lx-renamed", { detail: { from, to } }));
+}
+// the notes opened lately (nx.recent: the + menu, 最近 in 資料夾; km.habit: the map's habits) follow a rename or a move, a
+// folder's too, so a note renamed and closed stays in 最近 (2026-12-10 QA); to: null drops it (moved to the Trash)
+function recentRenamed(from, to) {
+  const hit = p => p === from || p.startsWith(from + "/"), nw = p => to + p.slice(from.length);
+  try { const a = JSON.parse(localStorage.getItem("nx.recent") || "[]");
+    if (a.some(hit)) { const b = []; for (const p of a) { const q = hit(p) ? (to == null ? null : nw(p)) : p; if (q && !b.includes(q)) b.push(q); } localStorage.setItem("nx.recent", JSON.stringify(b)); } } catch (e) {}
+  try { const h = JSON.parse(localStorage.getItem("km.habit"));
+    if (h && Object.keys(h).some(hit)) { for (const p of Object.keys(h)) if (hit(p)) { const x = h[p]; delete h[p]; if (to == null) continue; const q = nw(p), y = h[q]; h[q] = y ? { n: y.n + x.n, t: Math.max(y.t, x.t) } : x; } localStorage.setItem("km.habit", JSON.stringify(h)); } } catch (e) {}
+}
 function navRecord() {
   const t = tab();
   if (NAV.restoring || !t) return;
-  const st = { i: NAV.i, tab: t.id, path: t.path || null };
+  const st = { i: NAV.i, tab: t.id, path: t.path || null }, ref = navRef(t);
+  if (ref) st.ref = ref;
+  if (t.kind === "guide" && window.NX && NX.guide) st.g = NX.guide.key(t);   // the page of the guide it shows (guide.js)
   const cur = history.state, url = t.path ? "#" + encodeURIComponent(t.path) : location.pathname;
   if (!cur || (cur.tab == null && !cur.home)) history.replaceState(st, "", url);   // first page: no empty entry before it (a main screen is one)
-  else if (cur.tab !== st.tab || cur.path !== st.path) {
+  else if (cur.tab !== st.tab || cur.path !== st.path || (cur.g || null) !== (st.g || null)) {
     st.i = ++NAV.i; NAV.max = NAV.i;
     history.pushState(st, "", url);
   }
@@ -757,27 +1128,38 @@ function navRecord() {
 window.addEventListener("popstate", async e => {
   const st = e.state;
   if (!st) return;
-  NAV.i = st.i || 0; NAV.restoring = true;
+  const was = NAV.i; NAV.i = st.i || 0;
+  if (st.home) return;                               // a step of the main screen (home.js): a tab or path it carries from an older address is not this half's (2026-12-09 QA: back on the map changed the journal beside it)
+  const i = navFind(st.tab, st.path ? null : st.ref); // its tab, or (after a reload, or closed and opened again) the tab of the same conversation
+  if (!st.path && (st.tab != null || st.ref) && i < 0) {   // its tab was closed and there is nothing to open again: on past it, or back where you were
+    const d = NAV.i < was ? -1 : 1, o = NAV.target(d) || (was !== NAV.i ? was - NAV.i : 0); if (o) { NAV.expect = NAV.i + o; history.go(o); } return; }
+  NAV.restoring = true;
   try {
-    const i = S.tabs.findIndex(t => t.id === st.tab);
+    const path = navPath(st.path, NAV.i);
+    if (path !== st.path) history.replaceState(Object.assign({}, st, { path }), "", "#" + encodeURIComponent(path));   // renamed or moved since: the step learns where it is now
+    if (i >= 0 && S.tabs[i].id !== st.tab) history.replaceState(Object.assign({}, history.state, { tab: S.tabs[i].id }), "");   // found by what it shows: the step names its tab now
     if (i >= 0) {
+      if (st.g && S.tabs[i].kind === "guide" && window.NX && NX.guide && NX.guide.key(S.tabs[i]) !== st.g) NX.guide.go(S.tabs[i], st.g);   // the guide's tab went on to another of its pages
       if (i !== S.active) activate(i, false);
-      if (st.path && S.tabs[i].path !== st.path) await openNote(st.path);   // that tab went on to another note
-    } else if (st.path) await openNote(st.path);                           // the tab was closed since
+      if (path && S.tabs[i].path !== path) await openNote(path);   // that tab went on to another note
+    } else if (path) await openNote(path);                           // the tab was closed since
   } finally { NAV.restoring = false; }
 });
-// back and forward between notes: ⌘[ and ⌘] (the buttons left with the rail; a desktop app has no browser buttons)
+// back and forward between notes: ⌘[ and ⌘], and the ‹ › in the top bar (topbar.js), which call this same NAV.go (2026-12-09)
+NAV.go = d => {
+  if (modalTop()) return false;                                   // a dialog open: nothing moves behind it
+  $("#menu").hidden = true;                                       // a menu belongs to the page it opened on
+  return NAV.step(d);
+};
 document.addEventListener("keydown", e => {
-  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
-  if (e.key === "[") { e.preventDefault(); history.back(); }
-  else if (e.key === "]") { e.preventDefault(); history.forward(); }
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+  e.preventDefault(); NAV.go(e.key === "[" ? -1 : 1);
 });
 
 function activate(i, push = true) {
   if (i === S.active && $("#view").dataset.tab === String(tab() && tab().id)) return;
   stash();
   S.active = i;
-  const t = tab();
   renderTabbar(); renderView(); renderTree(); loadPanel();
   if (push) navRecord();
 }
@@ -785,18 +1167,97 @@ function activate(i, push = true) {
 async function closeTab(i) {
   const t = S.tabs[i];
   if (t.dirty && !t.external) { if (i === S.active) stash(); await saveTab(t, true); i = S.tabs.indexOf(t); if (i < 0) return; }
-  if (t.dirty && !confirm(T("「") + t.title + T("」還沒儲存，確定關閉？"))) return;
+  if (t.dirty && !(await dialog(T("「") + t.title + T("」還沒儲存"), T("<p>關閉分頁會放棄還沒儲存的修改。</p>"), T("關閉，不儲存"), true))) return;
   stash();
   S.tabs.splice(i, 1);
   if (S.active >= S.tabs.length) S.active = S.tabs.length - 1;
   else if (i < S.active) S.active--;
   renderTabbar(); renderView(); renderTree(); loadPanel();
-  const n = tab();                                   // closing isn't a step back: just fix the address
-  history.replaceState(Object.assign({}, history.state, n ? { tab: n.id, path: n.path || null } : { tab: null, path: null }), "",
+  const n = tab(), N = window.NX;                    // closing isn't a step back: just fix the address
+  if (history.state && history.state.home) return;   // the step on screen is the main screen's: it stays as it is
+  if (!n && N && N.homePlace) {                      // the last one closed: what shows is the main screen, and its step says so (2026-12-09 QA: an empty step led to an empty screen)
+    const f = N.kmFocus && N.kmFocus(), st = { i: (history.state && history.state.i) || NAV.i, home: N.homePlace() }; if (st.home === "wiki") st.focus = f || "#home";
+    history.replaceState(st, "", location.pathname + location.search); return; }
+  const st = Object.assign({}, history.state, n ? { tab: n.id, path: n.path || null, ref: navRef(n) } : { tab: null, path: null }); if (!st.ref) delete st.ref;
+  delete st.g; if (n && n.kind === "guide" && window.NX && NX.guide) st.g = NX.guide.key(n);   // the guide's page, only when the guide is the tab shown   // the step now names the tab shown, and nothing of the one closed
+  history.replaceState(st, "",
     n && n.path ? "#" + encodeURIComponent(n.path) : location.pathname);
 }
 
-let tabSeq = 0;
+// ---------- ⌘Z: the tab closed last opens again (2026-12-09, the user), like ⌘⇧T in a browser; again for the one before.
+// Notes and files by path, conversations by their saved id (with their saved turns), comparisons as they were; up to 20,
+// for this window's life. A note no longer there (deleted) is passed over; a renamed or moved one is followed (navRenamed).
+// ⌘Z typed where text is written (the editor, a field, the 問 AI box) stays undo. ⌘[ ⌘] still pass over a closed tab's steps.
+const CLOSED_MAX = 20, closedKey = () => "tabs-closed:" + (S.tree ? S.tree.vault_path : "");
+function closedList() { try { return JSON.parse(sessionStorage.getItem(closedKey())) || []; } catch (e) { return []; } }
+function closedSave(l) { try { sessionStorage.setItem(closedKey(), JSON.stringify(l.slice(-CLOSED_MAX))); } catch (e) {} }
+function closedForget(f) { const l = closedList(), k = l.filter(c => !f(c)); if (k.length !== l.length) closedSave(k); }
+function closedEntry(t, at) {   // what it takes to open this tab again (null: nothing to open, e.g. a conversation never asked anything)
+  if (!t) return null;
+  if ((t.kind === "note" || t.kind === "file") && t.path) return { k: t.kind, p: t.path, t: t.title, at };
+  if (t.kind === "chat") { const r = navRef(t); return r ? { k: "chat", id: r.slice(5), t: t.title, at } : null; }
+  if (t.kind === "compare" && t.s) return { k: "compare", s: t.s, t: t.title, at };
+  if (t.kind === "guide" && window.NX && NX.guide) return { k: "guide", g: NX.guide.key(t), t: t.title, at };
+  if (t.kind === "find") return { k: "find", q: t.q, t: t.title, at };
+  return null;
+}
+addEventListener("DOMContentLoaded", () => {   // outermost, after home.js's own (which clears a conversation before it goes): what the tab was is taken first
+  const c = window.closeTab;
+  window.closeTab = async function (i) {
+    const t = S.tabs[i], e = closedEntry(t, i);
+    const r = await c.apply(this, arguments);
+    if (e && t && !S.tabs.includes(t)) { const l = closedList(); l.push(e); closedSave(l); }   // closed for real (not kept back to save it)
+    return r;
+  };
+});
+const isTyping = el => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+let reopening = false;
+async function reopenTab() {
+  if (reopening) return false; reopening = true;
+  try {
+    const l = closedList(), has = p => S.tree && (S.tree.raw.some(f => f.path === p) || S.tree.pages.some(f => f.path === p));
+    let e;
+    while ((e = l.pop())) {
+      if ((e.k === "note" || e.k === "file") && (!has(e.p) || S.tabs.some(t => t.kind === e.k && t.path === e.p))) continue;   // gone, or open already
+      if (e.k === "chat" && (S.tabs.some(t => navRef(t) === "chat:" + e.id) || !(await api("/api/chat?id=" + encodeURIComponent(e.id)).catch(() => null)))) continue;   // open already, or deleted from 對話紀錄
+      if (e.k === "compare" && S.tabs.some(t => t.id === "compare:" + e.s.key)) continue;
+      if (e.k === "guide" && S.tabs.some(t => t.kind === "guide")) continue;
+      if (e.k === "find" && S.tabs.some(t => t.kind === "find" && t.q === e.q)) continue;
+      break;
+    }
+    closedSave(l);
+    return e ? reopenOne(e) : false;
+  } finally { reopening = false; }
+}
+function reopenOne(e) {
+  const place = t => {   // back where it stood in the tab bar
+    const j = S.tabs.indexOf(t), at = Math.min(e.at ?? j, S.tabs.length - 1); if (j < 0 || at === j) return j;
+    const cur = tab(); S.tabs.splice(j, 1); S.tabs.splice(at, 0, t); S.active = S.tabs.indexOf(cur); return at; };
+  if (e.k === "compare") { openCompare(e.s); place(tab()); renderTabbar(); }
+  else if (e.k === "find") { const t = openFind(e.q); if (!t) return false; place(t); renderTabbar(); }   // searched again (renderFind)
+  else if (e.k === "guide") { if (!window.NX || !NX.guide) return false; const t = NX.guide.open(null, { background: true }); NX.guide.go(t, e.g); activate(place(t)); }
+  else if (e.k === "chat") {
+    if (!window.restoreChatTab) return false;
+    window.restoreChatTab(e.id, e.t); const i = place(S.tabs[S.tabs.length - 1]);
+    if (window.NX && NX.home && NX.home() && !NX.split() && NX.openKeptChat) { stash(); NX.openKeptChat(i); navRecord(); }   // from the map: beside it, as a conversation opens
+    else activate(i);
+  } else {
+    openNote(e.p, { newTab: true, background: true });     // the tab is there at once; its note comes in as it does for any tab
+    const t = S.tabs.find(x => x.kind === e.k && x.path === e.p); if (!t) return false;
+    activate(place(t));
+  }
+  toast(KL("重新打開「{0}」", e.t || ""));
+  return true;
+}
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || e.defaultPrevented || e.isComposing) return;
+  if (isTyping(e.target) || isTyping(document.activeElement) || modalTop()) return;   // typing: ⌘Z is undo there
+  e.preventDefault(); reopenTab();
+});
+
+let tabSeq = Date.now() - 1.7e12;   // tab ids are never used twice, not even after a reload: history steps name their tab by id (2026-12-09 QA: a reload gave an old step's id to another tab)
+// the conversation is a tab of its own (2026-12-04): before anything is drawn where it was, it goes back to its place on the right, hidden
+function parkAI(el) { const ai = $("#ai"); if (ai && el && el.contains(ai)) { $(".right").appendChild(ai); ai.hidden = true; } }
 const openAny = (path, opt) => openNote(path, opt);
 async function openNote(path, opt = {}) {
   const kind = /\.md$/i.test(path) ? "note" : "file";
@@ -845,17 +1306,17 @@ function headHtml(n, t) {
   const renamable = n.editable;           // your own note: click the title to rename (file name, and `title:` if it has one)
   const chips = [];
   if (n.page) {
-    chips.push(T('<span class="chip ai">AI 整理 · ') + esc(TYPE_ZH[n.page.type] || n.page.type) + "</span>");
+    chips.push('<span class="chip ai">' + esc(T("AI 整理的{0}").replace("{0}", T(TYPE_ZH[n.page.type] || n.page.type))) + "</span>");
     if (n.page.updated) chips.push(T("更新 ") + esc(n.page.updated));
     if (n.page.aliases.length) chips.push(T("又名 ") + n.page.aliases.slice(0, 6).map(esc).join(T("、")) + moreBtn(n.page.aliases.slice(6).map(esc), T("、")));
   } else {
-    chips.push(T('<span class="chip">你的筆記</span>'));
-    if (fm.source && /^https?:/.test(fm.source)) chips.push('<a href="' + esc(fm.source) + T('" target="_blank" rel="noopener">原文</a>'));
+    // a day of the journal says 日記, the same whoever may see it (日記給誰看 says who: the button on its line; 2026-12-12, the user)
+    chips.push(n.journal ? '<span class="chip journal">' + esc(T("日記")) + "</span>" : T('<span class="chip">你的筆記</span>'));
+    if (fm.source && /^https?:/.test(fm.source)) chips.push('<a href="' + esc(fm.source) + T('" target="_blank" rel="noopener">來源</a>'));
     if (fm.pdf && !(t && t.editing)) {                      // tidying changes how the text is shown: reading only
-      chips.push(T('<button class="link-btn" data-act="pdf-layout" title="PDF 轉出來的筆記常有斷行、頁首頁尾和圖中文字。整理只影響顯示，檔案不變。">') + (S.pdfTidy ? T("顯示原始排版") : T("修正排版")) + "</button>");
+      chips.push(T('<button class="link-btn" data-act="pdf-layout" title="PDF 轉出來的筆記常有斷行、頁首頁尾和圖中文字。修正只影響顯示，檔案不變。">') + (S.pdfTidy ? T("顯示原始排版") : T("修正排版")) + "</button>");
     }
-    if (n.private && !n.journal) chips.push(T('<span class="chip todo" title="不送給任何 AI，也不會整理進 Lumen AI。要改，到設定的「一般」。">不給 AI 看</span>'));
-    else if (n.private) chips.push(T('<span class="chip todo" title="日記只留在這台電腦：不送給 Jev，也不會整理進 Lumen AI。">私人日記</span>'));
+    if (n.private && !n.journal) chips.push(T('<span class="chip todo" title="不提供給任何 AI，也不會整理進知識庫。可以到「設定」的「一般」更改設定。">不提供給 AI</span>'));
   }
   const fmm = n.text.match(/^---\n([\s\S]*?)\n---/);         // tags, from the note's properties
   const tags = fmm ? (Props.parse(fmm[1]).find(p => /^tags?$/.test(p.key || "") && p.kind === "list") || { items: [] }).items : [];
@@ -863,7 +1324,7 @@ function headHtml(n, t) {
   if (tags.length && n.page) chips.push(tags.slice(0, 8).map(tagHtml).join(" ") + moreBtn(tags.slice(8).map(tagHtml), " "));
   const folder = n.path.split("/").slice(0, -1).filter((x, i) => !(i === 0 && x === "raw"));   // the notes folder goes unsaid
   if (!n.journal && folder.length) chips.push("<span>" + esc(folder.join(" / ")) + "</span>");
-  return (renamable ? T('<h1 class="renamable" data-act="rename" title="點一下改名">') : "<h1>") + esc(title) + '</h1><div class="meta">' + chips.map(c => '<span class="mc">' + c + "</span>").join("") + "</div>" +
+  return (renamable ? T('<h1 class="renamable" data-act="rename" title="點擊更改名稱">') : "<h1>") + esc(title) + '</h1><div class="meta">' + chips.map(c => '<span class="mc">' + c + "</span>").join("") + "</div>" +
     (n.page && n.page.summary ? '<p class="summary">' + esc(n.page.summary) + "</p>" : "");
 }
 
@@ -872,12 +1333,13 @@ function bodyHtml(n, full) {
   const h1 = body.match(/^\s*# +(.+)\n/);
   if (h1 && n.page && h1[1].trim() === n.page.title) body = body.slice(h1[0].length);
   if (S.pdfTidy && /^---\n[\s\S]*?\npdf:/.test(n.text)) body = tidyPdf(body);
-  if (!full && body.length > RENDER_MAX) return md(body.slice(0, RENDER_MAX)) + T('<div class="truncated">這篇很長，先顯示前 ') + Math.round(RENDER_MAX / 1000) + T('k 字元。<button data-show-all>全部顯示</button></div>');
+  if (!full && body.length > RENDER_MAX) return md(body.slice(0, RENDER_MAX)) + T('<div class="truncated">內容很長，先顯示前 ') + Math.round(RENDER_MAX / 1000) + T(' 千字。<button data-show-all>顯示全部</button></div>');
   return md(body);
 }
 
 function renderView() {
   const v = $("#view"), t = tab();
+  if (!t || t.kind !== "chat") parkAI(v);
   v.dataset.tab = t ? String(t.id) : "";
   clearTimeout(renderView.spin);
   if (!t) {
@@ -886,7 +1348,11 @@ function renderView() {
     $("#panel").innerHTML = T('<div class="panel-empty muted">打開筆記後，這裡會出現連結和建議。</div>');
     return;
   }
+  if (t.kind === "guide" || t.kind === "find") { panelWait++; $("#panel").innerHTML = ""; }   // 使用說明 and a search's results are no page: nothing of the last page stays under them (2026-12-13, the user: the links of 「Jev」 under the results)
+  if (t.kind === "guide") return NX.guide.render(v, t);   // 使用說明 (guide.js)
+  if (t.kind === "find") return renderFind(v, t);           // a search's results
   if (t.kind === "compare" || t.kind === "file") { v.dataset.shown = ""; return t.kind === "compare" ? renderCompare(v, t) : renderFile(v, t); }
+  if (t.kind === "chat") { v.dataset.shown = "chat"; return NX.chatView(v); }
   if (t.loading) {   // keep the last note on screen while this one loads; a spinner only if it takes over 400ms
     renderView.spin = setTimeout(() => { if (tab() === t && t.loading) { v.innerHTML = '<p class="muted pad"><span class="spin"></span></p>'; v.dataset.shown = ""; } }, 400);
     return;
@@ -896,18 +1362,23 @@ function renderView() {
   const n = t.note;
   let tools = "";
   if (n.editable && !t.editing && !S.locked.has(t.path) && !t.peek) { t.editing = true; t.msg = ""; t.editBase = t.editText ?? n.text; }   // editable notes open ready to type in
-  if (n.editable) tools = '<div class="note-tools">' + T('<button data-act="more" class="ghost more" title="更多：版本、刪除">⋯</button>') + '<span class="muted save-msg">' + esc(t.msg || (t.editing ? T("修改會自動儲存 · 拖進或貼上檔案會存成附件") : "")) + "</span></div>";
-  if (t.external) tools += T('<div class="banner">這篇在別處被改過。<button data-act="reload">載入新版本</button>（你這裡的修改會不見）</div>');
+  if (n.editable) tools = '<div class="note-tools">' + T('<button data-act="more" class="ghost more" title="更多：版本、刪除">⋯</button>') + '<span class="muted save-msg">' + esc(t.msg || (t.editing ? T("修改會自動儲存 · 拖進或貼上檔案會儲存成附件") : "")) + "</span></div>";
+  if (t.external) tools += KL('<div class="banner">{0}在別處被更改過，載入新版本會放棄這裡的修改。<button data-act="reload">載入新版本</button></div>', thisOne(t.path));
+  else if (t.fork && t.fork.to === t.path) tools += forkBanner(t);
   v.innerHTML = '<div class="note-head">' + headHtml(n, t) + "</div>" + tools +
     (t.editing ? '<div id="editor" class="editor wys" contenteditable="true" spellcheck="false"></div>' : '<article id="note" class="note">' + bodyHtml(n, t.full) + "</article>");
   if (t.editing) {
     const ed = $("#editor");
     Wys.mount(ed, t.editText ?? n.text);
-    Wys.attach(ed, () => noteChanged(t));
+    let native = false;
+    ed.addEventListener("input", () => { native = true; }, true);
+    Wys.attach(ed, () => { noteChanged(t); if (native) { native = false; return; } ed.dispatchEvent(new InputEvent("input", { bubbles: true })); });   // undo, redo, a tick: told as typing too, so the margin notes see it (2026-12-09 QA: after 全部連過去 and ⌘Z they still said 已連結)
     ed._open = name => { const rel = resolveLink(name) || attachmentRel(name); if (rel) openNote(rel, { newTab: true }); };
     ed.before(Wys.bar(ed, pickAttachments));
   }
-  $(".center").scrollTop = t.scroll ?? SCROLL_AT.get(shown) ?? 0;
+  { const c = $(".center"); c.style.overflowAnchor = "none"; clearTimeout(c._anchor); c._anchor = setTimeout(() => { c.style.overflowAnchor = ""; }, 1500);   // the place was measured with the lines that are drawn in after this (properties, organised, the tool line): the browser must not move it for them (2026-12-09 QA: each reload went 7px further down)
+    c.scrollTop = t.scroll ?? SCROLL_AT.get(shown) ?? 0; }
+  if (n.editable) t.scrollBack = $(".center").scrollTop;   // the tool line (note.js line) comes in after this and would move the place up by its height
   v.dataset.shown = shown;
   if (isNew) v.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });   // a different note fades in; opacity only; never blocks clicks or typing
   if (t.renameNow) { t.renameNow = false; startTitleRename(t); }
@@ -922,12 +1393,26 @@ function renderCompare(v, t) {
     if (n.error) return '<div class="cmp-col"><p class="muted">' + esc(n.error) + "</p></div>";
     return '<div class="cmp-col" data-side="' + side + '"><div class="cmp-tag">' + side + '</div><div class="note-head">' + headHtml(n) + '</div><article class="note small">' + bodyHtml(n, true) + "</article></div>";
   };
-  v.innerHTML = T('<div class="cmp-head">Jev 認為這兩個來源對 <a data-open="') + esc(s.topic.path) + '">' + esc(s.topic.title) + T("</a> 的說法可能互相衝突（Jev 判斷有 ") + pct(s.p) +
-    T(" 的機會）。兩邊提到它的地方已經標出來。") + T('<button data-act="next-hl">下一處</button></div><div class="cmp">') + col(t.notes[0], "A") + T('<div class="gutter cmp-g" title="拖曳調整，雙擊回到一半"></div>') + col(t.notes[1], "B") + "</div>";
+  v.innerHTML = T('<div class="cmp-head">Jev 認為這兩個來源對 <a data-open="') + esc(s.topic.path) + '">' + esc(s.topic.title) + T("</a> 的說法可能互相衝突。兩邊提到它的地方已經標出來。") + T('<button data-act="next-hl">下一處</button></div><div class="cmp">') + col(t.notes[0], "A") + T('<div class="gutter cmp-g" title="拖曳調整，雙擊回到一半"></div>') + col(t.notes[1], "B") + "</div>";
   if (t.notes[0] && t.notes[1]) {
     const names = [s.topic.title, ...(s.topic.aliases || [])];
     v.querySelectorAll(".cmp-col .note").forEach(el => highlight(names, el, false));
   }
+}
+
+function fileHead(t, info, ready) {
+  const u = "/file?path=" + encodeURIComponent(t.path), [kind] = fileKind(t.path);
+  return '<div class="note-head"><h1>' + esc(t.title) + T('</h1><div class="meta"><span class="chip">附件 · ').replace('"meta"', info || ready ? '"meta"' : '"meta f-wait"') + kind + "</span>" +
+    (info ? "<span>·</span>" + fmtSize(info.size) : "") + "<span>·</span><span>" + esc(fileFolder(dirOf(t.path))) + "</span>" +
+    (info && info.converting ? '<span>·</span><span class="muted">' + T("正在轉成筆記…") + "</span>" : "") + "<span>·</span>" +
+    '<a href="' + u + T('" target="_blank" rel="noopener">在新視窗打開</a>') + (kind === T("檔案") ? '<span>·</span><a href="' + u + T('" download>下載</a>') : "") +
+    (!S.tree.read_only ? T('<span>·</span><a data-act="delete">刪除</a>') : "") + "</div></div>";
+}
+// new facts about the open file: only the line under the title is drawn again, so a PDF is not loaded twice
+function fileHeadNow(t) {
+  const h = $("#view > .note-head"), info = assetsData && assetsData.files.find(f => f.path === t.path); if (tab() !== t || t.kind !== "file" || !h) return;
+  if (((info && info.note) || null) !== t.fileNote && fileKind(t.path)[0] === T("網頁")) return renderView();   // a web page turned into a note: its box says so
+  h.outerHTML = fileHead(t, info, true);
 }
 
 function renderFile(v, t) {
@@ -940,20 +1425,19 @@ function renderFile(v, t) {
     const made = info && info.note;
     body = '<div class="to-note">' + (made
       ? T('<div><strong>已經轉成筆記</strong>：<a class="wl" data-path="') + esc(made) + '">' + esc(baseName(made)) + "</a></div>" +
-        T('<div class="muted">網頁的文字已經在那篇筆記裡，可以搜尋、找連結、交給 AI 整理。這裡的預覽是原始網頁的樣子。</div>')
-      : T('<div class="to-note-row"><div><strong>這裡只是預覽</strong>：網頁還只是一個附件，裡面的文字不會被搜尋、不會找連結，AI 也不會整理它。</div>') +
-        (S.tree.read_only ? "" : T('<button data-act="html2note" class="primary">轉成筆記</button>')) + "</div>" +
-        T('<div class="muted">轉成筆記：把網頁的正文（去掉選單、側欄、廣告和程式）存成一篇筆記，格式和 Obsidian 的網頁剪輯工具（Web Clipper）存下來的一樣，並連回這個原檔。原檔留在附件裡。</div>')) +
-      '</div><iframe class="file-frame" sandbox src="' + u + T('"></iframe><div class="note-line">預覽在隔離的框裡，網頁的程式不會執行，碰不到你的筆記。</div>');
+        T('<div class="muted">網頁的文字已經在那篇筆記裡，這裡是原始網頁的預覽。</div>')
+      : T('<div class="to-note-row"><div><strong>這裡只是預覽</strong>：轉成筆記後才能搜尋和整理。</div>') +
+        (S.tree.read_only ? "" : T('<button data-act="html2note" class="primary">轉成筆記</button>')) + "</div>") +
+      '</div><iframe class="file-frame" sandbox src="' + u + '"></iframe>';
   }
   else if (kind === T("音訊")) body = '<audio controls src="' + u + '"></audio>';
   else if (kind === T("影片")) body = '<video class="file-img" controls src="' + u + '"></video>';
   else if (kind === T("文字")) body = '<iframe class="file-frame text" src="' + u + '"></iframe>';
   else body = T('<p class="muted">這種檔案沒辦法在這裡預覽。</p>');
-  v.innerHTML = '<div class="note-head"><h1>' + esc(t.title) + T('</h1><div class="meta"><span class="chip">附件 · ') + kind + "</span>" +
-    (info ? "<span>·</span>" + fmtSize(info.size) : "") + "<span>·</span><span>" + esc(t.path.split("/").slice(0, -1).join(" / ")) + "</span><span>·</span>" +
-    '<a href="' + u + T('" target="_blank" rel="noopener">在新視窗打開</a>') + (kind === T("檔案") ? '<span>·</span><a href="' + u + T('" download>下載</a>') : "") +
-    (!S.tree.read_only ? T('<span>·</span><a data-act="delete">刪除</a>') : "") + '</div></div><div class="file-body">' + body + "</div>";
+  v.innerHTML = fileHead(t, info) + '<div class="file-body">' + body + "</div>"; t.fileNote = (info && info.note) || null;
+  if (!info) loadAssets(true).then(() => fileHeadNow(t), () => fileHeadNow(t));   // the size is asked for as the page opens; the line waits for it (2026-12-10)
+  const cb = CONVERTING.has(t.path) && v.querySelector('[data-act="html2note"]');
+  if (cb) { cb.disabled = true; cb.textContent = T("轉換中…"); }
 }
 
 function startEdit(focus) {
@@ -977,11 +1461,11 @@ async function revertEdit(t) {
   if (t.editing) {
     const now = $("#editor") ? Wys.value($("#editor")) : liveText(t);
     if (now === t.editBase) return;
-    if (!confirm(T("回到這次開始編輯前的內容？（之前的內容也可以從「版本」找回）"))) return;
+    if (!(await dialog(T("回到這次開始編輯前的內容？"), T("<p>之前的內容也可以從「版本」找回。</p>"), T("還原這次編輯"), true))) return;
     t.editText = t.editBase; t.dirty = true; t.editing = false;
     await saveTab(t);
     t.note = Object.assign({}, t.note, { text: t.editText }); renderView();
-  } else if (!t.dirty || confirm(T("放棄還沒儲存的修改？"))) reloadTab(t);
+  } else if (!t.dirty || await dialog(T("放棄還沒儲存的修改？"), "", T("放棄修改"), true)) reloadTab(t);
 }
 function lockSave() { store.set("locked-notes", [...S.locked]); }
 function lockMoved(from, to) { if (S.locked.delete(from)) { S.locked.add(to); lockSave(); } }   // a locked note keeps its lock when renamed or moved
@@ -991,6 +1475,42 @@ async function toggleLock(t) {
 }
 
 let RENAMING = null;           // a rename in flight: a save waits for it, so it goes to the new name
+let MOVING = null;             // { path, done }: a note being renamed or moved; its saves (autosave too) wait, then go to the new path
+function holdSaves(path) {
+  let end; const done = new Promise(r => { end = r; });
+  MOVING = { path, to: null, done };
+  return () => { if (MOVING && MOVING.done === done) MOVING = null; end(); };
+}
+// after a rename or move, the note on screen keeps its editor: what was typed meanwhile, the undo steps and the caret
+// stay (2026-12-10 QA: words typed right after naming a new note were lost when the editor was drawn again from disk)
+async function keepEditing(t, fresh) {
+  const ed = $("#editor");
+  if (fresh) {
+    let n; try { n = await api("/api/note?path=" + encodeURIComponent(t.path)); } catch (e) { return; }
+    if (tab() !== t || $("#editor") !== ed) return;
+    const was = t.note.text;
+    t.note = n; t.ver = (t.ver || 0) + 1;
+    if (n.text !== was) {                            // the rename changed the file too (its `title:`, links to itself): the same lines change here
+      const now = Wys.value(ed), next = carryLines(was, n.text, now);
+      if (next !== now) Wys.swap(ed, next);
+      if (t.editBase != null) t.editBase = carryLines(was, n.text, t.editBase);
+    }
+  }
+  const h = $("#view > .note-head"), old = h && h.querySelector(":scope > h1, :scope > .title-input");
+  if (old) { const x = document.createElement("div"); x.innerHTML = headHtml(t.note, t); old.replaceWith(x.querySelector("h1")); }
+  const mini = $("#view .nt-mini"); if (mini) mini.textContent = (($("#view > .note-head h1") || {}).textContent) || "";
+  $("#view").dataset.shown = t.kind + ":" + t.path;
+  if (liveText(t) !== t.note.text) { if (!t.dirty) { t.dirty = true; t.dirtySince = Date.now(); } autoSave(t); }
+  else if (!t.saving) { t.dirty = false; t.dirtySince = null; }
+  renderTabbar(); loadPanel(true); if (S.panelFor === t.path) propCard(); updateAICtx();
+}
+function carryLines(a, b, cur) {   // the lines that changed from a to b, changed the same way in cur; a line cur changed itself stays as typed
+  const A = a.split("\n"), B = b.split("\n");
+  if (A.length !== B.length) return cur === a ? b : cur;
+  const C = cur.split("\n");
+  A.forEach((l, i) => { if (l === B[i]) return; const j = C[i] === l ? i : C.indexOf(l); if (j >= 0) C[j] = B[i]; });
+  return C.join("\n");
+}
 async function save() {
   if (RENAMING) await RENAMING.catch(() => {});
   return saveTab(tab());
@@ -1020,6 +1540,7 @@ function showSaveMsg(t) {
   if (m && t.editing) m.textContent = t.msg; else renderView();
 }
 async function saveTab(t, auto) {
+  while (t && MOVING && (MOVING.path === t.path || MOVING.to === t.path)) await MOVING.done;   // never to the old name of a note being renamed or moved
   if (!t || t.kind !== "note" || !(t.editing || t.dirty)) return;
   if (t.saving) { t.again = true; return t.saving; }     // one save at a time; the newer text goes next
   clearTimeout(t.autoTimer);
@@ -1027,18 +1548,20 @@ async function saveTab(t, auto) {
   if (t.editing) t.editText = text;
   t.saving = (async () => {
     try {
-      const r = await api("/api/save", { path: t.path, text, mtime: t.note.mtime });
-      t.note.text = text; t.note.mtime = r.mtime; t.external = false;
-      if (liveText(t) === text) { t.dirty = false; t.dirtySince = null; }
+      const r = await api("/api/save", { path: t.path, text, mtime: t.note.mtime, base: bases(t), fork: T("（你的版本）") });
+      if (r.forked) forkedTo(t, text, r);
+      else { t.note.text = text; t.note.mtime = r.mtime; t.mine = (t.mine || []).concat(textSig(text)).slice(-20); }
+      t.external = false; t.ver = (t.ver || 0) + 1;
+      if (liveText(t) === t.note.text) { t.dirty = false; t.dirtySince = null; }
       else t.again = true;                           // typed while it was saving
       const d = new Date();
       t.msg = T(auto ? "已自動儲存 " : "已儲存 ") + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
       renderTabbar(); showSaveMsg(t);
       if (tab() === t && !t.propEdit) propCard();          // not while its form is being typed in
-      if (!t.editing) loadPanel(true);
+      if (!t.editing) loadPanel(true); else if (tab() === t) syncPanel();   // while writing: names just typed get their dashed line and show under 潛在連結
     } catch (e) {
-      t.msg = T("沒存成：") + e.message;
-      if (e.data && /別處/.test(e.data.error || "")) { t.external = true; if (tab() === t) renderView(); }
+      t.msg = T("儲存失敗：") + e.message;
+      if (e.data && /別處/.test(e.data.error || "")) markExternal(t);
       else showSaveMsg(t);
     } finally {
       t.saving = null;
@@ -1048,12 +1571,67 @@ async function saveTab(t, auto) {
   return t.saving;
 }
 
-async function reloadTab(t) {
+// what the tab last read or saved, as the server's text_sig: a save tells it, so a file only written again elsewhere (iCloud) is no conflict
+function textSig(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return s.length + ":" + (h >>> 0).toString(16).padStart(8, "0");
+}
+const bases = t => [textSig(t.note.text)].concat(t.mine || []);   // and what it saved lately: a late copy of its own write coming back (iCloud) is no conflict either
+// changed elsewhere while you were typing (2026-12-10, the user: 另存一篇): the server saved your words as a note of their own next to
+// it, 「name（你的版本）」, and the file keeps the other version. The tab follows your note with its editor as it is (caret, undo, what is
+// typed meanwhile); one sentence above it says so and opens the other.
+function forkedTo(t, text, r) {
+  const from = t.path, ed = t.editing && tab() === t ? $("#editor") : null;
+  t.path = r.path; t.title = baseName(r.path); t.fork = { from, to: r.path };
+  t.note = Object.assign({}, t.note, { path: r.path, text: r.text, mtime: r.mtime });
+  if (r.text !== text) {                             // its `title:` took the new name: the same line changes here
+    if (ed) {
+      const now = Wys.value(ed), next = carryLines(text, r.text, now), top = ed._undo && ed._undo[ed._undo.length - 1], redo = ed._redo;
+      if (next !== now) Wys.swap(ed, next);
+      if (ed._undo) {                                // not an undo step of its own: ⌘Z takes back what you typed, and keeps the new name
+        if (ed._undo[ed._undo.length - 1] !== top) ed._undo.pop();
+        ed._redo = redo || [];
+        for (const st of ed._undo.concat(ed._redo)) st.md = carryLines(text, r.text, st.md);
+      }
+    }
+    else if (t.editText != null) t.editText = carryLines(text, r.text, t.editText);
+    if (t.editBase != null) t.editBase = carryLines(text, r.text, t.editBase);
+  }
+  if (tab() === t) {
+    history.replaceState(Object.assign({}, history.state, { path: r.path }), "", "#" + encodeURIComponent(r.path));
+    if (ed) { keepEditing(t); const old = $("#view > .banner.fork"); if (old) old.remove(); ed.insertAdjacentHTML("beforebegin", forkBanner(t)); }
+    else renderView();
+  }
+  renderTabbar();
+  for (const o of S.tabs) if (o !== t && o.path === from && !o.dirty) reloadTab(o);
+  refreshTree();
+}
+const forkBanner = t => '<div class="banner fork">' + esc(KL("{0}在別處被更改過，你寫的內容另外儲存成「{1}」。", thisOne(t.path), t.title)) + ' <button data-act="open-orig">' + T("打開原檔") + "</button></div>";
+
+// changed elsewhere while this tab has unsaved text and it could not be saved as a note of its own: nothing is saved over it, and
+// what you typed stays in the editor (the banner offers the new version)
+function markExternal(t) {
+  t.external = true; t.msg = T("儲存失敗：") + KL("{0}在別處被更改過，重新載入再修改", thisOne(t.path));
+  if (tab() !== t) return;
+  const ed = t.editing && $("#editor");
+  if (!ed) { renderView(); return; }
+  t.editText = Wys.value(ed);                          // the editor stays as it is: caret, undo and the text just typed
+  if (!$("#view > .banner")) ed.insertAdjacentHTML("beforebegin", KL('<div class="banner">{0}在別處被更改過，載入新版本會放棄這裡的修改。<button data-act="reload">載入新版本</button></div>', thisOne(t.path)));
+  showSaveMsg(t);
+}
+
+async function reloadTab(t, look) {
   try {
     const n = await api("/api/note?path=" + encodeURIComponent(t.path));
-    Object.assign(t, { note: n, dirty: false, editText: undefined, external: false });
+    if (look) {                                      // the regular look saw the file change: typed meanwhile, it saves (另存一篇 if the words differ);
+      if (t.dirty) { saveTab(t, true); return; }     // the same words (iCloud wrote it again): the editor stays as it is, undo too
+      if (n.text === t.note.text) { t.note.mtime = n.mtime; t.ver = (t.ver || 0) + 1; return; }
+      if ((t.mine || []).includes(textSig(n.text))) { t.dirty = true; t.dirtySince = Date.now(); saveTab(t, true); return; }   // an older save of its own came back late: the newer words go over it again
+    }
+    Object.assign(t, { note: n, dirty: false, editText: undefined, external: false, ver: (t.ver || 0) + 1 });
     if (t.editing) t.editBase = n.text;
-    if (!t.editing) t.msg = "";
+    if (!t.editing || (t.msg || "").startsWith(T("儲存失敗："))) t.msg = "";   // the new version is in: no save failed on it
     if (tab() === t) { renderTabbar(); renderView(); loadPanel(true); }
   } catch (e) {}
 }
@@ -1074,15 +1652,16 @@ $("#view").addEventListener("click", e => {
   const act = b.dataset.act;
   if (act === "save") save();
   else if (act === "reload") reloadTab(t);
+  else if (act === "open-orig") { const f = t.fork && t.fork.from; t.fork = null; b.closest(".banner").remove(); if (f) openNote(f, { newTab: true }); }
   else if (act === "next-hl") nextHighlight();
   else if (act === "delete") deleteFile(t.path);
   else if (act === "more") {
     const r = b.getBoundingClientRect();
     const ed = $("#editor"), back = t.editing ? (ed ? Wys.value(ed) : liveText(t)) !== t.editBase : t.dirty;
     const lk = S.locked.has(t.path);
-    const sel = getSelection(), at = ed && sel.rangeCount && ed.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null, hid = t.editing ? NX.hiddenTools().map(x => ({ label: x.title, fn: () => { if (at) { ed.focus({ preventScroll: true }); sel.removeAllRanges(); sel.addRange(at); } x.click(); } })) : [];   // the tools the line has no room for
-    showMenu(null, r.bottom + 4, hid.concat(hid.length ? [null] : [], [{ label: (lk ? "✓ " : "") + T("鎖定這篇（唯讀）"), fn: () => toggleLock(t) }, null], back ? [{ label: t.editing ? T("還原這次編輯") : T("放棄修改"), fn: () => revertEdit(t) }] : [],
-      [{ label: T("以前的版本…"), fn: () => showHistory(t.path) }, { label: T("刪除（移到垃圾桶，可復原）"), fn: () => deleteFile(t.path) }]), [r.right, r.bottom]);
+    const sel = getSelection(), at = ed && sel.rangeCount && ed.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null, hid = NX.lineMore().concat(t.editing ? NX.hiddenTools().map(x => ({ label: x.title, fn: () => { if (at) { ed.focus({ preventScroll: true }); sel.removeAllRanges(); sel.addRange(at); } x.click(); } })) : []);   // what the line has no room for
+    showMenu(null, r.bottom + 4, hid.concat(hid.length ? [null] : [], [{ label: (lk ? "✓ " : "") + T("鎖定（唯讀）"), fn: () => toggleLock(t) }, null], back ? [{ label: t.editing ? T("還原這次編輯") : T("放棄修改"), fn: () => revertEdit(t) }] : [],
+      [{ label: T("以前的版本…"), fn: () => showHistory(t.path) }, { label: T("移到垃圾桶"), fn: () => deleteFile(t.path) }]), [r.right, r.bottom]);
   }
   else if (act === "history") showHistory(t.path);
   else if (act === "rename") startTitleRename(t);
@@ -1100,7 +1679,7 @@ window.addEventListener("beforeunload", e => {
   for (const t of S.tabs) {                          // a last try for unsaved notes (small ones fit a keepalive request)
     if (!t.dirty || t.external || t.kind !== "note") continue;
     try { fetch("/api/save", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-                               body: JSON.stringify({ path: t.path, text: liveText(t), mtime: t.note.mtime }) }); } catch (err) {}
+                               body: JSON.stringify({ path: t.path, text: liveText(t), mtime: t.note.mtime, base: bases(t), fork: T("（你的版本）") }) }); } catch (err) {}
   }
   if (S.tabs.some(t => t.dirty)) { e.preventDefault(); e.returnValue = ""; }
 });
@@ -1119,7 +1698,7 @@ function fileToBase64(file) {
 async function attach(files) {
   const t = tab();
   if (!t || t.kind !== "note" || !t.note) return;
-  if (!t.note.editable) { toast(t.note.raw ? T("唯讀模式，不能加附件。") : T("Lumen AI 的頁是 AI 寫的，附件請加在你自己的筆記。")); return; }
+  if (!t.note.editable) { toast(t.note.raw ? T("唯讀模式，不能加上附件。") : T("知識庫的頁面是 AI 寫的，附件請加在資料夾的筆記或附件。")); return; }
   const links = [];
   for (const f of files) {
     try {
@@ -1127,7 +1706,7 @@ async function attach(files) {
       TREE.images[r.name.toLowerCase()] = r.path; assetsData = null;
       if (r.pdf_tool === false) setTimeout(offerPdfSetup, 4000);
       links.push((r.image ? "![[" : "[[") + r.name + "]]");
-    } catch (e) { toast(T("「") + f.name + T("」沒存成：") + e.message); }
+    } catch (e) { toast(T("「") + f.name + T("」儲存失敗：") + e.message); }
   }
   if (!links.length) return;
   const ins = links.join("\n");
@@ -1135,12 +1714,12 @@ async function attach(files) {
     const ed = $("#editor");
     ed.focus();
     Wys.insertMd(ed, ins);
-    toast(T("附件存進 ") + S.tree.attach_to + T("/，連結插在游標處，會自動儲存。"));
+    toast(T("附件儲存好了，連結插在游標處，會自動儲存。"));
   } else {
-    if (t.dirty) { toast(T("先儲存或放棄修改，再加附件。")); return; }
+    if (t.dirty) { toast(T("先儲存或放棄修改，再加上附件。")); return; }
     t.editing = true; t.editText = t.note.text.replace(/\s*$/, "") + "\n\n" + ins + "\n"; t.dirty = true;
     renderTabbar(); renderView(); await save(); t.editing = false; renderView();
-    toast(T("附件存進 ") + S.tree.attach_to + T("/，連結加在筆記最後。"));
+    toast(T("附件儲存好了，連結加在筆記最後。"));
   }
 }
 
@@ -1159,10 +1738,17 @@ function pickAttachments() {
 }
 
 const view = $("#view");
-view.addEventListener("dragover", e => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); view.classList.add("drop"); } });
-view.addEventListener("dragleave", e => { if (e.target === view) view.classList.remove("drop"); });
+// a file dragged over: the frame shows while it is over the view, and goes whenever the drag ends anywhere
+// (leaving from a child, leaving the window, dropping outside or pressing Esc used to leave it on)
+let dropN = 0; const dropOff = () => { dropN = 0; view.classList.remove("drop"); }, isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+view.addEventListener("dragenter", e => { if (isFiles(e)) { dropN++; view.classList.add("drop"); } });
+view.addEventListener("dragover", e => { if (isFiles(e)) { e.preventDefault(); view.classList.add("drop"); } });
+view.addEventListener("dragleave", e => { if (isFiles(e) && --dropN <= 0) dropOff(); });
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) dropOff(); });
+for (const ev of ["drop", "dragend"]) document.addEventListener(ev, dropOff);
+addEventListener("blur", dropOff);
 view.addEventListener("drop", e => {
-  view.classList.remove("drop");
+  dropOff();
   if (!e.dataTransfer || !e.dataTransfer.files.length) return;
   e.preventDefault(); attach([...e.dataTransfer.files]);
 });
@@ -1180,7 +1766,7 @@ function highlight(names, root, scroll = true) {
   if (!root) return 0;
   root.querySelectorAll("mark.hl").forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
   root.normalize();
-  const words = [...new Set(names.filter(w => w && w.length >= 2))].sort((a, b) => b.length - a.length);
+  const words = [...new Set(names.filter(w => w && w.length >= 2).map(foldAt))].sort((a, b) => b.length - a.length);   // 马斯克 lights 馬斯克 too
   if (!words.length) return 0;
   const rx = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")).join("|"), "gi");
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1188,13 +1774,13 @@ function highlight(names, root, scroll = true) {
   while (walker.nextNode()) nodes.push(walker.currentNode);
   let first = null, count = 0;
   for (const node of nodes) {
-    const tx = node.nodeValue; rx.lastIndex = 0;
-    if (!rx.test(tx)) continue;
+    const tx = node.nodeValue, fx = foldAt(tx); rx.lastIndex = 0;   // matched folded, cut from the text as written (same places)
+    if (!rx.test(fx)) continue;
     rx.lastIndex = 0;
     const frag = document.createDocumentFragment(); let last = 0, m;
-    while ((m = rx.exec(tx))) {
+    while ((m = rx.exec(fx))) {
       frag.append(tx.slice(last, m.index));
-      const mark = document.createElement("mark"); mark.className = "hl"; mark.textContent = m[0];
+      const mark = document.createElement("mark"); mark.className = "hl"; mark.textContent = tx.slice(m.index, m.index + m[0].length);
       frag.append(mark); first = first || mark; count++; last = m.index + m[0].length;
     }
     frag.append(tx.slice(last)); node.replaceWith(frag);
@@ -1212,46 +1798,46 @@ function nextHighlight() {
 
 // ============================================================ right panel
 
-const W_LABEL = { 2: T("主題"), 1: T("有討論"), 0: T("順帶提到") };
-
 function mentionRow(m) {
   const no = m.refers != null && m.refers <= 0.2;
-  const unsure = m.refers != null && m.refers > 0.2 && m.refers < 0.8;
-  const tag = m.refers == null ? "" : no ? T("可能不是") : unsure ? pct(m.refers) : "";   // the group's heading says the rest
   return '<div class="mention' + (no ? " no" : "") + (m.linked ? "" : " un") + '" data-path="' + esc(m.path) + '" data-names="' + esc(JSON.stringify([m.title, ...(m.aliases || []), ...m.matched])) +
     '"><span class="w' + (m.weight != null ? " w" + m.weight : "") + '"></span><span><span class="t">' + esc(m.title) + '</span> <span class="muted">' + esc(TYPE_ZH[m.type] || "") +
-    '</span><span class="s">' + esc(m.summary) + '</span></span><span class="x">×' + m.n + (tag ? "<br>" + esc(tag) : "") + "</span></div>";
+    '</span><span class="s">' + esc(m.summary) + '</span></span><span class="x">×' + m.n + "</span></div>";
 }
 
+// 是真的衝突，記到〇〇 (2026-12-09): Lumen's AI writes the conflict on the topic page (both claims, with their sources);
+// once it is there the server no longer lists the pair (jev.noted). While a run for it is on, or after it, the button is gone.
+const recording = key => AI.turns.some(t => t.kind === "agent" && t.task === "contradiction" && t.key === key && !t.undone && !["error", "cancelled", "stopped"].includes(t.status));
 function suggestionCard(s) {
-  return '<div class="card contra" data-key="' + esc(s.key) + T('"><div class="kind">可能矛盾 · Jev 判斷有 ') + pct(s.p) + T(" 的機會") + '</div><div class="body">' +
+  const rec = S.tree && !S.tree.read_only && !recording(s.key) ? '<button data-record="' + esc(s.key) + '">' + KL("是真的衝突，記錄到「{0}」", esc(s.topic.title)) + "</button>" : "";
+  return '<div class="card contra" data-key="' + esc(s.key) + T('"><div class="kind">可能衝突') + '</div><div class="body">' +
     '<a data-path="' + esc(s.a.path) + '">' + esc(s.a.title) + T('</a> 和 <a data-path="') + esc(s.b.path) + '">' + esc(s.b.title) + T("</a> 對 ") +
     '<a data-path="' + esc(s.topic.path) + '">' + esc(s.topic.title) + T("</a> 的說法可能衝突。</div>") +
-    '<div class="acts"><button data-compare="' + esc(s.key) + T('">並排比較</button><button data-dismiss="') + esc(s.key) + T('">看過，沒問題</button></div></div>');
+    '<div class="acts"><button data-compare="' + esc(s.key) + T('">並排比較</button><button data-dismiss="') + esc(s.key) + T('">看過，沒問題</button>') + rec + "</div></div>";
 }
 
 function recordedCard(r) {
-  const label = { contradiction: T("已記錄的矛盾"), positions: T("不同看法（立場）"), question: T("待解的問題") }[r.kind] || r.kind;
+  const label = { contradiction: T("已記錄的衝突"), positions: T("不同看法（立場）"), question: T("待解的問題") }[r.kind] || r.kind;
   return '<div class="card ' + (r.kind === "contradiction" ? "contra" : "positions") + '"><div class="kind">' + label + '</div><details><summary>' + inline(r.title) + "</summary><div>" + md(r.text) + "</div></details></div>";
 }
 
 let panelData = null;
 async function loadPanel(force) {
   const t = tab(), el = $("#panel");
-  if (!t) return;
+  if (!t || t.kind === "chat" || t.kind === "guide" || t.kind === "find") return;
   if (t.kind === "compare") { renderComparePanel(t); return; }
   if (t.kind === "file") { renderFilePanel(t); return; }
   if (!t.note) { panelSpin('<p class="muted"><span class="spin"></span></p>'); return; }
   const path = t.path;
   if (!force && S.panelFor === path && panelData) return renderPanel(panelData);
-  panelSpin(T('<p class="muted"><span class="spin"></span> 找連結…</p>'));
+  panelSpin(T('<p class="muted"><span class="spin"></span> 正在搜尋連結…</p>'));
   let p;
   try { p = await api("/api/panel?path=" + encodeURIComponent(path)); }
   catch (e) { panelWait++; el.innerHTML = '<p class="muted">' + esc(e.message) + "</p>"; return; }
   if (!tab() || tab().path !== path) return;
   S.panelFor = path; panelData = p;
   renderPanel(p);
-  if (mine(path) && !p.checked && !p.private && jevUsable() && p.mentions.length && !S.checking.has(path)) runCheck(path);
+  if (mine(path) && VIEW.side && !p.checked && !p.private && jevUsable() && p.mentions.length && !S.checking.has(path) && !(Date.now() - (S.checkFail.get(path) || 0) < CHECK_PAUSE)) runCheck(path);
 }
 
 // the pages changed while a note is open: its panel and status line follow, quietly (no spinner, no Jev).
@@ -1276,17 +1862,16 @@ async function renderFilePanel(t) {
   const used = f ? f.used_by : [];
   el.innerHTML = T('<h3>用到這個附件的筆記 <span class="n">') + used.length + "</span></h3>" +
     (used.length ? '<div class="linklist">' + used.map(p => '<a data-path="' + esc(p) + '">' + esc(baseName(p)) + "</a>").join("") + "</div>"
-      : T('<div class="note-line">沒有筆記連到它。把它拖進一篇筆記，或在筆記裡寫 <code>![[') + esc(t.title) + T("]]</code>。</div>")) +
-    T('<div class="note-line" style="margin-top:16px">附件不會送給 Jev，也不會拿來找連結。</div>');
-  if (tab() === t && t.kind === "file") renderView();      // size now known
+      : T('<div class="note-line">沒有筆記連結到它，把它拖進一篇筆記就會加上連結。</div>')) +
+    T('<div class="note-line" style="margin-top:16px">附件不提供給 Jev，也不會拿來搜尋連結。</div>');
+  fileHeadNow(t);      // size now known
 }
 
 function renderComparePanel(t) {
   panelWait++;
   const s = t.s;
   $("#panel").innerHTML = T("<h3>正在比較</h3>") + suggestionCard(s).replace('<button data-compare="' + esc(s.key) + T('">並排比較</button>'), "") +
-    T('<div class="note-line">看完兩邊：如果真的衝突，請 AI 在 <a data-path="') + esc(s.topic.path) + '">' + esc(s.topic.title) +
-    T("</a> 加一個矛盾或「不同看法」段落；如果只是談不同面向，按「看過，沒問題」，它就不會再出現。</div>");
+    '<div class="note-line">' + T("真的衝突就記錄下來，不是的話按「看過，沒問題」。") + "</div>";
 }
 
 function renderPanel(p) {
@@ -1295,59 +1880,46 @@ function renderPanel(p) {
   let html = "";
   const sec = n => { html += (html ? "</div>" : "") + '<div class="psec" data-sec="' + n + '">'; };
   sec("suggest");
-  if (p.suggestions.length || p.unsure || p.stale) html += T('<h3>建議 <span class="n">') + (p.suggestions.length || "") + "</span></h3>";   // nothing to see: no section
+  if (p.suggestions.length || p.stale) html += T('<h3>建議 <span class="n">') + (p.suggestions.length || "") + "</span></h3>";   // nothing to see: no section
   html += p.suggestions.map(suggestionCard).join("");
-  if (p.unsure) html += T('<div class="note-line">另有 ') + p.unsure + T(" 組說法 Jev 沒把握是不是衝突，先不列出（這類大約六成其實不衝突）。下次用 AI 檢查 Lumen AI 時，它會讀過再決定。</div>");
-  if (p.stale) html += '<div class="note-line">' + p.stale + T(" 對的判斷做完之後，相關的頁又改過，判斷可能過時，先不列。下次檢查 Lumen AI 時會重新判斷。</div>");
-  if (p.suggestions.length || p.unsure) html += T('<div class="note-line help">這些判斷是檢查 Lumen AI 時存下來的，Jev 關掉也看得到。</div>');
-  if (p.recorded && p.recorded.length) html += T("<h3>這頁記下的爭議</h3>") + p.recorded.map(recordedCard).join("");
+  if (p.stale) html += T('<div class="note-line">有些判斷已經過時，下次檢查知識庫時會重新判斷。</div>');
+  sec("recorded");                                           // its own part: on a Lumen page the 旁註 puts it first (assist.js body)
+  if (p.recorded && p.recorded.length) html += T("<h3>這個頁面記錄的不同說法</h3>") + p.recorded.map(recordedCard).join("");
 
   sec("organized");
   if (isRaw) {
     if (p.organized) {
       html += T('<h3>已整理成</h3><div class="linklist"><a data-path="') + esc(p.organized.source.path) + '"><strong>' + esc(p.organized.source.title) + "</strong></a></div>";
-      if (p.organized.pages.length) html += T('<div class="note-line">累積到 ') + p.organized.pages.length + T(' 個概念・人物頁：</div><div class="linklist">') +
+      if (p.organized.pages.length) html += T('<div class="note-line">累積到 ') + p.organized.pages.length + T(' 個概念・人物頁面：</div><div class="linklist">') +
         p.organized.pages.slice(0, 30).map(c => '<a data-path="' + esc(c.path) + '">' + esc(c.title) + "</a>").join("") + "</div>";
     } else if (!p.private) {
-      html += T('<h3>還沒整理</h3><div class="note-line">') + (p.triage ? T("Jev 看過這篇：") + esc(QUEUE_LABEL[p.triage.decision] || p.triage.decision) + T("。") : T("Jev 還沒看過這篇。")) +
-        "</div>" + triageExplain(p.triage) + (p.triage ? jevWhat() : "") + (S.tree.read_only ? "" : '<div class="ai-acts"><button data-ingest-note="' + esc(p.path) + '">' + ingestLabel(p.path) + "</button></div>");
+      html += T('<h3>還沒整理</h3><div class="note-line">') + (p.triage ? jevSays(p.triage) : T("Jev 還沒看過這篇筆記。")) +
+        "</div>" + triageExplain(p.triage) + (!S.tree || S.tree.read_only ? "" : '<div class="ai-acts"><button data-ingest-note="' + esc(p.path) + '">' + ingestLabel(p.path) + "</button></div>");
     }
   }
 
   sec("atts");
   const atts = noteAttachments(tab() && tab().note ? tab().note.text : "");
-  if (atts.length) html += T('<h3>這篇的附件 <span class="n">') + atts.length + '</span></h3><div class="linklist">' +
+  if (atts.length) html += T('<h3>用到的附件 <span class="n">') + atts.length + '</span></h3><div class="linklist">' +
     atts.map(a => '<a data-path="' + esc(a) + '">' + fileKind(a)[1] + " " + esc(a.split("/").pop()) + "</a>").join("") + "</div>";
 
   const unlinked = p.mentions.filter(m => !m.linked), linked = p.mentions.filter(m => m.linked);
   sec("links");
   html += T('<h3>潛在連結 <span class="n">') + (unlinked.length || "") + "</span></h3>" +
-    (unlinked.length ? T('<div class="note-line help">這篇寫到了 Lumen AI 裡這些頁的名稱，但還沒連過去。</div>') : "");
+    (unlinked.length ? T('<div class="note-line help">筆記中寫到了知識庫這些頁面的名稱，但還沒加上連結。</div>') : "");
   if (isRaw) {
-    if (p.private) html += T('<div class="banner">這篇不送 Jev，只看字面：出現頁的名稱就列出來。</div>');
-    else if (S.checking.has(p.path)) html += T('<div class="banner ok"><span class="spin"></span> Jev 正在判斷每個名稱是不是真的指那一頁…</div>');
-    else if (!p.checked && unlinked.length) html += jevUsable() ? T('<div class="note-line">目前只看字面：出現頁的名稱就列出來，同名但意思不同的也會列進來。') +
-      (p.stale_check ? T("筆記改過了，之前的判斷可能不準。") : "") + T('<a id="check-now">請 Jev 判斷</a>：它會讀名稱前後的幾句話，判斷是不是真的在講那一頁（這幾句話會送給 Jev）。</div>') + jevWhat()
-      : T('<div class="note-line">只看字面') + (S.tree.jev ? T("（Jev 關著）") : T("（沒有連接 Jev）")) + T("：出現頁的名稱就列出來，同名但意思不同的也會列進來。</div>");
+    if (p.private) html += T('<div class="banner">不提供給 Jev，只看字面：出現頁面的名稱就列出來。</div>');
+    else if (S.checking.has(p.path)) html += T('<div class="banner ok"><span class="spin"></span> Jev 正在判斷每個名稱是不是真的指那個頁面…</div>');
+    else if (!p.checked && unlinked.length) html += T('<div class="note-line">目前只比對名稱，同名但意思不同的也會列出。</div>') +
+      (jevUsable() ? T('<div class="note-line"><a id="check-now">請 Jev 判斷</a></div>') : "");
   }
-  if (!unlinked.length) html += T('<div class="note-line">沒找到提到卻沒連的頁。</div>');
-  else if (isRaw && p.checked) {
-    const groups = [[T("主題"), m => m.refers >= 0.8 && m.weight === 2], [T("有討論"), m => m.refers >= 0.8 && m.weight === 1], [T("順帶提到"), m => m.refers >= 0.8 && !m.weight],
-      [T("待確認"), m => m.refers > 0.2 && m.refers < 0.8], [T("名稱沒被 Jev 看過"), m => m.refers == null], [T("可能不是這一頁"), m => m.refers <= 0.2]];
-    for (const [label, f] of groups) {
-      const ms = unlinked.filter(f);
-      if (ms.length) html += '<div class="sub">' + label + " · " + ms.length + "</div>" + ms.map(mentionRow).join("");
-    }
-    html += T('<div class="note-line help">「待確認」是 Jev 沒把握的，請你自己看一眼。</div>') + jevWhat();
-  } else html += unlinked.slice(0, 60).map(mentionRow).join("");
+  else html += unlinked.filter(m => !(m.refers != null && m.refers <= 0.2)).slice(0, 60).map(mentionRow).join("");   // Jev said no: not listed
   sec("linked");
   if (linked.length) html += T('<h3>已連結 <span class="n">') + linked.length + "</span></h3>" + linked.slice(0, 40).map(mentionRow).join("");
   sec("backlinks");
-  if (p.backlinks) html += T('<h3>誰連到這頁 <span class="n">') + p.backlinks.length + '</span></h3><div class="linklist">' +
-    p.backlinks.slice(0, 80).map(c => '<a data-path="' + esc(c.path) + '">' + esc(c.title) + "</a>").join("") + (p.backlinks.length > 80 ? T('<div class="note-line">…還有 ') + (p.backlinks.length - 80) + T(" 頁</div>") : "") + "</div>";
-  html += T('<p class="note-line help" style="margin-top:24px">點一列，會在筆記裡標出這個名稱出現的地方；點名稱打開那一頁（按住 ⌘ 或 Ctrl 點，開在新分頁）。</p>');
-  const w = jevWhat(), wi = html.indexOf(w);                 // "what is Jev" once per panel
-  if (wi >= 0) html = html.slice(0, wi + w.length) + html.slice(wi + w.length).split(w).join("");
+  if (p.backlinks) html += T('<h3>誰連結到這個頁面 <span class="n">') + p.backlinks.length + '</span></h3><div class="linklist">' +
+    p.backlinks.slice(0, 80).map(c => '<a data-path="' + esc(c.path) + '">' + esc(c.title) + "</a>").join("") + (p.backlinks.length > 80 ? KL('<div class="note-line">…還有 {0} 個頁面</div>', p.backlinks.length - 80) : "") + "</div>";
+  html += T('<p class="note-line help" style="margin-top:24px">點擊一列，會在筆記裡標出這個名稱。</p>');
   html += "</div>";
   el.innerHTML = html;
   const c = $("#check-now");
@@ -1368,9 +1940,9 @@ function propRows(text) {
   const list = k => [].concat(P[k] || []).map(x => String(x).replace(/^\[\[|\]\]$/g, "").trim()).filter(Boolean);
   const few = (xs, html, sep) => xs.slice(0, 3).map(html).join(sep) + moreBtn(xs.slice(3).map(html), sep);   // a long list: three, then "+22"
   const person = a => {
-    const pg = (S.tree.pages || []).find(x => x.type === "entity" && (x.title === a || (x.aliases || []).includes(a)));
-    return pg ? '<button class="prop-link" data-prop-open="' + esc(pg.path) + '" title="' + esc(T("打開 Lumen AI 裡的人物頁")) + '">' + esc(a) + "</button>"
-      : '<span title="' + esc(T("Lumen AI 還沒有這個人的頁")) + '">' + esc(a) + "</span>";
+    const pg = ((S.tree || {}).pages || []).find(x => x.type === "entity" && (x.title === a || (x.aliases || []).includes(a)));
+    return pg ? '<button class="prop-link" data-prop-open="' + esc(pg.path) + '" title="' + esc(T("打開知識庫裡的人物頁面")) + '">' + esc(a) + "</button>"
+      : '<span title="' + esc(T("知識庫還沒有這個人的頁面")) + '">' + esc(a) + "</span>";
   };
   const book = propLink(P.book), pdfL = propLink(P.pdf) || (P.pdf ? { path: String(P.pdf) } : null);
   const pdf = pdfL ? (pdfL.path.includes("/") ? pdfL.path : attachmentRel(pdfL.path)) : null;
@@ -1381,8 +1953,9 @@ function propRows(text) {
     row("書", book ? '<button class="prop-link" data-prop-open="' + esc(book.path.endsWith(".md") ? book.path : book.path + ".md") + '" title="' + esc(T("打開整本書的筆記")) + '">' + esc(book.name) + "</button>" : "") +
     row("頁碼", pages ? (pdf ? '<button class="prop-link" data-prop-pdf="' + esc(pdf) + '" data-page="' + first + '" title="' + esc(T("打開 PDF 的第 {n} 頁").replace("{n}", first)) + '">p.' + esc(pages) + "</button>" : "p." + esc(pages)) : "") +
     row("PDF", pdf && !pages ? '<button class="prop-link" data-prop-pdf="' + esc(pdf) + '" data-page="1">' + esc(baseName(pdf)) + "</button>" : "") +
-    row("發布日期", few(list("published"), esc, T("、"))) +
-    row("原文", url ? '<a class="prop-link" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)) + "</a>" : "") +
+    row("發佈日期", few(list("published"), esc, T("、"))) +
+    row("建立日期", few(list("created"), esc, T("、"))) +
+    row("來源", url ? '<a class="prop-link" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)) + "</a>" : "") +
     row("別名", few(list("aliases"), esc, T("、"))) +
     row("標籤", few(list(P.tags ? "tags" : "tag"), x => '<span class="tag">#' + esc(x.replace(/^#/, "")) + "</span>", " ")) +
     row("說明", P.description ? esc(String(P.description)) : "");
@@ -1433,21 +2006,26 @@ function noteAttachments(text) {
   return [...out];
 }
 
+const CHECK_PAUSE = 5 * 60 * 1000;   // after Jev fails on a note, wait this long before checking it again by itself (the button still checks now)
 async function runCheck(path) {
   S.checking.add(path);
   if (tab() && tab().path === path && panelData) renderPanel(panelData);
   let err = null;
-  try { await api("/api/check", { path }); } catch (e) { err = e.message; }
+  try { const r = await api("/api/check", { path }); if (r.asked && !r.answered) err = T("Jev 這次沒有回應，請再試一次。"); } catch (e) { err = e.message; }
   S.checking.delete(path);
+  if (err) S.checkFail.set(path, Date.now()); else S.checkFail.delete(path);   // a failed check is not run again by itself for CHECK_PAUSE: the panel reloading after it would ask again at once, forever
   if (tab() && tab().path === path) {
     await loadPanel(true);
-    if (err) $("#panel").insertAdjacentHTML("afterbegin", T('<div class="banner">Jev 沒回應：') + esc(err) + T("。先列出名稱相同的頁。</div>"));
+    if (err) $("#panel").insertAdjacentHTML("afterbegin", T('<div class="banner">Jev 沒有回應：') + esc(err) + T("。先列出名稱相同的頁面。</div>"));
   }
 }
 
 $("#panel").addEventListener("click", async e => {
   const ing = e.target.closest("[data-ingest-note]");
   if (ing) { startAgent("ingest", { path: ing.dataset.ingestNote }); return; }
+  const rec = e.target.closest("[data-record]");
+  if (rec) { const k = rec.dataset.record, t = tab(), s = t && t.kind === "compare" && t.s.key === k ? t.s : ((panelData || {}).suggestions || []).find(x => x.key === k);
+    if (s) { startAgent("contradiction", { key: k }); rec.closest(".acts").querySelectorAll("[data-record]").forEach(x => x.remove()); } return; }
   const cmp = e.target.closest("[data-compare]");
   if (cmp) { const s = panelData.suggestions.find(x => x.key === cmp.dataset.compare); if (s) openCompare(s); return; }
   const dis = e.target.closest("[data-dismiss]");
@@ -1476,8 +2054,45 @@ $("#panel").addEventListener("click", async e => {
 // Traditional folded to Simplified, best matches first. Enter (or the last row) searches page contents.
 const input = $("#search"), quick = $("#quick");
 let quickSel = -1, T2S = {}, QINDEX = [];
-api("/api/t2s").then(t => { T2S = t; buildQuickIndex(); }).catch(() => {});
-const fold = s => { s = s.toLowerCase(); let o = ""; for (const c of s) o += T2S[c] || c; return o; };
+api("/api/t2s").then(t => { T2S = t; buildQuickIndex(); markLinks(); }).catch(() => {});
+const fold = s => { s = s.toLowerCase(); let o = ""; for (const c of s) o += T2S[c] || c; return zhTerms(o); };
+// the same fold where a place in the text matters (the name found in a sentence, a name lit in a note): a character whose
+// other form is longer in the page's code units (a rare one) stays as it is, so every place stays put; case is kept
+const foldAt = s => { let o = ""; for (const c of s) { const f = T2S[c]; o += f && f.length === c.length ? f : c; } return zhTerms(o); };
+// then mainland wording to Taiwan wording (信息 → 資訊, 軟件 → 軟體; tools/zh_terms.json, as wiki.zh): the longest listed word
+// at each place, by its first character; a word and its other form are the same length, so places stay put
+let ZHT = null;
+function zhTerms(s) {
+  if (!ZHT || ZHT.t !== T2S) {
+    ZHT = new Map(); ZHT.t = T2S;
+    const t = T2S.terms || {};
+    for (const k in t) if (k.length === t[k].length) { const a = ZHT.get(k[0]) || []; a.push([k, t[k]]); ZHT.set(k[0], a); }
+    for (const a of ZHT.values()) a.sort((x, y) => y[0].length - x[0].length);
+  }
+  if (!ZHT.size) return s;
+  let o = "", i = 0, from = 0;
+  while (i < s.length) {
+    const a = ZHT.get(s[i]), w = a && a.find(x => s.startsWith(x[0], i));
+    if (w) { o += s.slice(from, i) + w[1]; i += w[0].length; from = i; } else i++;
+  }
+  return from ? o + s.slice(from) : s;
+}
+// A date typed as 3/12, 3-12, 3.12, 3月 (a month, any year), 3月12日, 3月12號, 3월 12일, Mar 12, 12 March, 2026/3/12, 2026年3月12日, 2026-03 or 2026年3月
+// gives a test for journal file names (they start with YYYY-MM-DD); anything else gives null. Only the name is read.
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function journalDay(s) {
+  const t = s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+  let y = 0, m = 0, d = 0, x;
+  if ((x = t.match(/^(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*(?:[\/\-.月]\s*(\d{1,2})\s*[日號号일]?|月|월)?$/))) [y, m, d] = [+x[1], +x[2], +(x[3] || 0)];
+  else if ((x = t.match(/^(\d{1,2})\s*[\/\-.月월]\s*(\d{1,2})\s*[日號号일]?$/))) [m, d] = [+x[1], +x[2]];
+  else if ((x = t.match(/^(\d{1,2})\s*[月월]$/))) m = +x[1];   // 3月: that month in every year
+  else if ((x = t.match(/^([a-z]{3})[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?$/)) && MON[x[1]]) [m, d, y] = [MON[x[1]], +x[2], +(x[3] || 0)];
+  else if ((x = t.match(/^(\d{1,2}) ([a-z]{3})[a-z]*\.?(?:,? (\d{4}))?$/)) && MON[x[2]]) [d, m, y] = [+x[1], MON[x[2]], +(x[3] || 0)];
+  else return null;
+  if (m < 1 || m > 12 || d > 31) return null;
+  const p2 = n => String(n).padStart(2, "0"), md = "-" + p2(m) + (d ? "-" + p2(d) : "");
+  return name => { const n = name.slice(0, 10); return /^\d{4}-\d{2}-\d{2}/.test(name) && (y ? n.startsWith(y + md) : n.slice(4, 4 + md.length) === md); };
+}
 
 function buildQuickIndex() {
   if (!S.tree) return;
@@ -1505,6 +2120,7 @@ function quickScore(e, q) {
 
 // With Jev on, a pause in typing (0.45 s) asks Jev too; its answer replaces the list's top group.
 const JEV_CACHE = new Map();
+const JEV_NEAR = new Map();     // the drop-down's answers: Jev scored only the pages it picked by name (like the map), not the whole list's
 // the same words with other marks, width or capitals are the same question (the server files answers the same way)
 const jevKey = s => { const t = s.normalize("NFKC").toLowerCase().replace(/[，。、！？；：…「」『』《》〈〉“”‘’"(),!?;:]|\.(?=\s|$)/g, " ").split(/\s+/).filter(Boolean).join(" ").replace(/([\u3400-\u9fff]) (?=[\u3400-\u9fff])/g, "$1"); return t || s.trim(); };
 // each box numbers its searches, so the server can drop what it has not sent yet for words that have since changed
@@ -1523,20 +2139,20 @@ const jevSearch = (box, url) => jevTurn(box, (name, n) => api(url + "&box=" + na
 const jevKeep = r => r && !r.error && r.mode === "jev";        // only an answer is remembered, never a failure
 let jevFail = null;                                            // the last failure, shown until the words change
 let jevTimer, jevSeq = 0, jevAsked = "";
-const jevReady = raw => jevUsable() && raw.length >= (/[\u3400-\u9fff]/.test(raw) ? 2 : 3);
+const jevReady = raw => jevUsable() && raw.length >= (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(raw) ? 2 : 3);
 function jevQuick(raw) {
   clearTimeout(jevTimer);
   if (jevFail && jevFail.raw !== raw) jevFail = null;
   if (jevAsked !== jevKey(raw)) jevStop("top");
-  if (!jevReady(raw) || JEV_CACHE.has(jevKey(raw)) || jevFail || JTURN.busy.top) return;
+  if (!jevReady(raw) || JEV_CACHE.has(jevKey(raw)) || JEV_NEAR.has(jevKey(raw)) || jevFail || JTURN.busy.top) return;
   jevTimer = setTimeout(async () => {
     const seq = ++jevSeq;
     jevAsked = jevKey(raw);
     let r;
-    try { r = await jevSearch("top", "/api/search?q=" + encodeURIComponent(raw)); } catch (e) { r = { error: e.message }; }
-    if (jevKeep(r)) JEV_CACHE.set(jevKey(raw), r);
+    try { r = await jevSearch("top", "/api/search?near=1&q=" + encodeURIComponent(raw)); } catch (e) { r = { error: e.message }; }   // 2026-12-13, the user: the map's way, 2–4 requests instead of ~15
+    if (jevKeep(r)) JEV_NEAR.set(jevKey(raw), r);
     else if (r.mode !== "stale" && input.value.trim() === raw) jevFail = Object.assign({ raw }, r);
-    if (JEV_CACHE.size > 50) JEV_CACHE.delete(JEV_CACHE.keys().next().value);
+    if (JEV_NEAR.size > 50) JEV_NEAR.delete(JEV_NEAR.keys().next().value);
     if (r.mode !== "stale" && seq === jevSeq && jevKey(input.value.trim()) === jevKey(raw) && document.activeElement === input) renderQuick(true);
   }, 450);
 }
@@ -1545,35 +2161,40 @@ function renderQuick(keepSel) {
   const raw = input.value.trim(), q = fold(raw);
   const selPath = keepSel === true && quickSel >= 0 ? (quick.querySelectorAll(".qi")[quickSel] || {}).dataset : null;
   quickSel = -1;
-  if (!q) { quick.hidden = true; return; }
-  const hits = QINDEX.map(e => quickScore(e, q)).filter(Boolean).sort((a, b) => b.score - a.score);
-  const useJev = jevReady(raw), jr = useJev ? JEV_CACHE.get(jevKey(raw)) || (jevFail && jevFail.raw === raw ? jevFail : null) : null;
-  const wiki = hits.filter(h => h.e.kind === "wiki").slice(0, useJev ? 4 : 7), notes = hits.filter(h => h.e.kind !== "wiki").slice(0, useJev ? 3 : 5);
+  if (!q || window.NX && NX.folders && NX.folders.ownsBox()) { quick.hidden = true; return; }   // inside a folder the panel lists what is typed
+  // a date lists that day's journal entries first (by file name); pages and notes whose names match still follow
+  const days = journalDay(raw), dayHits = days ? QINDEX.filter(e => e.kind === "journal" && days(e.title)).sort((a, b) => b.title.localeCompare(a.title)).map(e => ({ e, score: 200 })) : [];   // newest first
+  const hits = dayHits.concat(QINDEX.map(e => quickScore(e, q)).filter(h => h && !dayHits.some(d => d.e === h.e)).sort((a, b) => b.score - a.score));
+  const useJev = !days && jevReady(raw), jr = useJev ? JEV_CACHE.get(jevKey(raw)) || JEV_NEAR.get(jevKey(raw)) || (jevFail && jevFail.raw === raw ? jevFail : null) : null;
+  const wiki = hits.filter(h => h.e.kind === "wiki").slice(0, useJev ? 4 : 7), notes = hits.filter(h => h.e.kind !== "wiki" && !dayHits.includes(h)).slice(0, useJev ? 3 : 5);
   const row = h => '<div class="qi" data-path="' + esc(h.e.path) + '"><span class="qt">' + esc(h.e.title) + "</span>" +
     (h.via ? '<span class="via">' + esc(h.via) + "</span>" : "") + '<span class="muted">' +
     (h.e.kind === "wiki" ? esc(TYPE_ZH[h.e.type] || "") : h.e.kind === "journal" ? T("日記") : T("筆記")) + "</span></div>";
   let html = "";
   if (useJev) {
     html += '<div class="qg">' + T("Jev 語意搜尋") + "</div>";
-    if (!jr) html += T('<div class="qg"><span class="spin"></span> Jev 判斷中…</div>');
-    else if (jr.error || jr.mode !== "jev") html += T('<div class="qg">Jev 沒回應') + (jr.error ? T("：") + esc(jr.error) : "") + T("，下面只列名稱相符的頁。</div>");
-    else html += jr.results.slice(0, 7).map(x => '<div class="qi" data-path="' + esc(x.path) + '"><span class="qt">' + esc(x.title) + '</span><span class="muted">' +
-      esc(TYPE_ZH[x.type] || "") + (x.bm25 ? T(" · 關鍵字") : x.score != null ? " · " + x.score.toFixed(2) : "") + "</span></div>").join("");
+    if (!jr) html += T('<div class="qg"><span class="spin"></span> Jev 正在判斷…</div>');
+    else if (jr.error || jr.mode !== "jev") html += T('<div class="qg">Jev 沒有回應') + (jr.error ? T("：") + esc(jr.error) : "") + T("，下面只列名稱相符的頁面。</div>");
+    else html += jr.results.filter(x => !x.bm25 && !(x.score <= .2)).slice(0, 7).map(x => {   // no numbers; three steps of faintness (kl.js jevTier)
+      const t = x.score != null && x.score < .8 ? jevTier(x.score) : 0;
+      return '<div class="qi' + (t ? " weak" + (t === 2 ? " weak2" : "") : "") + '" data-path="' + esc(x.path) + '"><span class="qt">' + esc(x.title) + '</span><span class="muted">' +
+        esc(TYPE_ZH[x.type] || "") + "</span></div>"; }).join("");
   }
-  if (wiki.length) html += '<div class="qg">' + (useJev ? T("相關內容") : T("Lumen AI")) + "</div>" + wiki.map(row).join("");
+  if (dayHits.length) html += '<div class="qg">' + T("日記") + "</div>" + dayHits.slice(0, 31).map(row).join("");
+  if (wiki.length) html += '<div class="qg">' + (useJev ? T("相關內容") : T("知識庫")) + "</div>" + wiki.map(row).join("");
   if (notes.length) html += T('<div class="qg">筆記</div>') + notes.map(row).join("");
   if (!hits.length) html += T('<div class="qg">標題和別名裡沒有「') + esc(raw) + T("」</div>");
-  const aiRow = T('<div class="qi ai-row" data-ai="1"><span class="qt">✦ 問 AI：「') + esc(raw) + T('」</span><span class="muted">⌘↵</span></div>');
+  const aiRow = T('<div class="qi ai-row" data-ai="1"><span class="qt">問 AI：「') + esc(raw) + T('」</span><span class="muted">⌘↵</span></div>');
   const asking = questionLike(raw);
   if (asking) html = aiRow + html; else html += aiRow;
-  html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("列出 Jev 的完整結果（前 20 頁）") : jevUsable() ? T("用 Jev 找和「") + esc(raw) + T("」相關的頁") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
+  html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("列出 Jev 找到的頁面") : jevUsable() ? T("用 Jev 搜尋和「") + esc(raw) + T("」相關的頁面") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
   quick.innerHTML = html;
   quick.hidden = false;
   const items = [...quick.querySelectorAll(".qi")];
   if (selPath) quickSel = items.findIndex(d => (d.dataset.path && d.dataset.path === selPath.path) || (d.dataset.ai && selPath.ai));
   else if (asking) quickSel = 0;                 // a question: Enter asks the AI
   if (quickSel >= 0) items[quickSel].classList.add("sel");
-  jevQuick(raw);
+  if (!days) jevQuick(raw);
 }
 input.addEventListener("input", () => renderQuick());
 input.addEventListener("focus", () => { if (input.value.trim()) renderQuick(); });
@@ -1593,14 +2214,14 @@ input.addEventListener("keydown", e => {
     quick.hidden = true;
     if (it && it.dataset.path) return openNote(it.dataset.path, { newTab: e.metaKey || e.ctrlKey });
     if ((it && it.dataset.ai) || e.metaKey || e.ctrlKey) return askAI(input.value);
-    ask(input.value.trim());
+    openFind(input.value.trim()); input.blur();   // the results as a tab of their own, as 列出全部 opens them (the user, 2026-12-12)
   }
 });
 quick.addEventListener("mousedown", e => {
   const d = e.target.closest(".qi");
   if (!d) return;
   e.preventDefault(); quick.hidden = true;
-  d.dataset.path ? openNote(d.dataset.path, { newTab: e.metaKey || e.ctrlKey }) : d.dataset.ai ? askAI(input.value) : ask(input.value.trim());
+  d.dataset.path ? openNote(d.dataset.path, { newTab: e.metaKey || e.ctrlKey }) : d.dataset.ai ? askAI(input.value) : (openFind(input.value.trim()), input.blur());
 });
 input.addEventListener("blur", () => setTimeout(() => (quick.hidden = true), 150));
 document.addEventListener("keydown", e => {
@@ -1613,32 +2234,66 @@ async function ask(q) {
   S.results = { loading: true, jev, q };
   if (L.leftOff) toggleSide("left");                         // the results show in the left column
   S.sideTab = "results"; $("#filter").value = ""; renderTree(); $("#tree").scrollTop = 0;
-  const cached = jev ? JEV_CACHE.get(jevKey(q)) : null;
-  const url = "/api/search?notes=1&q=" + encodeURIComponent(q);
-  try {
-    if (cached && !cached.error) S.results = Object.assign({}, cached, { notes: (await api(url + "&mode=notes")).notes });   // pages already ranked while typing
-    else S.results = await api(url + (jev ? "" : "&mode=bm25"));
-  } catch (e) { S.results = { mode: "bm25", results: [], notes: [], error: e.message }; }
-  S.results.q = q;
+  S.results = await searchAll(q, jev);
   if (S.sideTab === "results") renderTree();
 }
-
-async function jevOnAgain() {                                // the old switch in Settings is gone: whoever had it off turns it on in 連接 AI
-  if (S.jevOn) return;
-  S.jevOn = true; store.set("jev-on", true);
-  await api("/api/jev/pause", { paused: false }).catch(() => {});
-  if (panelData && tab() && tab().kind === "note") renderPanel(panelData);
+// one search of everything: 知識庫 pages (Jev by meaning, else keywords) and the notes' text; ask() above and the results' tab both use it
+async function searchAll(q, jev = jevUsable()) {
+  const cached = jev ? JEV_CACHE.get(jevKey(q)) : null;
+  const url = "/api/search?notes=1&q=" + encodeURIComponent(q);
+  let r;
+  try {
+    if (cached && !cached.error) r = cached.notes ? Object.assign({}, cached) : Object.assign({}, cached, { notes: (await api(url + "&mode=notes")).notes });   // pages already ranked while typing (the map's 搜尋全部 has the notes too)
+    else r = await api(url + (jev ? "" : "&mode=bm25"));
+  } catch (e) { r = { mode: "bm25", results: [], notes: [], error: e.message }; }
+  r.q = q; return r;
 }
+
+// ---------- the results of a search, as a tab of their own (2026-12-12, the user: 「列出全部後開一個新的分頁」): opened from the map's
+// 列出全部, it takes the screen like a note or 使用說明 (window.activate leaves the map). One tab per question; the same question
+// again goes back to its tab. Rows open their page or note in a tab of its own (⌘-click too), so the list stays.
+function openFind(q, r) {
+  q = (q || "").trim(); if (!q) return null;
+  let t = S.tabs.find(x => x.kind === "find" && x.q === q);
+  if (!t) { t = { id: "find:" + (++tabSeq), kind: "find", q, title: q, r: r && !r.error ? Object.assign({}, r, { q }) : null }; S.tabs.push(t); }
+  else if (r && !r.error) t.r = Object.assign({}, r, { q });
+  const map = window.NX && NX.home && NX.home() && !NX.split();   // only the map on screen: the list takes its place, as a note does
+  if (map) $("#view").dataset.tab = "";
+  window.activate(S.tabs.indexOf(t));
+  return t;
+}
+function renderFind(v, t) {
+  const r = t.r, isNew = v.dataset.shown !== "find:" + t.q;
+  v.innerHTML = '<div class="fr-page"><div class="note-head"><h1>' + esc(t.q) + '</h1><div class="meta"><span class="mc"><span class="chip">' + esc(T("搜尋結果")) + "</span></span></div></div>" +
+    '<div class="tree fr-list">' + (r ? resultsHtml(r, "", true) : '<div class="hint"><span class="spin"></span> ' + esc(jevUsable() ? T("Jev 正在搜尋相關的頁面…") : T("正在搜尋…")) + "</div>") + "</div></div>";
+  v.dataset.shown = "find:" + t.q;
+  if (isNew) { $(".center").scrollTop = t.scroll || 0; v.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }); }   // as a different note fades in
+  if (!r && !t.busy) { t.busy = true; searchAll(t.q).then(x => { t.busy = false; t.r = x; if (tab() === t) { v.dataset.shown = "find:" + t.q; renderView(); } }); }   // after a reload, or ⌘Z: searched again
+}
+$("#view").addEventListener("click", e => {
+  const row = e.target.closest(".fr-list .row[data-path]"); if (!row) return;
+  openAny(row.dataset.path, { newTab: e.metaKey || e.ctrlKey });
+});
+$("#view").addEventListener("auxclick", e => {
+  const row = e.target.closest(".fr-list .row[data-path]");
+  if (row && e.button === 1) { e.preventDefault(); openAny(row.dataset.path, { newTab: true, background: true }); }
+});
 
 // ============================================================ live updates
 
+function markLinks() {
+  document.querySelectorAll(".atom.wl[data-md^='[[']").forEach(a => { const m = a.dataset.md.match(/^\[\[([^\]|\\]+)/); if (m) a.classList.toggle("missing", !resolveLink(m[1])); });
+}
 async function refreshTree() {
   const t = await api("/api/tree");
-  const first = !S.tree; S.tree = t; window.TREE = t;
-  if (first && !AI.turns.length) { const last = store.get(lastChatKey(), null); (last ? openChat(last) : Promise.resolve()).then(() => api("/api/agent/running")).then(r => resumeAgent(r.id)).catch(() => {}); }
-  // the switch lives in the app's settings; the first time, it takes the state this browser had
-  if (typeof t.jev_paused === "boolean") S.jevOn = !t.jev_paused;
-  else if (t.jev) api("/api/jev/pause", { paused: !S.jevOn }).catch(() => {});
+  for (const k of ["names", "images"]) t[k] = Object.assign(Object.create(null), t[k]);   // a name such as "constructor" must not find Object's own function (2026-12-09 QA: a clipped page with [[Constructor]] broke the panel)
+  const first = !S.tree, jevWas = !!(S.tree && S.tree.jev); S.tree = t; window.TREE = t;
+  if (t.moves && !MOVING && !RENAMING) await takeMoves(t.moves);   // at the start: before the kept tabs, 最近 and the map's walk are read
+  if (jevWas !== !!t.jev && $("#ai-model")) renderAI();   // 自動 comes and goes with Jev
+  // links in an editor drawn before their page was there (made since, or the list not in yet) are marked again: a missing one looks faint (vis.css)
+  markLinks();
+  if (first) setTimeout(() => window.dispatchEvent(new Event("lx-tree")), 0);   // the home waits for the list: it starts right after this start-up step, not at its next look
+  if (first && !AI.turns.length) { const last = store.get(lastChatKey(), null); window.__aiFirst = (last ? openChat(last) : Promise.resolve()).then(() => api("/api/agent/running")).then(r => { if (!window.__tabsKept) resumeAgent(r.id); }).catch(() => {}); }   // kept conversation tabs show a running job in its own tab (home.js), not in the last talk
   if (first) setTimeout(privAsk, 400);
   S.rawRoot = buildRawTree(t.raw);
   queueData = null; assetsData = null;
@@ -1648,22 +2303,70 @@ async function refreshTree() {
 
 async function poll() {
   try {
-    const paths = S.tabs.filter(t => t.kind === "note").map(t => "path=" + encodeURIComponent(t.path)).join("&");
-    const c = await api("/api/changes" + (paths ? "?" + paths : ""));
+    const paths = S.tabs.filter(t => t.kind === "note").map(t => "path=" + encodeURIComponent(t.path) + "&fid=" + encodeURIComponent(t.fid || (t.note && t.note.fid) || "")).join("&");
+    // what each tab knew when asking: a save of its own that starts or lands while this look waits (the tree can take a while)
+    // makes the answer old for that tab, so it waits for the next look (2026-12-09 QA: four windows writing at once reloaded the editor, losing undo and the caret)
+    const ver = new Map(S.tabs.map(t => [t, (t.saving ? "s" : "") + (t.ver || 0)]));
+    const mv = MV.id ? "since=" + MV.seq + "&mid=" + encodeURIComponent(MV.id) : "";
+    const c = await api("/api/changes" + (paths || mv ? "?" + [paths, mv].filter(Boolean).join("&") : ""));
+    if (c.moves && !MOVING && !RENAMING) await takeMoves(c.moves);   // renamed or moved, in Lumen or outside it (a rename of Lumen's own in flight: the next look)
     if (S.sigs && (c.raw !== S.sigs.raw || c.wiki !== S.sigs.wiki)) {
       await refreshTree();
       if (c.wiki !== S.sigs.wiki) S.panelStale = true;
     }
     if (S.panelStale) await syncPanel();
     S.sigs = { raw: c.raw, wiki: c.wiki };
+    for (const t of S.tabs) if (t.kind === "note" && c.fids && c.fids[t.path]) t.fid = c.fids[t.path];   // its identity now (an editor saving through a new file gives it a new one)
+    if (c.moved && !MOVING && !RENAMING) for (const [from, to] of Object.entries(c.moved)) await followMoved(from, to);
     for (const t of S.tabs) {
       if (t.kind !== "note" || !t.note || c.mtimes[t.path] == null) continue;
       if (t.saving || Math.abs(c.mtimes[t.path] - t.note.mtime) < 0.001) continue;   // its own save, in flight
-      if (t.dirty) { if (!t.external) { t.external = true; if (tab() === t) renderView(); } }
-      else reloadTab(t);
+      if (ver.get(t) !== (t.ver || 0) + "") continue;                                    // saved (or loaded) since it asked: the next look tells
+      if (t.dirty) { if (!t.external) saveTab(t, true); }   // typing: the save keeps your words, in a note of their own if the file's changed
+      else reloadTab(t, true);
     }
   } catch (e) {}
   setTimeout(poll, 4000);
+}
+
+// a note open in a tab renamed or moved outside Lumen (Finder or another app; the server finds it by its identity): the tab,
+// its title, and the steps back and forward follow it to the new name, as after a rename in Lumen (2026-12-12, the user).
+// A note copied then deleted (a move to another disk) is a new file: its tab stays as for a deleted note.
+async function followMoved(from, to) {
+  let kept = null, hit = false;
+  for (const t of S.tabs) if (t.kind === "file" && t.path === from) { hit = true; t.path = to; t.title = to.split("/").pop(); if (tab() === t) loadPanel(); }   // an image or a PDF open in a tab (2026-12-13)
+  for (const t of S.tabs) if (t.kind === "note" && t.path === from) {
+    hit = true; t.path = to; t.title = baseName(to);
+    if (!t.note) continue;
+    t.note = Object.assign({}, t.note, { path: to });
+    if (t === tab() && t.editing && $("#editor")) kept = t;        // the editor stays, with what was typed meanwhile (keepEditing)
+    else if (!t.dirty) reloadTab(t).then(() => { if (t.note && t.path === to) { t.title = t.note.page ? t.note.page.title : (splitFrontmatter(t.note.text).fm.title || baseName(to)); renderTabbar(); } });
+    else if (tab() === t) renderView();                            // unsaved words stay (t.editText) and save to the new name
+  }
+  if (!hit) return;
+  lockMoved(from, to);
+  const st = history.state; if (tab() && tab().path === to && st && !st.home) history.replaceState(Object.assign({}, st, { path: to }), "", "#" + encodeURIComponent(to));
+  if (NX.renamePath) NX.renamePath(from, to);   // the steps back and forward, 最近 and closed tabs lead to the new name too
+  if (kept) await keepEditing(kept, true);
+  renderTabbar(); if (!kept && tab() && tab().path === to) renderView(); renderTree();
+}
+// The server keeps each file's identity with its place and logs every rename or move, in Lumen or outside it (Finder, another
+// app), while Lumen runs or while it was closed (server.py fid_look; 2026-12-13, the user: 「lumen外面改名後也更新到lumen裡對應的檔案」).
+// Each move in the log is taken once: the tabs, and every list kept on this computer that names a file by its place
+// (navRenamed). MV: the log's id and the last move taken, kept per notes folder so a start after a rename while closed takes it.
+const MV = { id: null, seq: 0 }, mvKey = () => "moves:" + (S.tree ? S.tree.vault_path : "");
+async function takeMoves(m) {
+  if (!m || !m.id) return;
+  if (!MV.id) { const k = store.get(mvKey(), null); if (k && k.id) Object.assign(MV, { id: k.id, seq: k.seq || 0 }); else MV.seq = -1; }   // -1: nothing taken yet on this computer
+  const all = MV.id !== m.id;                                // another log (the app's data was cleared): every move in it
+  const todo = (m.log || []).filter(([n]) => all || n > MV.seq);
+  for (const [, from, to] of todo) {
+    const under = p => p === from || (typeof p === "string" && p.startsWith(from + "/"));
+    for (const p of [...new Set(S.tabs.filter(t => (t.kind === "note" || t.kind === "file") && under(t.path)).map(t => t.path))]) await followMoved(p, to + p.slice(from.length));
+    navRenamed(from, to);
+  }
+  Object.assign(MV, { id: m.id, seq: Math.max(all ? 0 : MV.seq, m.seq || 0, ...todo.map(x => x[0])) });
+  store.set(mvKey(), { id: MV.id, seq: MV.seq });
 }
 
 // ============================================================ resizable columns
@@ -1781,9 +2484,6 @@ function toggleSide(side) {
 }
 $("#toggle-left").onclick = () => toggleSide("left");
 $("#toggle-right").onclick = () => toggleSide("right");
-document.addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && (e.key === "\\" || e.code === "Backslash")) { e.preventDefault(); toggleSide(e.shiftKey ? "right" : "left"); }
-});
 function syncToggles() {
   $("#toggle-left").classList.toggle("on", !L.leftOff); $("#toggle-right").classList.toggle("on", !rightHidden());
   $("#toggle-left").setAttribute("aria-pressed", String(!L.leftOff)); $("#toggle-right").setAttribute("aria-pressed", String(!rightHidden()));
@@ -1799,14 +2499,15 @@ applyLayout();
   const where = S.tree.vault_path.replace(/^\/Users\/[^/]+/, "~");
   $("#vault-where").textContent = S.tree.protected ? T("受保護・唯讀") : S.tree.read_only ? T("唯讀") : "";
   $("#vault-where").classList.toggle("prot", !!S.tree.protected);
-  $("#brand").title = T("正在使用：") + where + (S.tree.protected ? T("\n這個筆記庫只能看，不能改。") : "") + T("\n點一下切換筆記庫");
+  $("#brand").title = T("正在使用：") + where + (S.tree.protected ? "\n" + T("這個資料夾受保護：筆記、日記和知識庫都只能讀取，不能修改。") : "") + T("\n點擊切換資料夾");
+  if ($("#nx-logo")) $("#nx-logo").title = $("#brand").title;   // the visible Lumen button says it too (qa32 TOP-06: #brand is hidden)
   document.title = S.tree.vault + " · Lumen";
   if (!["journal", "raw", "assets", "wiki"].includes(S.sideTab)) S.sideTab = "raw";
   renderTree();
   NAV.i = (history.state && history.state.i) || 0;
   if (history.state && history.state.tab != null) history.replaceState(Object.assign({}, history.state, { tab: null }), "");
   const h = decodeURIComponent(location.hash.slice(1));
-  if (h) openNote(h);
+  restoreTabs(h);                                           // and the note in the address, if any
   poll();
 })();
 
@@ -1820,7 +2521,7 @@ async function newNote(dir) {
     await openNote(r.path, { edit: true, newTab: true });
     const t = S.tabs.find(x => x.path === r.path);
     if (t) { t.renameNow = true; renderView(); }
-  } catch (e) { toast(T("沒辦法新增：") + e.message); }
+  } catch (e) { toast(T("新增失敗：") + e.message); }
 }
 
 // the title of a note whose title is its file name: click, type, Enter
@@ -1857,34 +2558,44 @@ async function renameJob(path, name) {
   const isNote = /\.md$/.test(path), file = path.split("/").pop();
   const oldName = isNote ? baseName(path) : file;
   if (name == null) {
-    const ok = await dialog(T("改名"), '<input id="rename-input" class="dialog-input" value="' + esc(oldName) + '">' +
-      "<p>" + (isNote ? T("筆記裡連到它的 <code>[[連結]]</code> 會一起更新。") : T("筆記裡連到這個附件的地方會一起更新。")) + "</p>", T("改名"));
+    const dot = oldName.lastIndexOf("."), sel = isNote || dot < 1 ? oldName.length : dot;   // the name picked, not its extension
+    const ok = await dialog(T("更改名稱"), '<input id="rename-input" class="dialog-input" value="' + esc(oldName) + '" data-sel="' + sel + '">' +
+      "<p>" + (isNote ? T("其他筆記裡連結到它的地方會一起更新。") : T("筆記裡連結到這個附件的地方會一起更新。")) + "</p>", T("更改名稱"));
     name = $("#rename-input").value.trim();
     if (!ok || !name || name === oldName) return;
   }
   const t0 = S.tabs.find(x => x.path === path);
   if (t0 && t0.dirty) {                          // unsaved edits are saved first, so nothing is lost
-    if (t0 !== tab()) { toast(T("「") + t0.title + T("」還有沒儲存的修改，先存再改名。")); return; }
+    if (t0 !== tab()) { toast(T("「") + t0.title + T("」還有沒儲存的修改，先儲存再更改名稱。")); return; }
     await saveTab(t0);
     if (t0.dirty) return;                        // the save failed; its message is on the note
   }
+  const release = holdSaves(path);
   try {
     const r = await api("/api/rename", { path, name });
     if (!r.renamed) return;
     lockMoved(path, r.path);
+    if (MOVING) MOVING.to = r.path;               // saves wait until the note on screen has the renamed file's mtime
+    let kept = null;
     for (const t of S.tabs) if (t.path === path) {
       t.path = r.path; t.title = t.kind === "note" ? baseName(r.path) : r.path.split("/").pop();
-      if (t.note) { t.note = Object.assign({}, t.note, { path: r.path }); reloadTab(t); }   // its `title:` may have changed
+      if (!t.note) continue;
+      t.note = Object.assign({}, t.note, { path: r.path });
+      if (t === tab() && t.editing && $("#editor")) kept = t;   // typed in while the rename ran: the editor stays (keepEditing)
+      else reloadTab(t);                                         // its `title:` may have changed
     }
     if (tab() && tab().path === r.path) history.replaceState(Object.assign({}, history.state, { path: r.path }), "", "#" + encodeURIComponent(r.path));
+    if (NX.renamePath) NX.renamePath(path, r.path);   // the pages back and forward lead to the new name too (nav)
+    if (kept) await keepEditing(kept, true);
+    release();
     await refreshTree(); assetsData = null;
-    renderTabbar(); renderView();
+    if (!kept || tab() !== kept) { renderTabbar(); renderView(); }
     const newName = isNote ? baseName(r.path) : r.path.split("/").pop();
-    let msg = T("改名為「") + newName + T("」");
-    if (r.relinked.length) msg += T("，更新了 ") + r.relinked.length + T(" 篇筆記裡的連結");
-    if (r.warnings.includes("processed")) msg += T("。這篇已整理過，Lumen AI 要等 AI 下次整理時才會記下新位置");
+    let msg = T("名稱已更改為「") + newName + T("」");
+    if (r.relinked.length) msg += KL("，{0} 篇筆記裡的連結也一起更新", r.relinked.length);
     toast(msg + T("。"), { label: T("復原"), fn: () => renameFile(r.path, oldName) });
-  } catch (e) { toast(T("沒改成：") + e.message); renderView(); }
+  } catch (e) { toast(T("更改名稱失敗：") + e.message); const t = tab(); if (t && t.path === path && t.editing && $("#editor")) keepEditing(t); else renderView(); }
+  finally { release(); }
 }
 
 // line diff for the version view: common head and tail, then LCS on what's left (bounded)
@@ -1926,14 +2637,14 @@ async function showHistory(path) {
   try { r = await api("/api/history?path=" + encodeURIComponent(path)); } catch (e) { toast(e.message); return; }
   const name = baseName(path);
   if (!r.versions.length) {
-    await dialog(T("「") + name + T("」的版本"), T("<p>還沒有較早的版本。從現在起，每次儲存改動前，Lumen 會先留下前一版（連續寫作時每 10 分鐘最多留一版，每篇最多 100 版），存在筆記庫的隱藏資料夾 <code>.lumen/history/</code>。</p>"), T("好"));
+    await dialog(T("「") + name + T("」的版本"), T("<p>還沒有較早的版本，之後每次儲存都會先留下前一個版本。</p>"), T("關閉"));
     return;
   }
   let cur = "";
   try { cur = (await api("/api/note?path=" + encodeURIComponent(path))).text; } catch (e) {}
   const html = '<div class="hist"><div class="hist-list">' + r.versions.map(v => '<button data-v="' + esc(v.id) + '">' + esc(v.time) + "<span>" + fmtSize(v.size) + "</span></button>").join("") +
-    T('</div><div class="hist-view" id="hist-view"><p class="muted">選左邊一個版本，看它和現在差在哪。</p></div></div>') +
-    T('<p class="d-legend"><span class="d-del">現在有、還原後會拿掉</span> <span class="d-add">這個版本有、還原後會回來</span>　還原前，現在的內容會先留成一版，所以還原也能復原。</p>');
+    T('</div><div class="hist-view" id="hist-view"><p class="muted">選一個版本，看它和現在差在哪。</p></div></div>') +
+    T('<p class="d-legend"><span class="d-del">現在有、還原後會移除</span> <span class="d-add">這個版本有、還原後會回來</span>　還原前，現在的內容會先儲存成一個版本。</p>');
   $("#modal .modal").classList.add("wide");
   let sel = null;
   const p = dialog(T("「") + name + T("」的版本"), html, T("還原這個版本"));
@@ -1951,12 +2662,12 @@ async function showHistory(path) {
   $("#modal .modal").classList.remove("wide"); okb.disabled = false;
   if (!ok || !sel) return;
   const t = S.tabs.find(x => x.path === path);
-  if (t && t.dirty && !(await dialog(T("放棄還沒儲存的修改？"), T("<p>這篇還有沒儲存的修改，還原會蓋掉它們。</p>"), T("還原"), true))) return;
+  if (t && t.dirty && !(await dialog(T("放棄還沒儲存的修改？"), KL("<p>{0}還有沒儲存的修改，還原會取代它們。</p>", thisOne(path)), T("還原"), true))) return;
   try {
     await api("/api/history/restore", { path, id: sel });
     if (t) { t.editing = false; await reloadTab(t); }
     toast(T("還原了 ") + r.versions.find(v => v.id === sel).time + T(" 的版本。"), { label: T("復原"), fn: () => showHistory(path) });
-  } catch (e) { toast(T("沒還原：") + e.message); }
+  } catch (e) { toast(T("還原失敗：") + e.message); }
 }
 
 async function showAgentDiff(id, path) {
@@ -1964,7 +2675,7 @@ async function showAgentDiff(id, path) {
   try { r = await api("/api/agent/diff?id=" + encodeURIComponent(id) + "&path=" + encodeURIComponent(path)); } catch (e) { toast(e.message); return; }
   $("#modal .modal").classList.add("wide");
   await dialog(T("「") + baseName(path) + T("」這次的修改"), '<div class="hist-view">' + (r.old ? diffHtml(r.old, r.new) : '<div class="d-add">' + esc(r.new).replace(/\n/g, "<br>") + "</div>") + "</div>" +
-    T('<p class="d-legend"><span class="d-add">這次加的</span> <span class="d-del">這次拿掉的</span></p>'), T("好"));
+    T('<p class="d-legend"><span class="d-add">這次新增的</span> <span class="d-del">這次移除的</span></p>'), T("關閉"));
   $("#modal .modal").classList.remove("wide");
 }
 
@@ -1977,7 +2688,7 @@ async function showStart(mode) {
   const el = $("#start");
   if (mode === "nokey") {
     el.innerHTML = T('<div class="start-card"><h1>Lumen</h1><p>這個頁面要從 Lumen 的<strong>啟動連結</strong>打開。</p>') +
-      T('<p class="muted">啟動 Lumen 時，終端機會印出一個帶存取碼的網址（<code>http://127.0.0.1:…/?k=…</code>）。用那個網址打開一次，這個瀏覽器之後就記得了。存取碼讓別的網站沒辦法透過瀏覽器讀你的筆記。</p></div>');
+      T('<p class="muted">請用啟動 Lumen 時終端機顯示的網址打開，這個瀏覽器之後會記得。</p></div>');
     el.hidden = false; return;
   }
   let v;
@@ -1985,20 +2696,22 @@ async function showStart(mode) {
   startState = { v, mode: mode || null, path: null };
   el.hidden = false;
   renderStart();
+  const f = el.querySelector(".start-close, .vault-open:not([disabled]), button"); if (f) f.focus({ preventScroll: true });   // the keyboard starts inside it
   if (mode === "open" || mode === "create") browse(mode === "create" ? (v.home + "/Documents") : v.home);
 }
 
 function renderStart() {
   const { v, mode } = startState, el = $("#start");
   const rows = v.vaults.map(x => '<div class="vault-row' + (x.path === v.current ? " current" : "") + '">' +
-    '<button class="vault-open" data-open-vault="' + esc(x.path) + '"' + (x.exists ? "" : " disabled") + '><strong>' + esc(x.name) + "</strong><span>" + esc(tilde(x.path)) + "</span></button>" +
+    '<button class="vault-open" data-open-vault="' + esc(x.path) + '" title="' + esc(x.name + "\n" + tilde(x.path)) + '"' + (x.exists ? "" : " disabled") + '><strong>' + esc(x.name) + "</strong><span>" + esc(tilde(x.path)) + "</span></button>" +
     (x.path === v.current ? T('<span class="chip">正在用</span>') : "") + (x.protected ? T('<span class="chip warn">受保護・唯讀</span>') : "") + (x.exists ? "" : T('<span class="chip warn">找不到資料夾</span>')) +
-    '<button class="ghost" data-forget="' + esc(x.path) + T('" title="從清單拿掉（資料夾本身不動）">×</button></div>')).join("");
+    // the one in use stays on the list; any other: × at the row's end takes it off the list, the folder is not touched (2026-12-09)
+    (x.path === v.current ? "" : '<button type="button" class="vault-x" data-forget="' + esc(x.path) + '" title="' + T("從清單移除（資料夾不動）") + '" aria-label="' + T("從清單移除（資料夾不動）") + '">×</button>') + "</div>").join("");
   el.innerHTML = '<div class="start-card">' + (v.current ? T('<button class="start-close" data-s="close" title="回到筆記">×</button>') : "") +
-    "<h1>" + (v.current ? T("切換筆記庫") : T("歡迎使用 Lumen")) + "</h1>" +
-    T('<p class="muted">筆記庫是電腦上放筆記的資料夾，AI 不會改你的筆記。</p>') +
-    (rows ? T('<div class="group">最近用過') + (v.vaults.some(x => x.path !== v.current) ? T('<button class="link-btn" data-forget-all="1" title="資料夾本身不動">清空清單</button>') : "") + '</div><div class="vault-list">' + rows + "</div>" : "") +
-    '<div class="start-acts"><button data-s="create" class="' + (mode === "create" ? "primary" : "") + T('">＋ 建立新的筆記庫</button><button data-s="open" class="') + (mode === "open" ? "primary" : "") + T('">打開一個資料夾…</button></div>') +
+    "<h1>" + (v.current ? T("切換資料夾") : T("歡迎使用 Lumen")) + "</h1>" +
+    T('<p class="muted">Lumen 用電腦上的一個資料夾來放你的筆記、日記和知識庫；AI 不會更改你的筆記。</p>') +
+    (rows ? T('<div class="group">最近用過') + '</div><div class="vault-list">' + rows + "</div>" : "") +
+    '<div class="start-acts"><button data-s="create" class="' + (mode === "create" ? "primary" : "") + T('">＋ 建立新的資料夾</button><button data-s="open" class="') + (mode === "open" ? "primary" : "") + T('">打開一個資料夾…</button></div>') +
     '<div id="start-pane"></div></div>';
 }
 
@@ -2008,20 +2721,20 @@ async function browse(path) {
   startState.path = b.path;
   const create = startState.mode === "create";
   const pane = $("#start-pane");
-  pane.innerHTML = '<div class="browser"><div class="places">' + b.places.map(p => '<button data-browse="' + esc(p.path) + '" class="' + (p.path === b.path ? "on" : "") + '">' + esc(TS(p.name)) + "</button>").join("") + "</div>" +
-    '<div class="crumbs">' + (b.parent ? '<button data-browse="' + esc(b.parent) + T('" title="上一層">↑</button>') : "") + '<span>' + esc(tilde(b.path)) + "</span>" + (b.vault ? T('<span class="chip">筆記庫</span>') : "") + "</div>" +
-    '<div class="folders">' + (b.folders.length ? b.folders.map(f => '<button data-browse="' + esc(f.path) + '"><span>📁 ' + esc(f.name) + "</span>" + (f.vault ? T('<span class="chip">筆記庫</span>') : "") + "</button>").join("") : T('<p class="muted">（沒有子資料夾）</p>')) + "</div>" +
+  pane.innerHTML = '<div class="browser"><div class="places">' + b.places.map(p => '<button data-browse="' + esc(p.path) + '" class="' + (p.path === b.path ? "on" : "") + '">' + esc(p.name) + "</button>").join("") + "</div>" +
+    '<div class="crumbs">' + (b.parent ? '<button data-browse="' + esc(b.parent) + T('" title="上一層">←</button>') : "") + '<span>' + esc(tilde(b.path)) + "</span>" + (b.vault ? T('<span class="chip">Lumen 使用過的資料夾</span>') : "") + "</div>" +
+    '<div class="folders">' + (b.folders.length ? b.folders.map(f => '<button data-browse="' + esc(f.path) + '"><span>📁 ' + esc(f.sys ? TS(f.name) : f.name) + "</span>" + (f.vault ? T('<span class="chip">Lumen 使用過的資料夾</span>') : "") + "</button>").join("") : T('<p class="muted">沒有子資料夾</p>')) + "</div>" +
     '<div class="browse-acts">' + (create
-      ? T('<label>名字 <input id="new-vault-name" class="dialog-input" placeholder="例如：我的筆記"></label><button class="primary" data-s="do-create">在「') + esc(b.name) + T('」裡建立</button>')
-      : b.root ? T('<span class="muted small">選一個放筆記的資料夾（不能是整個個人資料夾）</span>')
+      ? T('<label>名稱 <input id="new-vault-name" class="dialog-input" placeholder="例如：讀書筆記"></label><button class="primary" data-s="do-create">在「') + esc(b.name) + T('」裡建立</button>')
+      : b.root ? T('<span class="muted small">選一個放筆記的資料夾，不能是整個個人資料夾</span>')
         : T('<button class="primary" data-s="do-open">打開「') + esc(b.name) + T("」</button>")) + "</div></div>" +
     '<p class="muted small">' + (create ? T("會建立一個新資料夾。")
-      : T("打開既有的資料夾，不會改動裡面的檔案；AI 整理的頁只寫在 <code>wiki</code> 資料夾。")) + "</p>";
+      : T("打開既有的資料夾，不會改動裡面的檔案；AI 整理的頁面只寫在知識庫的資料夾。")) + "</p>";
   if (create) $("#new-vault-name").focus();
 }
 
 async function switchVault(action, body) {
-  if (S.tabs.some(t => t.dirty) && !(await dialog(T("還有沒儲存的修改"), T("<p>切換筆記庫會關掉所有分頁，沒儲存的修改會不見。</p>"), T("切換"), true))) return;
+  if (S.tabs.some(t => t.dirty) && !(await dialog(T("還有沒儲存的修改"), T("<p>切換資料夾會關掉所有分頁，沒儲存的修改會被刪除。</p>"), T("切換"), true))) return;
   try {
     await api(action, body);
     S.tabs.forEach(t => (t.dirty = false));
@@ -2033,8 +2746,13 @@ async function switchVault(action, body) {
 $("#start").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.openVault) return switchVault("/api/vault/open", { path: b.dataset.openVault });
-  if (b.dataset.forgetAll) { await api("/api/vault/forget", { all: true }); startState.v = await api("/api/vaults"); renderStart(); return; }
-  if (b.dataset.forget) { await api("/api/vault/forget", { path: b.dataset.forget }); startState.v = await api("/api/vaults"); renderStart(); return; }
+  if (b.dataset.forget) {                         // the keyboard stays in the list: on the next row's ×, else the one before, else the list
+    const xs = [...$("#start").querySelectorAll("[data-forget]")], i = xs.indexOf(b), kb = document.activeElement === b;
+    try { await api("/api/vault/forget", { path: b.dataset.forget }); startState.v = await api("/api/vaults"); } catch (err) { toast(err.message); return; }
+    renderStart();
+    if (kb) { const n = $("#start").querySelectorAll("[data-forget]"), f = n[Math.min(i, n.length - 1)] || $("#start .vault-open:not([disabled])"); if (f) f.focus({ preventScroll: true }); }
+    return;
+  }
   if (b.dataset.browse) return browse(b.dataset.browse);
   const s = b.dataset.s;
   if (s === "close") { $("#start").hidden = true; return; }
@@ -2048,7 +2766,6 @@ $("#start").addEventListener("click", async e => {
 });
 $("#start").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "new-vault-name" && !e.isComposing) $("#start [data-s=do-create]").click();
-  if (e.key === "Escape" && startState && startState.v.current) $("#start").hidden = true;
 });
 
 $("#brand").addEventListener("click", async e => {
@@ -2063,8 +2780,8 @@ $("#brand").addEventListener("click", async e => {
   const dup = name => shown.filter(x => x.name === name).length > 1;
   const where = x => x.path.split("/").slice(-2, -1)[0] || "";
   const items = shown.map(x => ({ label: (x.path === v.current ? "✓ " : T("　 ")) + x.name + (dup(x.name) ? "（" + where(x) + "）" : ""),
-    fn: () => x.path !== v.current && switchVault("/api/vault/open", { path: x.path }) }));
-  items.push({ label: T("　 ") + T("其他筆記庫…"), fn: () => showStart() }, null,
+    fn: () => x.path !== v.current && switchVault("/api/vault/open", { path: x.path }), x: x.path !== v.current ? () => forgetVault(x) : null }));
+  items.push({ label: T("　 ") + T("其他資料夾…"), fn: () => showStart() }, null,
     { label: T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
   showMenu(r.right + 6, r.top, items, [r.right, r.top + r.height / 2], false, $("#brand"));   // the vault sits in the rail: the menu opens beside it
 });
@@ -2079,20 +2796,25 @@ const AI = { turns: [], ctx: undefined, attach: [], id: null, saved: "", list: n
 
 // ---------- conversations are kept in the vault (.lumen/chats), so a refresh or a restart brings them back.
 // A turn is saved once it has finished; what was sent with it isn't (only the question, answer and pages used).
+// A question is saved as soon as it is asked (2026-12-09 QA: a reload before the answer lost both): its answer is read
+// again after a reload if it is still being written (openChat), else it shows as stopped.
 const TURN_END = ["done", "error", "stopped", "cancelled"];
 const lastChatKey = () => "ai-last:" + (S.tree ? S.tree.vault_path : "");
-let chatTimer = 0;
+const chatTimer = new Map();   // one waiting save per conversation: saving one never cancels another (each conversation is a tab)
 function saveChat() {
   if (!S.tree || S.tree.read_only) return;
-  const turns = AI.turns.filter(t => TURN_END.includes(t.status)).map(t => { const c = Object.assign({}, t); delete c.live; return c; });
+  const turns = AI.turns.filter(t => TURN_END.includes(t.status) || (t.kind !== "agent" && t.q)).map(t => {
+    if (!TURN_END.includes(t.status)) return { q: t.q, ctx: t.ctx, attach: t.attach, guide: t.guide, id: t.id, status: t.status === "writing" && t.id ? "writing" : "stopped" };   // still on its way: the question, and where to read the answer
+    const c = Object.assign({}, t); delete c.live; delete c.readOpen; return c; });
   if (!turns.length) return;
   if (!AI.id) AI.id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
   const sig = AI.id + JSON.stringify(turns);
   if (sig === AI.saved) return;
-  clearTimeout(chatTimer);
-  chatTimer = setTimeout(() => {
-    api("/api/chat/save", { id: AI.id, turns }).then(() => { AI.saved = sig; store.set(lastChatKey(), AI.id); }).catch(() => {});
-  }, 400);
+  const id = AI.id, first = !AI.saved;               // taken now: by the time it is written another conversation may be on screen; a new one is written at once
+  clearTimeout(chatTimer.get(id));
+  chatTimer.set(id, setTimeout(() => {
+    api("/api/chat/save", { id, turns }).then(() => { if (AI.id === id) AI.saved = sig; store.set(lastChatKey(), id); }).catch(() => {});
+  }, first ? 0 : 400));
 }
 async function openChat(id) {
   try {
@@ -2101,6 +2823,7 @@ async function openChat(id) {
     AI.turns = (c.turns || []).map(t => Object.assign(t, { restored: true }));
     AI.id = id; AI.saved = id + JSON.stringify(c.turns); AI.list = null; AI.ctx = undefined; AI.attach = [];
     store.set(lastChatKey(), id);
+    AI.turns.forEach(t => { if (t.kind !== "agent" && !TURN_END.includes(t.status)) { if (t.status === "writing" && t.id) pollAsk(t, true); else t.status = "stopped"; } });   // asked before a reload: the answer still being written goes on showing
   } catch (e) { store.set(lastChatKey(), null); }
   renderAI();
 }
@@ -2109,13 +2832,13 @@ async function showChats() {
   renderAI();
 }
 function chatListHtml() {
-  if (!AI.list.length) return T('<p class="muted pad">還沒有存下來的對話。</p>');
+  if (!AI.list.length) return T('<p class="muted pad">還沒有儲存下來的對話。</p>');
   const when = x => new Date(x * 1000).toLocaleString(document.documentElement.lang || "zh-Hant", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return '<div class="chat-list">' + AI.list.map(c => '<div class="chat-row' + (c.id === AI.id ? " on" : "") + '"><button class="chat-open" data-chat="' + esc(c.id) + '"><span class="chat-t">' +
     esc(c.title || T("（沒有標題）")) + '</span><span class="muted small">' + when(c.updated) + "</span></button>" +
-    '<button class="ghost chat-del" data-chat-del="' + esc(c.id) + T('" title="刪除這段對話（移到垃圾桶，可復原）">×</button></div>')).join("") + "</div>";
+    '<button class="ghost chat-del" data-chat-del="' + esc(c.id) + T('" title="把這段對話移到垃圾桶">×</button></div>')).join("") + "</div>";
 }
-const CLAUDE_MODELS = [["auto", T("Claude Code：自動（Jev 選）")], ["haiku", T("Claude Haiku：快、省")], ["sonnet", T("Claude Sonnet：一般")], ["opus", T("Claude Opus：深入、耗額度")], ["fable", T("Claude Fable：最強、最耗額度")]];
+const CLAUDE_MODELS = [["auto", T("Claude Code：自動（Jev 選）")], ["haiku", T("Claude Haiku：快、省")], ["sonnet", T("Claude Sonnet：一般")], ["opus", T("Claude Opus：仔細、耗額度")], ["fable", T("Claude Fable：最強、最耗額度")]];
 const GPT_TIER = { fast: T("快、省"), balanced: T("一般"), strong: T("最強、最耗額度") };
 let GPT_MODELS = [];          // the models the user's ChatGPT plan offers, from its catalogue (costs no usage)
 const isGpt = m => String(m || "").startsWith("chatgpt");
@@ -2127,7 +2850,7 @@ function setConn(st) {
   if (was !== CONN.known + "," + CONN.claude + "," + CONN.chatgpt + "," + CONN.fable + "," + CONN.extra && $("#ai-model")) renderAI();
 }
 function aiModels() {
-  const gpt = [["chatgpt", T("ChatGPT：自動（Jev 選）")]].concat(GPT_MODELS.map(m =>
+  const gpt = (jevUsable() ? [["chatgpt", T("ChatGPT：自動（Jev 選）")]] : []).concat(GPT_MODELS.map(m =>
     ["chatgpt:" + m.slug, "ChatGPT " + m.name + T("：") + GPT_TIER[m.tier] + (m.legacy ? T("（舊版）") : "")]));
   if (CONN.known && !CONN.claude && !CONN.chatgpt) return [[aiModel(), T("還沒連接 AI")]];
   const all = (!CONN.known || CONN.claude ? claudeModels() : []).concat(!CONN.known || CONN.chatgpt ? gpt : []);
@@ -2135,20 +2858,27 @@ function aiModels() {
   return all;
 }
 // Fable is listed only for a plan that can use it, as ChatGPT's models are listed from the plan's own catalogue
-const usableModel = () => aiModel() === "fable" && !CONN.fable ? "auto" : aiModel();      // a saved Fable the plan can't use is 自動
-const claudeModels = () => CLAUDE_MODELS.filter(([v]) => v !== "fable" || CONN.fable).map(([v, l]) => [v, v === "fable" && CONN.extra ? T("Claude Fable：最強、可能另外收費") : l]);
+const usableModel = () => aiModel() === "fable" && !CONN.fable ? (jevUsable() ? "auto" : "sonnet") : aiModel();      // a saved Fable the plan can't use is 自動 (without Jev: Sonnet)
+const claudeModels = () => CLAUDE_MODELS.filter(([v]) => (v !== "fable" || CONN.fable) && (v !== "auto" || jevUsable())).map(([v, l]) => [v, v === "fable" && CONN.extra ? T("Claude Fable：最強、可能另外收費") : l]);
 async function loadGptModels() {
   try { GPT_MODELS = (await api("/api/connect/chatgpt/models")).list || []; } catch (e) { GPT_MODELS = []; }
   if ($("#ai-model")) renderAI();
 }
 const AI_EFFORTS = [["auto", T("思考：自動")], ["low", T("思考：少")], ["medium", T("思考：一般")], ["high", T("思考：仔細")]];
-const EFFORT_NAME = { low: T("想得少"), medium: T("一般"), high: T("想得仔細") };
 function pref(k) { try { return localStorage.getItem("lumen." + k) || localStorage.getItem("notesapp." + k) || "auto"; } catch (e) { return "auto"; } }
 function setPref(k, v) { try { localStorage.setItem("lumen." + k, v); } catch (e) {} }
 const JNAMES = { jev: "Jev", claude: "Claude Code", chatgpt: "ChatGPT" }, JANY = () => Object.keys(JNAMES).filter(JSHARE);
-const JSAY = () => { const on = JANY().map(k => JNAMES[k]); return on.length ? KL("{0} 可以看今天的日記。", on.join(T("、"))) : T("日記只留在這台電腦。"); };
+const JSAY = () => { const on = JANY().map(k => JNAMES[k]); return on.length ? KL("今天的日記會提供給 {0}。", on.join(T("、"))) : T("日記只留在這台電腦。"); };
 const JSHARE = k => !!(S.tree && S.tree.journal_share && S.tree.journal_share[k]);   // who the user lets see the journal
-const aiModel = () => pref("aiModel"), aiEffort = () => pref("aiEffort");
+// Without Jev nothing picks for you: no 自動 in the menus, and a saved 自動 shows as the model and thinking you last picked
+// yourself, else Sonnet at 一般, as an ordinary choice (2026-12-10, the user). With Jev again, 自動 is back as it was.
+const lastPick = (k, ok, dflt) => { const v = pref(k); return v !== "auto" && ok(v) ? v : dflt; };
+const aiModel = () => { const m = pref("aiModel"); if (jevUsable() || (m !== "auto" && m !== "chatgpt")) return m;
+  if (m === "auto") return lastPick("aiModelLast", v => CLAUDE_MODELS.some(([x]) => x === v && x !== "auto") && (v !== "fable" || CONN.fable), "sonnet");
+  const g = GPT_MODELS.find(x => x.tier === "balanced") || GPT_MODELS[0];
+  return lastPick("aiModelLastGpt", v => isGpt(v) && v !== "chatgpt" && (!GPT_MODELS.length || GPT_MODELS.some(x => "chatgpt:" + x.slug === v)), g ? "chatgpt:" + g.slug : m); };
+const aiEffort = () => { const e = pref("aiEffort"); return jevUsable() || e !== "auto" ? e : lastPick("aiEffortLast", v => AI_EFFORTS.some(([x]) => x === v), "medium"); };
+const aiEfforts = () => AI_EFFORTS.filter(([v]) => v !== "auto" || jevUsable());
 S.rtab = "note";
 
 function questionLike(raw) {
@@ -2170,35 +2900,55 @@ document.querySelector(".rtabs").addEventListener("click", e => { const b = e.ta
 function aiContext() {
   if (AI.ctx === null) return null;
   const t = tab();
-  if (!t || t.kind !== "note" || !t.note) return null;
-  return { path: t.path, title: t.title, private: !!t.note.private };
+  const c = AI.ctx && AI.ctx.path ? AI.ctx           // picked from the suggestions under the box (2026-12-04), or set by 問 AI on a page
+    : t && t.kind === "note" && t.note ? { path: t.path, title: t.title, private: !!t.note.private } : null;
+  // a day of the journal, however it became the background (its 問 AI, the search box): marked, so askAI sends it when
+  // 日記給誰看 lets that AI see it, and keeps what was said about it out of later questions (2026-12-09, the user)
+  return c && c.private && !c.journal && inJournal(c.path) ? Object.assign({}, c, { journal: true }) : c;
 }
+// the journal as the background goes to the AI the question goes to only when 日記給誰看 lets that one see it
+const jSees = (ctx, model) => !!ctx && !!ctx.journal && JSHARE(isGpt(model || usableModel()) ? "chatgpt" : "claude");
 
 // a Fable run was refused: ask again whether this plan can use it (the server remembers a refusal)
 async function refreshFable() { try { setConn(await api("/api/connect/status")); } catch (e) {} }
-// opt (from a suggested model): the model for this question only, with the same background and files as before
-async function askAI(q, opt) {
+// opt (from a suggested model): the model for this question only, with the same background and files as before;
+// find: what the knowledge base is searched for, when not the question itself (請 AI 看看這段: NX.readFind)
+// opt.guide ({ids, lang, page}, guide.js): asked from the 使用說明 with its passages only, never a note (server.py api_guide_ask);
+// it opens a new conversation and is answered there like any other question (2026-12-12, the user: not inside the guide page)
+// a question typed in the conversation: in one the guide began, the guide answers it again (guide.js askMore; the user, 2026-12-12)
+function askInChat(q) {
+  const g = AI.turns.length && AI.turns[0].guide;
+  if (g && window.NX && NX.guide && NX.guide.askMore && String(q || "").trim()) { $("#ai-input").value = ""; return NX.guide.askMore(String(q).trim(), [...AI.turns].reverse().find(t => t.guide).guide); }
+  return askAI(q);
+}
+async function askAI(q, opt, find) {
   q = String(q || "").trim();
   if (!q) return;
-  if (!opt) { input.value = ""; quick.hidden = true; input.blur(); }
+  const g = opt && opt.guide;
+  if (!opt || g) { input.value = ""; quick.hidden = true; input.blur(); }
   if ($("#ai-input") && !opt) $("#ai-input").value = "";
+  if (g && !g.more) NX.askFresh = true;              // a conversation of its own (one.js showRight); the next question in it stays there
   showRight("ai");
   AI.list = null;
-  const turn = { q, ctx: opt ? opt.ctx : aiContext(), attach: opt ? opt.attach : AI.attach.slice(), status: "finding", sources: [], text: "" };
+  const turn = { q, ctx: opt ? opt.ctx : aiContext(), attach: opt ? opt.attach : AI.attach.slice(), find, guide: g || undefined, status: g ? "asking" : "finding", sources: [], text: "" };
   AI.turns.push(turn); renderAI();
-  const jev = jevUsable();
-  let r = jev ? JEV_CACHE.get(jevKey(q)) : null;
-  try { if (!r || r.error) r = await api("/api/search?q=" + encodeURIComponent(q) + (jev ? "" : "&mode=bm25")); }
-  catch (e) { r = { mode: "bm25", results: [], error: e.message }; }
-  if (turn.early) return;
-  turn.mode = r.mode; turn.searchError = r.error; turn.sources = (r.results || []).slice(0, 8);
-  turn.status = "asking"; renderAI();
+  if (!g) {
+    const jev = jevUsable();
+    const fq = String(find || q);
+    let r = jev ? JEV_CACHE.get(jevKey(fq)) : null;
+    try { if (!r || r.error) r = await api("/api/search?q=" + encodeURIComponent(fq) + (jev ? "" : "&mode=bm25")); }
+    catch (e) { r = { mode: "bm25", results: [], error: e.message }; }
+    if (turn.early) return;
+    turn.mode = r.mode; turn.searchError = r.error; turn.sources = (r.results || []).filter(x => !x.bm25).slice(0, 8);   // the AI gets Jev's pages only, as before (2026-12-13: the search now leaves out those at 0.2 or below, and the keyword rows after them must not move up into their place)
+    turn.status = "asking"; renderAI();
+  }
   // what was said about the journal stays in that one question: it never goes along with a later one, to anyone
-  const seesJ = !!turn.ctx && turn.ctx.journal && JSHARE(isGpt(opt ? opt.model : usableModel()) ? "chatgpt" : "claude");
+  const seesJ = turn.jSent = jSees(turn.ctx, opt && opt.model);
   const history = AI.turns.filter(t => t !== turn && t.status === "done" && !(t.ctx && t.ctx.journal)).map(t => ({ q: t.q, a: t.text }));
   try {
-    const pick = opt ? opt.model : usableModel(), gpt = isGpt(pick);
-    const a = await api("/api/ai/ask", { q, context: turn.ctx && (!turn.ctx.private || seesJ) ? turn.ctx.path : null, journal: seesJ, attach: turn.attach.map(x => x.path),
+    const pick = opt && opt.model || usableModel(), gpt = isGpt(pick);
+    const a = g ? await api("/api/guide/ask", { q, ids: g.ids, lang: g.lang, page: g.page, provider: gpt ? "chatgpt" : "claude", model: pick, effort: aiEffort(), jev: !!jevUsable() })
+      : await api("/api/ai/ask", { q, context: turn.ctx && (!turn.ctx.private || seesJ) ? turn.ctx.path : null, journal: seesJ, attach: turn.attach.map(x => x.path),
       sources: turn.sources.map(x => x.path), history, provider: gpt ? "chatgpt" : "claude",
       model: pick, effort: aiEffort(), jev: !!jevUsable() });
     Object.assign(turn, { id: a.id, used: a.used, ctxUsed: a.context, attUsed: a.attached || [], choice: a.choice, status: "writing" });
@@ -2209,18 +2959,21 @@ async function askAI(q, opt) {
   }
   if (turn.early) { turn.status = "stopped"; stopTurn(turn); return renderAI(); }
   renderAI();
+  return pollAsk(turn);
+}
+async function pollAsk(turn, again) {                // again: read back after a reload; an answer the server no longer has shows as stopped
   let miss = 0;
   while (turn.status === "writing") {
     await new Promise(res => setTimeout(res, 250));
     let p;
     try { p = await api("/api/ai/poll?id=" + turn.id); miss = 0; }
-    catch (e) { if (!(e.data) && ++miss < 20) continue; turn.status = "error"; turn.error = e.message; break; }
+    catch (e) { if (!(e.data) && ++miss < 20) continue; if (again) turn.status = "stopped"; else { turn.status = "error"; turn.error = e.message; } break; }
     const changed = p.text !== turn.text || p.status !== "running";
     if (p.model !== turn.model || p.why !== turn.why || p.retried !== turn.retried || !!p.held !== !!turn.held) Object.assign(turn, { model: p.model, effort: p.effort, why: p.why, retried: p.retried, held: p.held }), renderAI();
     turn.suggest = p.suggest || null;
-    turn.text = p.text; turn.seconds = p.seconds; turn.tokens = p.tokens; turn.quota = p.quota;
+    turn.text = p.text; turn.seconds = p.seconds; turn.resets = p.resets;
     if (p.status !== "running") { turn.status = p.status; turn.error = p.error; if (p.status === "error" && p.model === "fable") refreshFable(); }
-    if (changed) renderAI();
+    if (changed) p.status === "running" ? patchTurn(turn) : renderAI();
   }
   renderAI();
 }
@@ -2228,14 +2981,15 @@ async function askAI(q, opt) {
 // ------------------------------------------------------------ the wiki agent (plan → your OK → act → undo)
 const AGENT_STEPS = 6;
 async function startAgent(task, extra) {
-  if (S.tree.read_only) return toast(T("這個筆記庫只能看，不能改。"));
+  if (S.tree.read_only) return toast(S.tree.protected ? T("這個資料夾受保護：筆記、日記和知識庫都只能讀取，不能修改。") : T("這個資料夾現在是唯讀模式，只能讀取，不能修改。"));
   showRight("ai");
   const m = usableModel(), e = aiEffort(), gpt = isGpt(m);
   AI.list = null;
-  const turn = { kind: "agent", task, status: "starting", steps: [] };
+  const turn = { kind: "agent", task, key: extra && extra.key, status: "starting", steps: [] };
   AI.turns.push(turn); renderAI();
-  const body = Object.assign({ task, provider: gpt ? "chatgpt" : "claude", model: gpt ? m : m === "auto" ? null : m,
-    effort: e === "auto" ? null : e, jev: !!jevUsable(), ui_lang: LANG }, extra);
+  // 自動（Jev 選）: Jev picks for the job too (2026-12-10, the user); where Jev may not see it, the model and thinking you last picked
+  const body = Object.assign({ task, provider: gpt ? "chatgpt" : "claude", model: m, effort: e, jev: !!jevUsable(), ui_lang: LANG,
+    last_model: pref(gpt ? "aiModelLastGpt" : "aiModelLast"), last_effort: pref("aiEffortLast") }, extra);
   try { const r = await api("/api/agent/start", body); turn.id = r.id; }
   catch (err) {
     if (err.data && err.data.running) resumeAgent(err.data.running);
@@ -2249,9 +3003,9 @@ async function startAgent(task, extra) {
 function stopTurn(t) {
   t.stopping = true;
   api(t.kind === "agent" ? "/api/agent/stop" : "/api/ai/stop", { id: t.id })
-    .catch(err => { t.stopping = false; toast(T("停止不了：") + err.message); renderAI(); });
+    .catch(err => { t.stopping = false; toast(T("停止失敗：") + err.message); renderAI(); });
 }
-const stopBtn = (attr, t) => '<div class="ai-acts"><button ' + attr + '="' + esc(t.id) + '"' + (t.stopping ? " disabled" : "") + ">" + (t.stopping ? T("停止中…") : T("停止")) + "</button></div>";
+const stopBtn = (attr, t) => '<div class="ai-acts"><button ' + attr + '="' + esc(t.id) + '"' + (t.stopping ? " disabled" : "") + ">" + (t.stopping ? T("正在停止…") : T("停止")) + "</button></div>";
 function leave(t) {
   if (t.kind === "agent") return;
   if (t.status === "writing") stopTurn(t); else if (t.status === "finding" || t.status === "asking") { t.early = true; t.status = "stopped"; }
@@ -2269,8 +3023,8 @@ async function pollAgent(turn) {
     try { p = await api("/api/agent/poll?id=" + turn.id); miss = 0; }
     catch (e) { if (!(e.data) && ++miss < 10) { await new Promise(res => setTimeout(res, 1000)); continue; } turn.status = "error"; turn.error = e.message; break; }   // a hiccup: the run goes on, so its stop button stays
     Object.assign(turn, p);
-    const sig = p.status + p.steps.length + (p.live || "").length;
-    if (sig !== last) { last = sig; renderAI(); }
+    const sig = p.status + p.steps.length + (p.live || "").length, st = p.status + "|" + !!p.plan;
+    if (sig !== last) { last = sig; if (st === turn._st) patchTurn(turn); else { turn._st = st; renderAI(); } }   // progress inside a stage: only this job is redrawn (scrolling is never cut); a new stage redraws all
     if (!["planning", "acting"].includes(p.status)) break;
     await new Promise(res => setTimeout(res, 1000));
   }
@@ -2278,129 +3032,179 @@ async function pollAgent(turn) {
   if (turn.status === "error" && turn.model === "fable") refreshFable();
   if (turn.status === "done") { await refreshTree(); await syncPanel(); }
 }
-const KIND = { created: T("新"), changed: T("改"), deleted: T("刪") };
+const KIND = { created: T('<span class="ag-k created">新增</span>'), changed: T('<span class="ag-k changed">更改</span>'), deleted: T('<span class="ag-k deleted">刪除</span>') };
 function stepsHtml(t, phase) {
   const st = t.steps.filter(x => x.phase === phase);
   if (!st.length) return "";
-  const secs = x => x.secs >= 1 ? '<span class="muted"> · ' + (x.secs >= 90 ? Math.round(x.secs / 60) + T(" 分") : Math.round(x.secs) + T(" 秒")) + "</span>" : "";
-  const row = x => '<div class="ag-step' + (x.ok === false ? " bad" : "") + '">' + (x.ok === false ? "✗ " : x.ok ? "· " : "… ") + esc(TS(x.what)) + secs(x) + "</div>";
+  const row = x => '<div class="ag-step' + (x.ok === false ? " bad" : "") + '">' + (x.ok === false ? "✗ " : x.ok ? "· " : "… ") + esc(TS(x.what)) + "</div>";
   const live = (phase === "plan" ? t.status === "planning" : t.status === "acting");
   if (live) return '<div class="ag-steps">' + st.slice(-AGENT_STEPS).map(row).join("") + "</div>";
-  return '<details class="ag-steps"><summary>' + (phase === "plan" ? T("讀了、查了 ") : T("做了 ")) + st.length + T(" 步</summary>") + st.map(row).join("") + "</details>";
+  return '<details class="ag-steps"><summary>' + (phase === "plan" ? T("閱讀和搜尋的步驟") : T("做過的步驟")) + "</summary>" + st.map(row).join("") + "</details>";
 }
-function planHtml(plan) {
-  if (!plan) return T('<div class="banner">AI 沒有照格式列出計畫。讀上面它寫的內容，再決定要不要繼續。</div>');
+function planHtml(plan, task) {
+  if (!plan) return T('<div class="banner">AI 沒有照格式列出計畫。閱讀上面它寫的內容，再決定要不要繼續。</div>');
   const li = xs => xs.map(x => "<li>" + x + "</li>").join("");
   let h = '<div class="ag-plan"><div class="ag-sum">' + esc(plan.summary || "") + "</div>";
-  if ((plan.takeaways || []).length) h += T("<h4>這篇的重點</h4><ul>") + li(plan.takeaways.map(esc)) + "</ul>";
-  if ((plan.create || []).length) h += T("<h4>新增 ") + plan.create.length + T(" 頁</h4><ul>") + li(plan.create.map(x => md("[[" + x.page + "]]").replace(/^<p>|<\/p>$/g, "") +  ' <span class="muted">' + esc(TYPE_ZH[x.type] || x.type || "") + "</span><div class=\"muted\">" + esc(x.why || "") + "</div>")) + "</ul>";
-  if ((plan.update || []).length) h += T("<h4>更新 ") + plan.update.length + T(" 頁</h4><ul>") + li(plan.update.map(x => md("[[" + x.page + "]]").replace(/^<p>|<\/p>$/g, "") + '<div class="muted">' + esc(x.why || "") + "</div>")) + "</ul>";
+  if ((plan.takeaways || []).length) h += (task === "contradiction" ? "<h4>" + T("兩邊的說法") + "</h4><ul>" : T("<h4>這篇筆記的重點</h4><ul>")) + li(plan.takeaways.map(esc)) + "</ul>";
+  if ((plan.create || []).length) h += KL("<h4>新增 {0} 個頁面</h4><ul>", plan.create.length) + li(plan.create.map(x => md("[[" + x.page + "]]").replace(/^<p>|<\/p>$/g, "") +  ' <span class="muted">' + esc(TYPE_ZH[x.type] || x.type || "") + "</span><div class=\"muted\">" + esc(x.why || "") + "</div>")) + "</ul>";
+  if ((plan.update || []).length) h += KL("<h4>更新 {0} 個頁面</h4><ul>", plan.update.length) + li(plan.update.map(x => md("[[" + x.page + "]]").replace(/^<p>|<\/p>$/g, "") + '<div class="muted">' + esc(x.why || "") + "</div>")) + "</ul>";
   if (plan.notes) h += T('<h4>其他說明</h4><p class="muted">') + esc(plan.notes) + "</p>";
   return h + "</div>";
 }
 const AG_SEEN = new Map();   // turn id → status last rendered; a new stage (plan ready, done) enters once
 const AG_ENTER = new Map();  // turn id → time the entrance started: renders in the same moment (pollAgent renders twice) keep it
 function agentHtml(t) {
-  const name = { ingest: T("整理筆記"), analysis: T("存進 Lumen AI"), lint: T("檢查 Lumen AI") }[t.task] || T("工作");
-  let h = '<div class="ai-turn ag"><div class="ai-q">✦ ' + esc(TS(t.label) || name) + "</div>";
+  const name = { ingest: T("整理筆記"), analysis: T("儲存進知識庫"), lint: T("檢查知識庫"), contradiction: T("記錄衝突") }[t.task] || T("工作");
+  let h = '<div class="ai-turn ag"><div class="ai-q">' + esc(TS(t.label) || name) + "</div>";
   const prev = AG_SEEN.get(t.id); AG_SEEN.set(t.id, t.status);
   if (prev !== undefined && prev !== t.status && (t.status === "waiting" || t.status === "done")) AG_ENTER.set(t.id, performance.now());
   const enter = performance.now() - (AG_ENTER.get(t.id) || -1e9) < 32;   // within one frame of the stage change; later re-renders don't replay it
   const open = () => '<div class="ag-stage' + (enter ? " ag-enter" : "") + '">';
-  if (t.model) h += '<div class="ai-ctxline">' + esc(cap(t.model)) + T("，") + esc(EFFORT_NAME[t.effort] || t.effort) + (t.jev ? T(" · Jev 開") : T(" · Jev 關")) + "</div>";
   h += '<div class="ai-a">';
-  if (t.status === "starting") h += T('<div class="muted"><span class="spin"></span> 準備…</div>');
-  if (t.status === "planning") h += T('<div class="muted"><span class="spin"></span> AI 正在讀這篇，規劃怎麼整理…</div>');
+  if (t.status === "starting") h += T('<div class="muted"><span class="spin"></span> 正在準備…</div>');
+  const rec = t.task === "contradiction";   // 記下矛盾: its own words, not an ingest's (2026-12-09)
+  if (t.status === "planning") h += rec ? '<div class="muted"><span class="spin"></span> ' + T("AI 正在閱讀兩邊的說法…") + "</div>" : T('<div class="muted"><span class="spin"></span> AI 正在閱讀這篇筆記，規劃怎麼整理…</div>');
   h += stepsHtml(t, "plan");
   let s1 = h.length;
   if (t.message) h += md(t.message);
-  if (t.plan !== undefined && t.status !== "planning" && t.status !== "starting" && t.task && (t.message || t.plan)) h += planHtml(t.plan);
-  if (t.status === "waiting") h += T('<p class="note-line">上面是 AI 打算怎麼做，還沒動手。想改的話寫在下面，不寫也可以。</p><textarea class="ag-note" rows="2" placeholder="例如：不要新增 X 頁；整篇都讀"></textarea>') +
-    '<div class="ai-acts"><button class="primary" data-ag-go="' + esc(t.id) + T('">開始整理</button><button data-ag-cancel="') + esc(t.id) + T('">取消</button></div>') +
-    T('<p class="muted small">AI 只改 Lumen AI 的頁，不滿意可以全部復原。</p>');
+  if (t.plan !== undefined && t.status !== "planning" && t.status !== "starting" && t.task && (t.message || t.plan)) h += planHtml(t.plan, t.task);
+  if (t.status === "waiting") h += T('<p class="note-line">這是 AI 的計畫，還沒更改任何檔案，想調整就在輸入框寫下來。</p><textarea class="ag-note" rows="2" placeholder="例如：不要新增「X」頁面；整篇筆記都要閱讀"></textarea>') +
+    '<div class="ai-acts"><button class="primary" data-ag-go="' + esc(t.id) + (rec ? '">' + T("記錄下來") + '</button><button data-ag-cancel="' : T('">開始整理</button><button data-ag-cancel="')) + esc(t.id) + T('">取消</button></div>') +
+    T('<p class="muted small">AI 只更改知識庫的頁面，不滿意可以全部復原。</p>');
   if (t.status === "waiting") h = h.slice(0, s1) + open() + h.slice(s1) + "</div>";
-  if (t.status === "acting") h += T('<div class="muted"><span class="spin"></span> AI 正在寫摘要、補進相關的頁…</div>');
+  if (t.status === "acting") h += rec ? '<div class="muted"><span class="spin"></span> ' + T("AI 正在把衝突記錄到頁面上…") + "</div>" : T('<div class="muted"><span class="spin"></span> AI 正在寫摘要、補進相關的頁面…</div>');
   h += stepsHtml(t, "act");
   if (t.status === "acting" && t.live) h += '<div class="muted small">' + esc(t.live.slice(-200)) + "</div>";
   let s2 = h.length;
   if (t.status === "done" || ((t.status === "stopped" || t.status === "error") && (t.changes || []).length)) {
     if (t.report && t.status === "done") h += md(t.report);
     const ch = t.changes || [];
-    h += '<div class="ag-changes"><h4>' + (ch.length ? T("改了 ") + ch.length + T(" 個檔案") : T("沒有改任何檔案")) + (t.undone ? T("（已全部復原）") : "") + "</h4>" +
-      ch.map(c => '<div class="ag-ch"><span class="ag-k ' + c.kind + '">' + KIND[c.kind] + "</span>" + '<a class="wl" data-path="' + esc(c.path) + '">' + esc(c.path.replace(/^wiki\//, "").replace(/\.md$/, "")) + "</a>" +
+    h += '<div class="ag-changes"><h4>' + (ch.length ? KL("更改了 {0} 個檔案", ch.length) : T("沒有更改任何檔案")) + (t.undone ? T("（已全部復原）") : "") + "</h4>" +
+      ch.map(c => '<div class="ag-ch">' + (KIND[c.kind] || '<span class="ag-k">' + esc(c.kind) + "</span>") + '<a class="wl" data-path="' + esc(c.path) + '">' + esc(c.path.replace(/^wiki\//, "").replace(/\.md$/, "")) + "</a>" +
         '<button class="ghost" data-ag-diff="' + esc(c.path) + '" data-ag-id="' + esc(t.id) + T('">差異</button></div>')).join("") + "</div>";
-    if ((t.outside || []).length) h += T('<div class="banner">注意：這段時間 Lumen AI 以外也有檔案變了（可能是你自己改的）：') + t.outside.slice(0, 5).map(esc).join(T("、")) + "</div>";
+    if ((t.outside || []).length) h += T('<div class="banner">注意：這段時間知識庫以外也有檔案被更改：') + t.outside.slice(0, 5).map(esc).join(T("、")) + "</div>";
     if (ch.length && !t.undone) h += '<div class="ai-acts"><button data-ag-undo="' + esc(t.id) + T('">全部復原</button></div>');
   }
   if (t.status === "done" && t.part && t.part.next && !t.undone)
-    h += T('<p class="muted small">這篇很長，一次整理一部分（第 ') + (t.part.i + 1) + T(" 部分，共 ") + t.part.n + T("），每部分的重點抓得比整篇一次完整。</p>") +
+    h += KL('<p class="muted small">這篇筆記很長，這次整理第 {0} 部分，共 {1} 部分。</p>', t.part.i + 1, t.part.n) +
       '<div class="ai-acts"><button class="primary" data-ag-next="' + esc(t.part.path) + '" data-ag-part="' + t.part.next.i + T('">整理下一部分：') + esc(t.part.next.name) + "</button></div>";
-  else if (t.status === "done" && t.part && !t.part.next) h += T('<p class="muted small">這篇的 ') + t.part.n + T(" 個部分都整理過了。</p>");
+  else if (t.status === "done" && t.part && !t.part.next) h += T('<p class="muted small">這篇筆記的 ') + t.part.n + T(" 個部分都整理過了。</p>");
   if (t.status === "done") h = h.slice(0, s2) + open() + h.slice(s2) + "</div>";
-  if (t.status === "error") h += T('<div class="banner">沒有完成：') + esc(TS(t.error || "")) + (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機打 <code>claude</code> 登入後再試。") : "") + "</div>";
+  if (t.status === "error") h += T('<div class="banner">沒有完成：') + esc(errSay(t)) + (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機輸入 <code>claude</code> 登入後再試。") : "") + "</div>";
   if (t.status === "stopped") h += T('<div class="ai-meta">已停止。</div>');
   if (t.status === "cancelled") h += T('<div class="ai-meta">沒有執行。</div>');
   if (["planning", "acting"].includes(t.status)) h += stopBtn("data-ag-stop", t);
-  if (!["planning", "acting", "starting"].includes(t.status) && (t.seconds || usageHtml(t))) h += '<div class="ai-meta">' + [t.seconds ? T("花了 ") + Math.round(t.seconds) + T(" 秒") : "", usageHtml(t)].filter(Boolean).join(" · ") + "</div>";
   return h + "</div></div>";
+}
+
+// A run's error as the page says it. The usage-limit sentence names when the limit resets: the server writes the time as
+// this computer's clock, the page redraws it in its own language (下午6:50, 6:50 PM, 18:50), with the date when not today.
+function errSay(t) {
+  const s = TS(t.error || "");
+  if (!t.resets) return s;
+  const d = new Date(t.resets * 1000), today = d.toDateString() === new Date().toDateString();
+  return s.replace(/(\d{1,2}\/\d{1,2} )?\d{1,2}:\d{2}/, d.toLocaleString(LANG, Object.assign(today ? {} : { month: "numeric", day: "numeric" }, { hour: "numeric", minute: "2-digit" })));
 }
 
 function turnHtml(t) {
   if (t.kind === "agent") return agentHtml(t);
   let h = '<div class="ai-turn"><div class="ai-q">' + esc(t.q) + "</div>";
-  if (t.ctx) h += T('<div class="ai-ctxline">背景：') + esc(t.ctx.title) + (t.ctx.private && !t.ctx.journal ? T("（日記，不送出）") : "") + "</div>";
+  // jSent: whether the journal went with this question (a turn saved before 2026-12-09 has none: then a journal background was sent)
+  if (t.guide) h += T('<div class="ai-ctxline">背景：') + esc(T("使用說明")) + "</div>";   // the manual's passages, no note
+  if (t.ctx) h += T('<div class="ai-ctxline">背景：') + esc(t.ctx.title) + (t.ctx.private && (t.jSent === undefined ? !t.ctx.journal : !t.jSent) ? T("（日記，不提供給 AI）") : "") + "</div>";
   const early = '<div class="ai-acts"><button data-stop-early="' + AI.turns.indexOf(t) + '">' + T("停止") + "</button></div>";
-  if (t.status === "finding") return h + T('<div class="ai-a muted"><span class="spin"></span> 找相關的頁…</div>') + early + "</div>";
+  if (t.status === "finding") return h + T('<div class="ai-a muted"><span class="spin"></span> 搜尋相關的頁面…</div>') + early + "</div>";
   if (t.status === "asking") return h + T('<div class="ai-a muted"><span class="spin"></span> 交給 Claude Code…</div>') + early + "</div>";
-  if (t.status === "writing" && !t.text) h += '<div class="ai-a muted"><span class="spin"></span> ' + (!t.model ? (t.choice === "auto" ? T("Jev 選模型…") : T("準備…")) :
+  if (t.status === "writing" && !t.text) h += '<div class="ai-a muted"><span class="spin"></span> ' + (!t.model ? (t.choice === "auto" ? T("Jev 正在選模型…") : T("正在準備…")) :
     esc(cap(t.model)) + (t.held ? T(" 在寫，Jev 正在確認開頭…") : t.retried ? T(" 重新回答（第 ") + (t.retried + 1) + T(" 次）…") : T(" 想一下…"))) + "</div>";
-  h += '<div class="ai-a">' + (t.text ? md(t.text) : "") + (t.status === "writing" && t.text ? '<span class="ai-caret"></span>' : "");
+  h += '<div class="ai-a">' + (t.text ? (t.guide && window.NX && NX.guide ? NX.guide.marks(md(t.text)) : md(t.text)) : "") + (t.status === "writing" && t.text ? '<span class="ai-caret"></span>' : "");
   if (t.status === "error" && t.suggest) h += suggestHtml(t);
-  else if (t.status === "error") h += T('<div class="banner">沒有回答：') + esc(TS(t.error || "")) +
-    (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機打 <code>claude</code> 登入後再試。") : "") + "</div>";
+  else if (t.status === "error") h += T('<div class="banner">沒有回答：') + esc(errSay(t)) +
+    (/log ?in|login|auth|登入/i.test(t.error || "") ? T("。在終端機輸入 <code>claude</code> 登入後再試。") : "") + "</div>";
   if (t.status === "stopped") h += T('<div class="ai-meta">已停止。</div>');
-  const used = t.used || [];
-  const attU = t.attUsed || [];
-  if (t.status !== "writing" && (used.length || t.ctxUsed || attU.length)) {
-    h += T('<details class="ai-used"><summary>讀了') + (t.ctxUsed ? T("背景筆記和 ") : " ") + (attU.length ? attU.length + T(" 個 @ 的檔案和 ") : "") + used.length + T(" 頁") +
-      (t.mode === "jev" ? T("（Jev 找的）") : T("（關鍵字找的") + (t.searchError ? T("，Jev 沒回應") : "") + T("）")) + (t.model ? " · " + esc(cap(t.model)) + T("，") + esc(EFFORT_NAME[t.effort] || t.effort) + (t.why ? T("（") + esc(TS(t.why)) + T("）") : "") : "") + (t.seconds ? " · " + t.seconds + T(" 秒") : "") + "</summary>" +
-      (t.ctxUsed ? '<a class="wl" data-path="' + esc(t.ctxUsed.path) + '">' + esc(t.ctxUsed.title) + T("</a>（背景）") : "") +
-      attU.map(u => '<a class="wl" data-path="' + esc(u.path) + '">@' + esc(u.title) + "</a>").join("") +
-      used.map(u => '<a class="wl" data-path="' + esc(u.path) + '">' + esc(u.title) + "</a>").join("") + "</details>";
-  }
-  if (t.status !== "writing" && usageHtml(t)) h += '<div class="ai-meta">' + usageHtml(t) + "</div>";
+  if (t.status !== "writing") h += readHtml(t);
   if (t.status === "writing") h += stopBtn("data-stop", t);
-  else if (t.status === "done") h += '<div class="ai-acts">' + (t.ctx && t.ctx.journal ? "" : '<button data-save="' + AI.turns.indexOf(t) + T('" title="把這個回答整理成 Lumen AI 裡的一頁，之後搜尋得到">存進 Lumen AI</button>')) +
+  else if (t.status === "done" && t.guide) h += /\[c:\w+\]/.test(t.text) ? '<div class="ai-meta">' + esc(T("按框起來的名稱，畫面上的那個按鈕會亮起來。")) + "</div>" : "";   // an answer from the guide: nothing to save into the knowledge base
+  else if (t.status === "done") h += '<div class="ai-acts">' + (t.ctx && t.ctx.journal ? "" : '<button data-save="' + AI.turns.indexOf(t) + T('" title="把這個回答整理成知識庫裡的一個頁面，之後搜尋得到">儲存進知識庫</button>')) +
     (t.ctx && !t.ctx.private && mine(t.ctx.path) ? '<button data-ingest="' + esc(t.ctx.path) + T('">整理「') + esc(t.ctx.title) + T("」</button>") : "") + "</div>";
   return h + "</div></div>";
 }
+
+// The pages the AI read for this answer, as links (2026-12-13, the user: the list came back without the line it hung on, so no
+// count, model or seconds): the background note, the files picked with @ and the pages found; for an answer from the guide,
+// the guide's pages its passages come from. Closed until pressed; it opens like a menu (chat-side.css .ai-used) and stays
+// open through a redraw (t.readOpen).
+function readHtml(t) {
+  let links = "";
+  if (t.guide) {
+    const ids = [...new Set(((t.guide && t.guide.ids) || []).slice(0, 8).map(i => String(i).split(":")[0]))];
+    links = ids.length && window.NX && NX.guide && NX.guide.marks ? NX.guide.marks(ids.map(id => "[p:" + id + "]").join("")) : "";
+  } else {
+    const seen = new Set(t.ctxUsed && t.ctxUsed.path ? [t.ctxUsed.path] : []), all = (t.attUsed || []).concat(t.used || []).filter(u => u && u.path && !seen.has(u.path) && seen.add(u.path));   // the background note is already named above it (2026-12-13, the user)
+    links = all.map(u => '<a class="wl" data-path="' + esc(u.path) + '">' + esc(u.title || baseName(u.path)) + "</a>").join("");
+  }
+  if (!links) return "";
+  return '<details class="ai-used" data-read="' + AI.turns.indexOf(t) + '"' + (t.readOpen ? " open" : "") + "><summary>" + esc(T("閱讀了這些頁面")) + '</summary><div class="ai-used-list">' + links + "</div></details>";
+}
+// opened by a press or a key (Enter or Space on the label is a click too): only then does the list grow in; a redraw shows it as it is
+$("#ai").addEventListener("click", e => {
+  const s = e.target.closest(".ai-used > summary"); if (!s) return;
+  const d = s.parentElement, t = AI.turns[+d.dataset.read];
+  d.classList.toggle("opening", !d.open);
+  if (t) t.readOpen = !d.open;
+}, true);
 
 // Three runs gave no proper answer: say so once and offer the other models (nothing runs until one is pressed)
 function suggestHtml(t) {
   const others = claudeModels().filter(([v]) => v !== "auto" && v !== t.suggest).map(([v]) => [v, "Claude " + cap(v) + (v === "fable" && CONN.extra ? T("（可能另外收費）") : "")])
     .concat(CONN.chatgpt ? [["chatgpt", "ChatGPT"]] : []);
-  return '<div class="banner">' + esc(cap(t.suggest)) + T(" 試了 3 次都沒有給出正常的回答，要換一個模型嗎？") + "</div>" +
+  return '<div class="banner">' + esc(cap(t.suggest)) + T(" 試了 3 次都沒有正常回答，要換一個模型嗎？") + "</div>" +
     '<div class="ai-acts">' + others.map(([v, l]) => '<button data-retry-model="' + v + '" data-retry-turn="' + AI.turns.indexOf(t) + '">' + esc(l) + "</button>").join("") + "</div>";
 }
 const cap = m => m ? m[0].toUpperCase() + m.slice(1) : "";
-// What a run used, roughly: tokens (a compact number), and how much the account's 5-hour window went up. Both come
-// with the answer Claude Code or ChatGPT already sends; nothing extra is asked.
-function usageHtml(t) {
-  const tk = t.tokens || {}, w = (t.quota || {})["5h"], parts = [];
-  const n = (tk.in || 0) + (tk.out || 0);
-  if (n) parts.push(T("約 ") + new Intl.NumberFormat(document.documentElement.lang || "zh-Hant", { notation: "compact", maximumFractionDigits: 1 }).format(n) + T(" token"));
-  if (w) { const d = Math.round(Math.max(0, w.end - w.start)); parts.push(T("5 小時額度 ") + (d >= 1 ? "+" + d + "%" : T("不到 1%"))); }
-  return parts.length ? '<span title="' + T("大概的用量。額度是整個帳號的，同時在別處用 AI 也會算進來。") + '">' + parts.join(" · ") + "</span>" : "";
-}
 document.addEventListener("change", e => {
-  if (e.target.id === "ai-model") setPref("aiModel", e.target.value);
-  if (e.target.id === "ai-effort") setPref("aiEffort", e.target.value);
+  const v = e.target.value, own = v !== "auto" && v !== "chatgpt";   // a model or thinking you picked yourself: what shows without Jev
+  if (e.target.id === "ai-model") { setPref("aiModel", v); if (own) setPref(isGpt(v) ? "aiModelLastGpt" : "aiModelLast", v); }
+  if (e.target.id === "ai-effort") { setPref("aiEffort", v); if (own) setPref("aiEffortLast", v); }
 });
 
-// the last question at the top of the conversation with its answer under it; a short one is simply all in view
-function showTurn(c) {
-  const q = [...c.querySelectorAll(".ai-q")].pop();
-  c.scrollTop = !q ? c.scrollHeight : c.scrollTop + q.getBoundingClientRect().top - c.getBoundingClientRect().top - 12;
+// the conversation follows the newest words, like any chat (2026-12-04, the user's choice: before, the question stayed at
+// the top and a long answer ran on below the box). Scrolling up to read stops it; back at the bottom it follows again.
+function showTurn(c) { if (!AI.list) c.scrollTop = c.scrollHeight; }   // 對話紀錄 opens at the top, the newest first
+
+// While an answer is written (2026-12-07): only that answer is redrawn, so the conversation is never rebuilt under your
+// fingers (a trackpad's glide goes on, the scroll stays yours). New paragraphs arrive like a new step (opacity + 4px,
+// 160ms); following the newest words glides down (220ms ease-out) instead of jumping. Away from the bottom, a ↓ button
+// takes you back and following starts again.
+const convGap = c => c.scrollHeight - c.scrollTop - c.clientHeight;
+function downBtn(c) { const b = $("#ai .ai-down"); if (b && c) b.classList.toggle("on", !AI.list && convGap(c) > 120); }
+let glideRaf = 0;
+// the pointer on an answer's buttons (停止 above all): the conversation does not glide on under it, or 停止 runs away from the
+// pointer while the answer comes in (2026-12-12, the user's recording: three tries before it stopped). It follows again after.
+const aimed = c => !!c.querySelector(".ai-acts:hover") || !!(STOP_DOWN.b && c.contains(STOP_DOWN.b));
+const STOP_DOWN = { b: null, r: null, at: 0 };
+function glideEnd(c, ms) {
+  cancelAnimationFrame(glideRaf);
+  const from = c.scrollTop, t0 = performance.now(), d = ms || 220;
+  const step = n => { if (c._held || !c.isConnected || aimed(c)) return; const k = Math.min(1, (n - t0) / d), e = 1 - Math.pow(1 - k, 3);
+    c.scrollTop = from + (c.scrollHeight - c.clientHeight - from) * e; if (k < 1) glideRaf = requestAnimationFrame(step); else downBtn(c); };
+  glideRaf = requestAnimationFrame(step);
+}
+function patchTurn(turn) {
+  const c = $("#ai-conv"), all = c ? c.querySelectorAll(":scope > .ai-turn") : [], i = AI.turns.indexOf(turn), el = all[i];
+  if (!c || AI.list || !el || all.length !== AI.turns.length) return renderAI();
+  const body = x => x ? [...x.children].filter(y => !y.matches(".cs-side, .ai-caret")) : [];
+  const n0 = body(el.querySelector(":scope > .ai-a:not(.muted)")).length, hadText = !!el.querySelector(":scope > .ai-a:not(.muted)");
+  const tmp = document.createElement("div"); tmp.innerHTML = turnHtml(turn); const nw = tmp.firstElementChild; if (!nw) return renderAI();
+  // the buttons that are the same stay the same elements (停止 above all): one redrawn under a press lost the click, as the
+  // answer came in four times a second (2026-12-12, the user: 「按停止沒有反應」)
+  const sig = b => [...b.attributes].filter(x => x.name !== "class").map(x => x.name + "=" + x.value).join(" ") + "|" + b.textContent, olds = [...el.querySelectorAll(".ai-acts button")];
+  const had = olds.includes(document.activeElement) && document.activeElement;   // a button reached with Tab keeps the focus
+  el.replaceWith(nw); if (window.csSide) window.csSide();
+  nw.querySelectorAll(".ai-acts button").forEach(b => { const i = olds.findIndex(o => sig(o) === sig(b)); if (i >= 0) b.replaceWith(olds.splice(i, 1)[0]); });
+  if (had && had.isConnected) had.focus({ preventScroll: true });
+  if (turn.kind !== "agent") body(nw.querySelector(":scope > .ai-a:not(.muted)")).slice(hadText ? n0 : 0).forEach(x => x.classList.add("cs-new-step"));   // a job's new steps are marked by chat-side.js
+  if (!c._held && i === AI.turns.length - 1) glideEnd(c); else downBtn(c);
 }
 
 function renderAI() {
@@ -2408,13 +3212,13 @@ function renderAI() {
   const old = $("#ai-input"), draft = old ? old.value : "", focused = old && document.activeElement === old, caret0 = old ? old.selectionStart : 0;
   const conv0 = $("#ai-conv"), turn = AI.turns[AI.turns.length - 1], asked = turn && turn !== AI.seen && !turn.restored;   // a question just asked is shown, wherever you had scrolled to
   if (!AI.list) AI.seen = turn;
-  const held = conv0 && conv0._held && !asked, was = conv0 ? conv0.scrollTop : 0;   // you scrolled by yourself: it stays where you are
+  const atEnd = conv0 && conv0.scrollHeight - conv0.scrollTop - conv0.clientHeight < 4;   // measured now: you may have just come back down before the scroll event
+  const held = conv0 && conv0._held && !atEnd && !asked, was = conv0 ? conv0.scrollTop : 0;   // you scrolled up by yourself: it stays where you are
   let conv = "";
   if (!AI.turns.length) {
     const ctx = aiContext();
-    const ex = (ctx && !ctx.private ? [T("這篇的重點是什麼？"), T("這篇和 Lumen AI 裡哪些概念有關？")] : []).concat([T("我的筆記裡有哪些互相矛盾的說法？"), T("保險和信任有什麼關係？")]);
-    conv = T('<div class="ai-intro"><h3>✦ 問 AI</h3><p>在上面的搜尋框打問題按 ⌘↵，或在下面直接問。Lumen 先找出相關的頁，連同目前打開的筆記交給 AI，回答裡的頁都能點。</p>') +
-      T('<p class="muted">AI 只回答，不能開檔案，也不會改任何東西。日記只在你選了之後才送出。</p>') +
+    const ex = askIdeas(ctx);
+    conv = T('<div class="ai-intro"><h3>問 AI</h3><p>Lumen 會把相關的頁面和打開的筆記提供給 AI，AI 只回答，不更改檔案。</p>') +
       '<div class="ai-examples">' + ex.map(x => '<button data-example="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div></div>";
   }
   conv += AI.turns.map(turnHtml).join("");
@@ -2423,33 +3227,95 @@ function renderAI() {
     (AI.list ? T('<button class="ghost" data-chats-close>回到對話</button>') : T('<button class="ghost" data-chats>對話紀錄</button>')) +
     (AI.turns.length || AI.list ? T('<button class="ghost" data-new>新對話</button>') : "") + "</span></div>" +
     '<div class="ai-conv" id="ai-conv">' + conv + "</div>" +
+    '<div class="ai-down-wrap"><button type="button" class="ai-down" title="' + T("到最新的地方") + '" aria-label="' + T("到最新的地方") + '"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v12M5 11l5 5 5-5"/></svg></button></div>' +
     '<div class="ai-composer"><div id="ai-at" class="ai-at" hidden></div><div id="ai-ctx" class="ai-ctx"></div>' +
-    T('<textarea id="ai-input" rows="2" placeholder="接著問…（Enter 送出，Shift+Enter 換行，@ 加入附件）"></textarea>') +
+    T('<textarea id="ai-input" rows="2" placeholder="接著問…（Enter 送出，輸入 @ 選擇背景）"></textarea>') +
     T('<div class="ai-send-row"><select id="ai-model" title="回答用的模型">').replace('<div class="ai-send-row">', '<div class="ai-send-row"><button class="ai-opt" id="ai-opt" type="button"></button>') + aiModels().map(([v, l]) => '<option value="' + v + '"' + (v === aiModel() ? " selected" : "") + ">" + l + "</option>").join("") +
     "</select>" +
-    T('<select id="ai-effort" title="AI 回答前要想多久。選「自動」時，照你在問題裡的要求；沒說的話，由 Jev 依問題難度決定。">') + AI_EFFORTS.map(([v, l]) => '<option value="' + v + '"' + (v === aiEffort() ? " selected" : "") + ">" + l + "</option>").join("") +
+    (jevUsable() ? T('<select id="ai-effort" title="AI 回答前要想多久。選「自動」時，照你在問題裡的要求；沒說的話，由 Jev 依問題難度決定。">') : T('<select id="ai-effort" title="AI 回答前要想多久。">')) + aiEfforts().map(([v, l]) => '<option value="' + v + '"' + (v === aiEffort() ? " selected" : "") + ">" + l + "</option>").join("") +
     T('</select><button class="primary" id="ai-send">送出</button></div><div id="ai-sends" class="muted"></div></div>');
   const inp = $("#ai-input"); inp.value = draft; if (focused) inp.focus();
-  const c = $("#ai-conv"); c._held = !!held; if (held) c.scrollTop = was; else showTurn(c);
-  for (const n of ["wheel", "touchmove", "pointerdown", "keydown"]) c.addEventListener(n, () => { c._held = true; }, { passive: true });
+  const c = $("#ai-conv"); c._held = !!held; if (AI.list) c.scrollTop = conv0 && conv0.querySelector(".chat-list") ? was : 0; else if (held) c.scrollTop = was; else showTurn(c);
+  // held: you are reading further up. Any move up lets go at once (wheel, trackpad, scrollbar, keys); following starts
+  // again only when you are back at the very bottom (2026-12-04, the user's rule). Lumen itself only ever scrolls down.
+  let prev = c.scrollTop;
+  c.addEventListener("wheel", e => { if (e.deltaY < 0) { c._held = true; cancelAnimationFrame(glideRaf); } }, { passive: true });
+  const hand = () => { c._hand = performance.now(); };   // your own hand on the conversation: only then does a move up count as reading back
+  ["pointerdown", "touchmove", "keydown"].forEach(k => c.addEventListener(k, hand, { passive: true }));
+  if (!window.__convKeys) { window.__convKeys = true; document.addEventListener("keydown", e => { const k = $("#ai-conv"); if (k && /^(PageUp|ArrowUp|Home| )$/.test(e.key) && !/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || "")) k._hand = performance.now(); }, true); }
+  c.addEventListener("scroll", () => { const up = c.scrollTop < prev - 1; prev = c.scrollTop;
+    if (up && performance.now() - (c._hand || 0) < 600) { c._held = true; cancelAnimationFrame(glideRaf); } else if (c.scrollHeight - c.scrollTop - c.clientHeight < 4) c._held = false; downBtn(c); }, { passive: true });
+  $("#ai .ai-down").addEventListener("click", () => { c._held = false; glideEnd(c, 320); });
+  downBtn(c);
   updateAICtx();
   if (focused && AT.start >= 0) { inp.selectionStart = inp.selectionEnd = caret0; renderAt(inp); }   // a redraw (the connection check) mustn't close the @ list
   saveChat();
 }
 
+// What to ask, at most three (2026-12-12, the user: not the same two questions for everyone): the open note first, then from the
+// pages you go to most (km.habit, as the map's 「你常看的頁面」: a month halves a visit). Two of them that link to each other: how
+// they relate; the most visited page: what the notes say about it; the note you open most: its main points. Nothing is sent
+// anywhere to make them. Journals and notes closed to AI are never named; a question already asked lately is not offered again.
+// With no habits yet, the map's own start questions (home.js startQs: the pages most linked).
+function askIdeas(ctx) {
+  const out = [], said = new Set(), put = q => { if (!q || said.has(q) || out.includes(q) || out.length >= 3) return false; out.push(q); return true; };
+  try { NX.Mind.all().forEach(x => { if (x.q) said.add(x.q); }); } catch (e) {}
+  if (ctx && !ctx.private) put(((S.tree && S.tree.pages) || []).some(p => p.path === ctx.path) ? T("這個頁面的重點是什麼？") : T("這篇筆記的重點是什麼？"));
+  let h = {}; try { h = JSON.parse(localStorage.getItem("km.habit")) || {}; } catch (e) {}
+  const now = Date.now(), page = new Map(((S.tree && S.tree.pages) || []).map(p => [p.path, p])), note = new Set(((S.tree && S.tree.raw) || []).filter(f => /\.md$/i.test(f.path)).map(f => f.path));
+  const often = Object.keys(h).filter(p => p !== (ctx && ctx.path) && h[p] && h[p].n > 0).map(p => [p, h[p].n * Math.pow(.5, (now - h[p].t) / 2592e6)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const pages = often.filter(p => page.has(p)).slice(0, 12), notes = often.filter(p => note.has(p) && !closed(p)), n0 = out.length;
+  const brain = (window.NX && NX.brainData && NX.brainData.nodes) || [], near = p => (window.NX && NX.kmNear && NX.kmNear(p)) || ((brain.find(x => x.path === p) || {}).neighbors || []).map(x => x.path);
+  const pair = pages.flatMap((p, i) => pages.slice(i + 1).filter(q => near(p).includes(q) || near(q).includes(p)).map(q => [p, q]))[0];
+  const two = pair && put(KL("「{0}」和「{1}」有什麼關係？", page.get(pair[0]).title, page.get(pair[1]).title));
+  const one = pages.find(p => !two || !pair.includes(p)); if (one) put(KL("筆記裡怎麼討論「{0}」？", page.get(one).title));   // the pair asked about already: its first page may stand alone
+  if (notes[0]) put(KL("《{0}》的重點是什麼？", baseName(notes[0]).replace(/\.(pdf|html?|epub)$/i, "")));   // a PDF or web page saved as a note: its name without the old ending
+  if (out.length === n0 && window.NX && NX.startQs && NX.brainData) try { NX.startQs(NX.brainData).forEach(put); } catch (e) {}
+  return out;
+}
+// No background yet (2026-12-04): the notes open in tabs, then the Lumen AI pages you go to most, counted on this Mac
+// (km.habit: walks, opens and questions; a month halves a visit). One tap makes it the background. Journals and private
+// notes are never offered here.
+function ctxSuggest(att) {
+  const skip = new Set((att || []).map(a => a.path)), open = [], often = [];
+  for (const t of S.tabs) if (t.kind === "note" && t.note && !t.note.private && !inJournal(t.path) && !skip.has(t.path)) { skip.add(t.path); open.push({ path: t.path, title: t.title }); }
+  let h = {}; try { h = JSON.parse(localStorage.getItem("km.habit")) || {}; } catch (e) {}
+  const now = Date.now(), page = new Map(((S.tree && S.tree.pages) || []).map(p => [p.path, p]));
+  Object.keys(h).filter(p => page.has(p) && !skip.has(p)).map(p => [p, h[p].n * Math.pow(.5, (now - h[p].t) / 2592e6)]).sort((a, b) => b[1] - a[1])
+    .slice(0, Math.max(0, 4 - open.length)).forEach(([p]) => often.push({ path: p, title: page.get(p).title, type: page.get(p).type }));
+  return { open: open.slice(0, 3), often };
+}
+function ctxSuggestHtml(att) {
+  // the suggestions live in the @ list now (2026-12-04, the user's choice): this row only says how to get them
+  return "";   // with no background the box itself says how to pick one (its placeholder): one line, not two
+}
 function updateAICtx() {
   const box = $("#ai-ctx");
   if (!box) return;
   const ctx = aiContext();
   const att = AI.attach.filter(a => !ctx || a.path !== ctx.path);
-  box.innerHTML = (ctx ? T('<span class="chip ctx">以「') + esc(ctx.title) + T("」為背景") + (ctx.private ? T("（日記，不送出）") : "") + T(' <button data-ctx-off title="不要用這篇當背景">×</button></span>')
-    : AI.ctx === null && tab() && tab().kind === "note" ? T('<button class="link-btn" data-ctx-on>＋ 用目前的筆記當背景</button>') : att.length ? "" : T('<span class="muted">沒有背景筆記</span>')) +
+  const sees = jSees(ctx);                            // the journal goes along: the chip says to whom
+  box.innerHTML = (ctx ? T('<span class="chip ctx">以「') + esc(ctx.title) + T("」為背景") + (sees ? KL("（日記，會提供給 {0}）", JNAMES[isGpt(usableModel()) ? "chatgpt" : "claude"]) : ctx.private ? T("（日記，不提供給 AI）") : "") + T(' <button data-ctx-off title="不要用它當背景">×</button></span>')
+    : AI.ctx === null && tab() && tab().kind === "note" ? T('<button class="link-btn" data-ctx-on>＋ 用目前的筆記當背景</button>') : ctxSuggestHtml(att)) +
     att.map(a => '<span class="chip ctx at">@' + esc(a.title) + ' <button data-at-off="' + esc(a.path) + T('" title="不要用這個附件當背景">×</button></span>')).join("");
-  $("#ai-sends").textContent = T("會送給 ") + (isGpt(aiModel()) ? "ChatGPT" : "Claude") + T("：問題、相關的頁") + (ctx && !ctx.private ? T("、背景筆記") : "") +
+  $("#ai-sends").textContent = T("會提供給 ") + (isGpt(aiModel()) ? "ChatGPT" : "Claude Code") + T("：問題、相關的頁面") + (ctx && (!ctx.private || sees) ? T("、背景筆記") : "") +
     (att.length ? T("、@ 的附件") : "") + T("、這段對話。");
   aiOptLabel();
 }
 
+// 停止 works on the press and release, not on the browser's click: while an answer comes in, the answer is redrawn several
+// times a second, and a button taken out of the page under a press gets no click even when it is put back; the conversation
+// may also have moved it from under the pointer. Let go on it, or where it was pressed: it stops. Let go elsewhere: nothing.
+const STOP_SEL = "[data-stop], [data-stop-early], [data-ag-stop]";
+$("#ai").addEventListener("pointerdown", e => { const b = !e.button && e.target.closest(STOP_SEL); STOP_DOWN.b = b || null; STOP_DOWN.r = b ? b.getBoundingClientRect() : null; });
+document.addEventListener("pointerup", e => {
+  const { b, r } = STOP_DOWN; STOP_DOWN.b = STOP_DOWN.r = null; if (!b) return;
+  const on = e.target.closest && e.target.closest(STOP_SEL), same = x => x && ["stop", "stopEarly", "agStop"].some(k => b.dataset[k] != null && x.dataset[k] === b.dataset[k]);
+  if (!same(on) && (e.clientX < r.left - 4 || e.clientX > r.right + 4 || e.clientY < r.top - 4 || e.clientY > r.bottom + 4)) return;
+  const now = same(on) ? on : b.isConnected ? b : [...document.querySelectorAll("#ai " + STOP_SEL)].find(same);
+  if (!now || now.disabled) return;
+  STOP_DOWN.at = performance.now(); now.click();   // the browser's own click, if it still comes, is not a second press
+}, true);
 $("#ai").addEventListener("click", e => {
   const a = e.target.closest("a.wl");
   if (a && a.dataset.path) { e.preventDefault(); openNote(a.dataset.path, { newTab: e.metaKey || e.ctrlKey }); return; }
@@ -2457,13 +3323,15 @@ $("#ai").addEventListener("click", e => {
   if (att) { e.preventDefault(); openNote(att.dataset.file); return; }
   const b = e.target.closest("button");
   if (!b) return;
+  if ((b.dataset.gc || b.dataset.gp != null) && window.NX && NX.guide) return NX.guide.link(b);   // a control or a page named in an answer from the guide
   if (b.dataset.example) return askAI(b.dataset.example);
   if (b.dataset.retryModel) {                       // the same question, this model, this question only (the saved choice stays)
     const t = AI.turns[+b.dataset.retryTurn];
     if (t && t.suggest) { AI.turns.splice(+b.dataset.retryTurn, 1);        // the new try takes the place of the failed one
-      return askAI(t.q, { model: b.dataset.retryModel, ctx: t.ctx, attach: t.attach || [] }); }
+      return askAI(t.q, { model: b.dataset.retryModel, ctx: t.ctx, attach: t.attach || [], guide: t.guide }, t.find); }
     return;
   }
+  if (b.matches(STOP_SEL) && e.detail && performance.now() - (STOP_DOWN.at || 0) < 800) return;   // already pressed (pointerup above)
   if (b.dataset.stopEarly) { const t = AI.turns[+b.dataset.stopEarly]; if (t) { t.early = true; t.status = "stopped"; renderAI(); } return; }   // before anything is asked
   if (b.dataset.stop) { const t = AI.turns.find(x => x.id === b.dataset.stop); if (t) { stopTurn(t); renderAI(); } return; }
   if (b.dataset.save !== undefined) {
@@ -2486,13 +3354,15 @@ $("#ai").addEventListener("click", e => {
   if (b.dataset.agDiff) return showAgentDiff(b.dataset.agId, b.dataset.agDiff);
   if (b.dataset.agUndo) {
     const t = AI.turns.find(x => x.id === b.dataset.agUndo);
-    dialog(T("全部復原？"), T("<p>把這次改的 ") + t.changes.length + T(" 個 Lumen AI 的頁回到改之前的樣子，這次新增的頁移到垃圾桶。改回去之前，這次寫的內容會先存成一個版本，之後還找得回來。</p>"), T("全部復原"), true).then(ok => {
+    dialog(T("全部復原？"), KL("<p>這次更改的 {0} 個頁面會回到更改前，新增的頁面移到垃圾桶。</p>", t.changes.length), T("全部復原"), true).then(ok => {
       if (!ok) return;
-      api("/api/agent/undo", { id: t.id }).then(async () => { t.undone = true; renderAI(); await refreshTree(); await syncPanel(); toast(T("復原了。")); }).catch(err => toast(err.message));
+      api("/api/agent/undo", { id: t.id }).then(async () => { t.undone = true; renderAI(); await refreshTree(); await syncPanel(); toast(T("已復原。")); }).catch(err => toast(err.message));
     });
     return;
   }
   if (b.hasAttribute("data-ctx-off")) { AI.ctx = null; updateAICtx(); return; }
+  if (b.dataset.ctxPick) { const p = b.dataset.ctxPick, t = S.tabs.find(x => x.kind === "note" && x.path === p), pg = ((S.tree && S.tree.pages) || []).find(x => x.path === p);
+    AI.ctx = { path: p, title: t ? t.title : pg ? pg.title : baseName(p), private: !!(t && t.note && t.note.private) }; updateAICtx(); return; }
   if (b.dataset.atOff) { AI.attach = AI.attach.filter(a => a.path !== b.dataset.atOff); updateAICtx(); return; }
   if (b.hasAttribute("data-ctx-on")) { AI.ctx = undefined; updateAICtx(); return; }
   if (b.hasAttribute("data-new")) { AI.turns.forEach(leave); AI.turns = []; AI.ctx = undefined; AI.attach = []; AI.id = null; AI.saved = ""; AI.list = null; store.set(lastChatKey(), null); renderAI(); return; }
@@ -2502,12 +3372,13 @@ $("#ai").addEventListener("click", e => {
   if (b.dataset.chatDel) {
     const id = b.dataset.chatDel;
     api("/api/chat/delete", { id }).then(() => {
+      closedForget(c => c.k === "chat" && c.id === id);
       if (id === AI.id) { AI.turns = []; AI.id = null; AI.saved = ""; store.set(lastChatKey(), null); }
-      showChats(); toast(T("移到垃圾桶了。"));
+      showChats(); toast(T("已移到垃圾桶。"));
     }).catch(err => toast(err.message));
     return;
   }
-  if (b.id === "ai-send") { askAI($("#ai-input").value); return; }
+  if (b.id === "ai-send") { askInChat($("#ai-input").value); return; }
 });
 // ---------- @ in the chat box: pick files (notes, knowledge pages) to send as background with the question.
 // "@" or "＠" after a space, the start, or a CJK character opens the list; the letters after it filter it (titles and
@@ -2538,6 +3409,7 @@ function atRelated(inp) {
     let r;
     try { r = await jevTurn("at", (box, turn) => api("/api/ai/related", Object.assign({ box, turn }, bg.body))); } catch (e) { r = { mode: "bm25", results: [] }; }
     if (r.mode === "stale") return;
+    // kept whole: which of Jev's answers show is chosen in atRows (jevPick), after the pages that can't be picked are left out
     const got = AT.rel[bg.key] = { mode: r.mode, results: r.results || [] };
     if (bg.body.jev && !jevKeep(r)) setTimeout(() => { if (AT.rel[bg.key] === got) delete AT.rel[bg.key]; }, 5000);   // a failure is shown, not remembered
     const i2 = $("#ai-input");
@@ -2545,29 +3417,38 @@ function atRelated(inp) {
   }, bg.body.find ? 400 : 250);                     // typing: wait for a pause before asking Jev
   return { wait: true, results: [] };
 }
+// The related pages that can be picked, as rows. Jev's scores: what shows is chosen where everything else in Lumen
+// chooses (jevPick); below 0.8 a row is faint, with no words. Nothing typed after @: every sure page, then the next down
+// to 0.5 until there are 8 (2026-12-09, the user's choice); with words: as for any search. Keywords (BM25): in their order.
+const AT_FILL = { n: 8, floor: .5 };
+function atRows(rel, skip, named) {
+  const l = rel.results.filter(r => !closed(r.path) && !skip(r.path));
+  return (rel.mode === "jev" ? jevPick(l, "score", named, named ? null : AT_FILL) : l)
+    .map(r => ({ e: { path: r.path, title: r.title, kind: "wiki", type: r.type }, rel: true, weak: r.unsure || 0 }));
+}
 function atHits(q, rel) {
   const f = fold(q.trim());
   const picked = new Set(AI.attach.map(a => a.path));
   const ctxPath = (aiContext() || {}).path;
-  const order = new Map(rel.results.map((r, i) => [r.path, i]));
   const okE = e => e.kind !== "journal" && !closed(e.path) && !picked.has(e.path) && e.path !== ctxPath;
-  if (!f) {                                          // nothing typed yet: the related pages, then the notes open in tabs
-    const out = rel.results.filter(r => !closed(r.path) && !picked.has(r.path) && r.path !== ctxPath)
-      .map(r => ({ e: { path: r.path, title: r.title, kind: "wiki", type: r.type }, rel: true }));
-    const seen = new Set(out.map(h => h.e.path));
-    for (const t of S.tabs) {
-      if (out.length >= 8) break;
-      if (t.kind === "note" && t.path && t.path !== ctxPath && !closed(t.path) && !picked.has(t.path) && !seen.has(t.path) && seen.add(t.path))
-        out.push({ e: { path: t.path, title: t.title, kind: t.path.startsWith("wiki/") ? "wiki" : "raw" } });
-    }
-    return out.slice(0, 8);
+  if (!f) {                                          // nothing typed yet: the related pages (the notes open in tabs are not added: 2026-12-09)
+    // no background and nothing attached: first the notes open in tabs and the pages you go to most; one becomes the background
+    const sg = !aiContext() && !AI.attach.length ? ctxSuggest([]) : { open: [], often: [] };
+    const pg = new Map(((S.tree && S.tree.pages) || []).map(p => [p.path, p]));
+    const sug = sg.open.map(x => ({ e: { path: x.path, title: x.title, kind: pg.has(x.path) ? "wiki" : "raw", type: (pg.get(x.path) || {}).type }, sug: "open" }))
+      .concat(sg.often.map(x => ({ e: { path: x.path, title: x.title, kind: "wiki", type: x.type }, sug: "often" })));
+    if (sug.length) { const had = new Set(sug.map(h => h.e.path)); return sug.concat(atHitsRest(rel, had, ctxPath, picked)).slice(0, 10); }
+    const out = atRows(rel, p => picked.has(p) || p === ctxPath, false);
+    return rel.mode === "jev" ? out : out.slice(0, AT_FILL.n);   // Jev: every sure page shows, the list scrolls
   }
   // typed: what Jev (or BM25) judged for the words with the background, in its order, then names that match
-  const out = rel.results.filter(r => !closed(r.path) && !picked.has(r.path) && r.path !== ctxPath).slice(0, 5)
-    .map(r => ({ e: { path: r.path, title: r.title, kind: "wiki", type: r.type }, rel: true }));
+  const out = atRows(rel, p => picked.has(p) || p === ctxPath, true).slice(0, 5);
   const seen = new Set(out.map(h => h.e.path));
   const names = QINDEX.filter(e => okE(e) && !seen.has(e.path)).map(e => quickScore(e, f)).filter(Boolean).sort((a, b) => b.score - a.score);
   return out.concat(names).slice(0, 8);
+}
+function atHitsRest(rel, seen, ctxPath, picked) {    // the related pages after the suggestions, without repeats
+  return atRows(rel, p => picked.has(p) || p === ctxPath || seen.has(p), false).slice(0, 5);
 }
 function renderAt(inp) {
   const box = $("#ai-at"), a = atQuery(inp);
@@ -2576,13 +3457,16 @@ function renderAt(inp) {
   const rel = atRelated(inp);
   AT.start = a.start; AT.hits = atHits(a.q, rel); AT.sel = Math.min(AT.sel, Math.max(0, AT.hits.length - 1));
   const relN = AT.hits.filter(h => h.rel).length;
-  const label = rel.wait ? '<div class="qg"><span class="spin"></span> ' + (a.q ? (jevUsable() ? T("Jev 判斷中…") : T("搜尋中…")) : T("找和目前背景最相關的…")) + "</div>"
+  const label = rel.wait ? '<div class="qg"><span class="spin"></span> ' + (a.q ? (jevUsable() ? T("Jev 正在判斷…") : T("正在搜尋…")) : T("搜尋和目前背景最相關的…")) + "</div>"
     : relN ? '<div class="qg">' + (a.q ? (rel.mode === "jev" ? T("Jev 語意搜尋") : T("關鍵字：和「") + esc(a.q) + T("」最相關")) : (rel.mode === "jev" ? T("Jev：和目前背景最相關") : T("關鍵字：和目前背景相關"))) + "</div>" : "";
-  box.innerHTML = label + (AT.hits.length ? AT.hits.map((h, i) => (a.q && !h.rel && (i === 0 ? !rel.wait : AT.hits[i - 1].rel) ? '<div class="qg">' + T("相關內容") + "</div>" : "") +
-      '<div class="qi' + (i === AT.sel ? " sel" : "") + '" data-at="' + i + '"><span class="qt">' + esc(h.e.title) + '</span><span class="muted">' +
-      (h.e.kind === "wiki" ? esc(TYPE_ZH[h.e.type] || T("Lumen AI")) : T("筆記")) + "</span></div>").join("")
-    : rel.wait ? "" : '<div class="qg">' + (a.q ? T("沒有名稱含「") + esc(a.q) + T("」的檔案") : T("Lumen AI 裡沒有和目前背景明顯相關的頁。打字找檔案（筆記或 Lumen AI 的頁）")) + "</div>");
+  const sugN = AT.hits.filter(h => h.sug).length, head = (h, i) => !sugN ? "" : h.sug && (i === 0 || AT.hits[i - 1].sug !== h.sug) ? '<div class="qg">' + (h.sug === "open" ? T("從開著的筆記選一篇，當成問 AI 的背景") : T("從常看的頁面選一個，當成問 AI 的背景")) + "</div>"
+    : !h.sug && i > 0 && AT.hits[i - 1].sug ? label : "";
+  box.innerHTML = (sugN ? "" : label) + (AT.hits.length ? AT.hits.map((h, i) => head(h, i) + (a.q && !h.rel && (i === 0 ? !rel.wait : AT.hits[i - 1].rel) ? '<div class="qg">' + T("相關內容") + "</div>" : "") +
+      '<div class="qi' + (i === AT.sel ? " sel" : "") + (h.weak ? " weak" + (h.weak === 2 ? " weak2" : "") : "") + '" data-at="' + i + '"><span class="qt">' + esc(h.e.title) + '</span><span class="muted">' +
+      (h.e.kind === "wiki" ? esc(TYPE_ZH[h.e.type] || T("知識庫")) : T("筆記")) + "</span></div>").join("")
+    : rel.wait ? "" : '<div class="qg">' + (a.q ? T("沒有名稱含「") + esc(a.q) + T("」的檔案") : T("知識庫裡沒有和目前背景明顯相關的頁面。")) + "</div>");
   box.hidden = false;
+  const on = box.querySelector(".qi.sel"); if (on) on.scrollIntoView({ block: "nearest" });   // a list longer than the box: ↑↓ keep the chosen row in sight
 }
 function pickAt(i) {
   const inp = $("#ai-input"), h = AT.hits[i];
@@ -2590,7 +3474,8 @@ function pickAt(i) {
   const end = inp.selectionStart;
   inp.value = inp.value.slice(0, AT.start) + inp.value.slice(end);
   inp.selectionStart = inp.selectionEnd = AT.start;
-  if (!AI.attach.some(a => a.path === h.e.path)) AI.attach.push({ path: h.e.path, title: h.e.title });
+  if (h.sug) AI.ctx = { path: h.e.path, title: h.e.title, private: false };   // a suggestion becomes the background, as the row above used to
+  else if (!AI.attach.some(a => a.path === h.e.path)) AI.attach.push({ path: h.e.path, title: h.e.title });
   AT.start = -1; AT.sel = 0; $("#ai-at").hidden = true; updateAICtx(); inp.focus();
 }
 $("#ai").addEventListener("input", e => { if (e.target.id === "ai-input") { AT.sel = 0; renderAt(e.target); } });
@@ -2610,7 +3495,7 @@ $("#ai").addEventListener("mousedown", e => {
 $("#ai").addEventListener("focusout", e => { if (e.target.id === "ai-input") setTimeout(() => { const b = $("#ai-at"); if (b && document.activeElement.id !== "ai-input") b.hidden = true; }, 150); });
 $("#ai").addEventListener("keydown", e => {
   if (e.target.id !== "ai-input" || e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-  e.preventDefault(); pressKey($("#ai-send")); askAI(e.target.value);
+  e.preventDefault(); pressKey($("#ai-send")); askInChat(e.target.value);
 });
 
 
@@ -2630,11 +3515,11 @@ function showConnect() {
     document.body.append(el);
     el.addEventListener("click", connectClick);
     el.addEventListener("keydown", e => {
-      if (e.key === "Escape") closeConnect();
       if (e.key === "Enter" && e.target.id === "cn-jev-key") connectClick({ target: $("[data-cn=jev-save]") });
     });
   }
   el.hidden = false; CN.open = true;
+  if (!el.contains(document.activeElement)) el.querySelector("[data-cn-close]").focus({ preventScroll: true });   // the keyboard starts inside it
   refreshConnect();
 }
 function closeConnect() {
@@ -2652,7 +3537,7 @@ async function refreshConnect() {
   const html = [claudeCard(st.claude), chatgptCard(st.chatgpt), jevCard(st.jev)];
   const body = $("#cn-body");
   if (!body.querySelector(".cn-slot")) {
-    body.innerHTML = T('<p class="muted cn-lead">用你自己的帳號，Claude Code 和 ChatGPT 至少連一個。Lumen 看不到你的密碼，用量算在你的方案裡。</p>') +
+    body.innerHTML = T('<p class="muted cn-lead">要使用 AI 功能，需要連接 Claude Code 或 ChatGPT 至少一個。Lumen 看不到你的密碼，用量算在你自己的方案裡。</p>') +
       '<div class="cn-slot"></div><div class="cn-slot"></div><div class="cn-slot"></div>';
   }
   // only the cards that changed are redrawn: a poll while Claude installs never swallows a click elsewhere
@@ -2676,7 +3561,7 @@ async function refreshConnect() {
 
 // Every card follows one rule: 未連接 → 「連接」; 連接中… → 「取消」; 已連接 → 「中斷連接」 (and 「管理用量」 where the
 // service has a usage page). Each card: what it is for, what is in use now, the buttons, one line on what Lumen keeps.
-const CN_STATE = { off: T("未連接"), wait: T("連接中…"), on: T("已連上") };
+const CN_STATE = { off: T("未連接"), wait: T("正在連接…"), on: T("已連接") };
 // Connected: the name, what is in use and the buttons; what it is for and the fine print only before connecting
 // (disconnecting asks first, and says what it does)
 function card(name, st, o) {
@@ -2693,7 +3578,7 @@ function claudeCard(c) {
   const job = c.job || {};
   const installing = job.kind === "install" && job.status === "running";
   const waiting = job.kind === "login" && job.status === "waiting" && !c.logged_in;
-  const o = { sub: T("需要 Claude Pro 或 Max 訂閱"), purpose: T("用你的 Claude 訂閱回答問題、整理 Lumen AI。") };
+  const o = { sub: T("至少需要 Claude Pro 訂閱"), purpose: T("用你的 Claude 訂閱回答問題、整理知識庫。") };
   let st;
   if (c.connected) {
     st = "on";
@@ -2704,15 +3589,15 @@ function claudeCard(c) {
   } else if (installing || waiting) {
     st = "wait";
     o.detail = installing ? installProgress(c.install || {})
-      : job.terminal ? T("已經打開另一個視窗，照裡面的說明在瀏覽器登入，完成後這裡會自動變成已連上。")
-      : T("瀏覽器會出現 Claude 的登入頁，登入並按「Authorize」，這裡會自動變成已連上。");
+      : job.terminal ? T("已經打開另一個視窗，照網頁的說明在瀏覽器登入，完成後這裡會自動變成已連接。")
+      : T("瀏覽器會出現 Claude 的登入頁面，登入並按「Authorize」，這裡會自動變成已連接。");
     o.acts = cnBtn("claude-cancel", T("取消")) + (waiting && !job.terminal ? cnBtn("claude-terminal", T("瀏覽器沒出現？改用終端機登入")) : "");
     o.note = T("登入完全在 Anthropic 的網頁完成，Lumen 不經手你的帳號密碼。");
   } else {
     st = "off";
     o.acts = cnBtn("claude-connect", T("連接 Claude Code"), true);
     o.note = c.logged_in ? T("你已經登入 Claude Code，按一下就會用它。")
-      : (c.installed ? "" : T("會先用 Anthropic 官方安裝程式裝好 Claude Code（不用管理員密碼），")) + T("接著在瀏覽器登入。Lumen 不經手你的帳號密碼。");
+      : c.installed ? T("在瀏覽器登入，Lumen 不經手你的帳號密碼。") : T("會先安裝 Claude Code，再到瀏覽器登入。");
   }
   if (job.status === "error" && job.error) o.err = esc(job.error) + (job.tail ? '<br><span class="small">' + esc(job.tail.slice(-200)) + "</span>" : "");
   return card("Claude Code", st, o);
@@ -2736,7 +3621,7 @@ function installProgress(p) {
 }
 
 function chatgptCard(g) {
-  const o = { sub: T("需要 ChatGPT Go、Plus 或 Pro 方案"), purpose: T("用你的 ChatGPT 方案回答問題、整理 Lumen AI。免費版不能用在其他 app。") };
+  const o = { sub: T("至少需要 ChatGPT Go 方案"), purpose: T("用你的 ChatGPT 方案回答問題、整理知識庫。") };
   let st;
   if (g.connected) {
     st = "on";
@@ -2746,34 +3631,34 @@ function chatgptCard(g) {
     o.note = T("中斷連接會取消授權並刪除 Lumen 的 ChatGPT 登入。");
   } else if (CN.waitGpt) {
     st = "wait";
-    o.detail = T("等你在瀏覽器同意…如果 OpenAI 的頁面說「無法取得必要權限」，表示這個帳號的方案不能用在其他 app。");
+    o.detail = T("等你在瀏覽器同意…如果 OpenAI 的頁面說「無法取得必要權限」，表示這個帳號的方案不能用在其他 App。");
     o.acts = cnBtn("gpt-cancel", T("取消"));
     o.note = T("登入完全在 OpenAI 的網頁完成，Lumen 不經手你的帳號密碼。");
   } else {
     st = "off";
     o.acts = '<button class="primary cn-gpt" data-cn="gpt-start">Continue with ChatGPT</button>';
-    o.note = T("在 OpenAI 的網頁同意後就連上了。用量算在你的 ChatGPT 方案，和其他 app 共用同一份額度。");
+    o.note = T("在 OpenAI 的網頁同意後就完成連接。用量算在你的 ChatGPT 方案，和其他 App 共用同一份額度。");
   }
   return card("ChatGPT", st, o);
 }
 
 function jevCard(j) {
-  const o = { sub: T("選用：需要 TypeSafe 金鑰"), purpose: T("Jev 幫 Lumen 做小判斷：找相關的頁、挑出筆記的重點、檢查 AI 整理得對不對。不連也能用，搜尋會改成比對關鍵字。") };
+  const o = { sub: T("選用：需要 TypeSafe 金鑰"), purpose: T("Jev 依語意搜尋和判斷，用量透過 API 另外計費，費用付給 TypeSafe。強烈建議同時連接 AI 和 Jev，發揮 Lumen 的全部功能。沒有 Jev 也能照常使用 Lumen，但搜尋、地圖、旁註等功能只會比對關鍵字，效果會明顯變差。") };
   let st;
   if (j.connected) {
     st = "on";
-    o.detail = S.jevOn ? T("目前使用：你的 TypeSafe 金鑰。") : T("已連接，但你之前把 Jev 關掉了，所以沒有在使用。");
-    o.acts = (S.jevOn ? "" : cnBtn("jev-resume", T("打開 Jev"), true)) + cnBtn("jev-remove", T("中斷連接")) + cnLink("https://console.typesafe.ai/", T("管理用量"));
-    o.note = j.source === "app" ? T("中斷連接會刪掉 Lumen 存的金鑰。") : T("中斷連接只是 Lumen 不再使用 Jev，你的金鑰檔案不受影響。");
+    o.detail = T("目前使用：你的 TypeSafe 金鑰。");
+    o.acts = cnBtn("jev-remove", T("中斷連接")) + cnLink("https://console.typesafe.ai/", T("管理用量"));
+    o.note = j.source === "app" ? T("中斷連接會刪除 Lumen 儲存的金鑰。") : T("中斷連接只是 Lumen 不再使用 Jev，你的金鑰檔案不受影響。");
   } else if (CN.jevEditing) {
     st = "off";                                    // nothing is running yet: it waits for the key
     o.detail = T('<input id="cn-jev-key" type="password" autocomplete="off" placeholder="貼上 TypeSafe 金鑰">');
     o.acts = cnBtn("jev-save", T("儲存"), true) + cnBtn("jev-cancel", T("取消"));
-    o.note = T("貼上金鑰後按「儲存」，金鑰只存在這台電腦。");
+    o.note = T("貼上金鑰後按「儲存」，金鑰只儲存在這台電腦。");
   } else {
     st = "off";
     o.acts = cnBtn("jev-connect", T("連接 Jev"), true);
-    o.note = T("到 TypeSafe 網站申請金鑰（一串像密碼的字），貼進來就好，費用很低。");
+    o.note = T("到 TypeSafe 網站申請金鑰，再按「連接 Jev」貼上。");
   }
   if (CN.jevMsg) o.err = esc(CN.jevMsg);
   return card("Jev", st, o);
@@ -2795,22 +3680,21 @@ async function connectClick(e) {
   if (what === "claude-connect") await run("/api/connect/claude/connect");
   else if (what === "claude-terminal") await run("/api/connect/claude/terminal");
   else if (what === "claude-cancel") await run("/api/connect/claude/cancel");
-  else if (what === "claude-disconnect") { if (await sure("Claude", T("Lumen 不再使用 Claude Code；你在 Claude Code 的登入不受影響。"))) await run("/api/connect/claude/disconnect"); }
+  else if (what === "claude-disconnect") { if (await sure("Claude Code", T("Lumen 不再使用 Claude Code；你在 Claude Code 的登入不受影響。"))) await run("/api/connect/claude/disconnect"); }
   else if (what === "gpt-start") { if (await run("/api/connect/chatgpt/start")) CN.waitGpt = true; }
   else if (what === "gpt-cancel") CN.waitGpt = false;
   else if (what === "gpt-signout") { if (await sure("ChatGPT", T("Lumen 會取消授權並刪除這台電腦上的 ChatGPT 登入。"))) await run("/api/connect/chatgpt/signout"); }
-  else if (what === "jev-connect") { const r = await run("/api/connect/jev/connect"); CN.jevMsg = ""; if (r && r.need_key) CN.jevEditing = true; else { await jevOnAgain(); await refreshTree(); } }
-  else if (what === "jev-resume") await jevOnAgain();
+  else if (what === "jev-connect") { const r = await run("/api/connect/jev/connect"); CN.jevMsg = ""; if (r && r.need_key) CN.jevEditing = true; else await refreshTree(); }
   else if (what === "jev-cancel") { CN.jevEditing = false; CN.jevMsg = ""; }
   else if (what === "jev-save") {
     const k = ($("#cn-jev-key") || {}).value.trim(); if (!k) return;
-    t.disabled = true; t.textContent = T("測試中…");
-    try { await api("/api/connect/jev/save", { key: k }); CN.jevMsg = ""; CN.jevEditing = false; await jevOnAgain(); await refreshTree(); }
+    t.disabled = true; t.textContent = T("正在測試…");
+    try { await api("/api/connect/jev/save", { key: k }); CN.jevMsg = ""; CN.jevEditing = false; await refreshTree(); }
     catch (err) { CN.jevMsg = err.message; }
   }
   else if (what === "jev-remove") {
     const own = ((await api("/api/connect/status").catch(() => ({}))).jev || {}).source === "app";
-    if (await sure("Jev", own ? T("Lumen 會刪掉它存的金鑰。") : T("Lumen 不再使用 Jev；你的金鑰檔案不受影響。"))) { await run("/api/connect/jev/remove"); await refreshTree(); }
+    if (await sure("Jev", own ? T("Lumen 會刪除它儲存的金鑰。") : T("Lumen 不再使用 Jev；你的金鑰檔案不受影響。"))) { await run("/api/connect/jev/remove"); await refreshTree(); }
     CN.jevMsg = "";
   }
   refreshConnect();
@@ -2819,6 +3703,9 @@ async function connectClick(e) {
 // at start: the ChatGPT plan's models for the model menu; on the first run, nothing connected → the page once
 (async () => {
   try {
+    // asked once the note list is in (after 1.5s when none comes: the start screen). The answer takes two runs of the Claude
+    // program; asked together with the list, it made the list, and the home behind it, arrive later.
+    await new Promise(r => { window.addEventListener("lx-tree", r, { once: true }); setTimeout(r, 1500); });
     const st = await api("/api/connect/status");
     if (st.chatgpt.connected && !st.claude.connected && !isGpt(aiModel())) setPref("aiModel", "chatgpt");
     if (!st.chatgpt.connected && st.claude.connected && isGpt(aiModel())) setPref("aiModel", "auto");
@@ -2841,9 +3728,9 @@ function railSync() {
     const g = b.dataset.go, on = g === "ai" ? !rightHidden() && S.rtab === "ai" : !L.leftOff && S.sideTab === g;
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
   });
-  $("#lhead-name").textContent = { journal: T("日記"), raw: T("筆記"), assets: T("附件"), wiki: T("Lumen AI"), results: T("搜尋") }[S.sideTab] || "";
-  const act = { journal: [T("＋ 今天"), T("打開今天的日記，沒有就照模板建立")], raw: [T("＋ 新筆記"), T("在筆記最上層新增一篇（右鍵點資料夾可以加在那裡）")],
-    wiki: [T("✦ 檢查"), T("用 AI 檢查 Lumen AI：矛盾、斷掉的連結、缺的頁")] }[S.sideTab];
+  $("#lhead-name").textContent = { journal: T("日記"), raw: T("筆記"), assets: T("附件"), wiki: T("知識庫"), results: T("搜尋") }[S.sideTab] || "";
+  const act = { journal: [T("＋ 今天"), T("打開今天的日記，沒有就用範本建立")], raw: [T("＋ 新筆記"), T("在筆記最上層新增一篇筆記，右鍵點擊資料夾可以新增在那裡")],
+    wiki: [T("檢查"), T("用 AI 檢查知識庫：概念的衝突、過時的連結、缺少的頁面")] }[S.sideTab];
   const b = $("#lhead-act");
   b.hidden = !act || !!S.tree.read_only;
   if (act) { b.textContent = act[0]; b.title = act[1]; }

@@ -34,7 +34,8 @@ if (LANG === "zh-Hans") {
     if (x.status === 200) T2S_UI = JSON.parse(x.responseText);
   } catch (e) {}
 }
-const toHans = s => { if (!T2S_UI) return s; let o = ""; for (const c of s) o += T2S_UI[c] || c; return o; };
+// 著 is left alone by the table (著作 is 著 in both); in the interface it is almost always the particle, written 着 (接着, 开着)
+const toHans = s => { if (!T2S_UI) return s; let o = ""; for (const c of s) o += T2S_UI[c] || c; return o.replace(/(^|[^原显])著(?![者作名])/g, "$1着"); };
 
 // The dictionary for the chosen language; Japanese and Korean fall back to English for a string they lack.
 const DICT_OWN = LANG === "en" ? LUMEN_EN : LANG === "ja" && typeof LUMEN_JA !== "undefined" ? LUMEN_JA

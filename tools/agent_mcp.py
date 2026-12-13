@@ -19,6 +19,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import traceback
@@ -33,7 +34,6 @@ PHASE = os.environ.get("LUMEN_AGENT_PHASE", "plan")
 JEV_ON = os.environ.get("LUMEN_AGENT_JEV") == "1"
 TASK = os.environ.get("LUMEN_AGENT_TASK", "")
 FILES = os.environ.get("LUMEN_AGENT_FILES") == "1" or PHASE == "lean"
-RUN = os.environ.get("LUMEN_AGENT_RUN", "")
 WHOLE = os.environ.get("LUMEN_AGENT_WHOLE") == "1"          # the user asked for the note to be read whole
 # a long note organised a part at a time: this run covers lines PART ("A-B") of the note NOTE only
 NOTE = os.environ.get("LUMEN_AGENT_NOTE", "")
@@ -281,8 +281,8 @@ def t_remove(a):
 
 def t_log_append(a):
     entry = str(a.get("entry") or "").strip()
-    if not entry.startswith("## ["):
-        raise ValueError("an entry starts with its header line: ## [YYYY-MM-DD] operation | Title")
+    if not re.match(r"## \[\d{4}-\d{2}-\d{2}\] [a-z]+ \| \S", entry):   # every header names its page (2026-12-10: a contradiction's had none)
+        raise ValueError("an entry starts with its header line: ## [YYYY-MM-DD] operation | Title (the page's title)")
     full = os.path.join(wiki.VAULT, "wiki", "log.md")
     text = open(full, encoding="utf-8").read() if os.path.exists(full) else "# Log\n"
     save(full, text.rstrip("\n") + "\n\n" + entry + "\n")

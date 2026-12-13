@@ -361,7 +361,7 @@ def claude_terminal():
     _stop_login()
     path = os.path.join(APP, "Claude login.command")
     with open(path, "w", encoding="utf-8") as f:
-        f.write("#!/bin/sh\necho '登入 Claude Code：瀏覽器會打開 Anthropic 的登入頁（如果你剛才關掉了，會再開一次）。'\n"
+        f.write("#!/bin/sh\necho '登入 Claude Code：瀏覽器會打開 Anthropic 的登入頁面。'\n"
                 "echo '在那裡登入並按 Authorize；如果瀏覽器沒有打開，照下面的說明複製網址。'\necho\n"
                 "%s auth login --claudeai\n" % shlex.quote(exe))
     os.chmod(path, 0o700)
@@ -516,9 +516,9 @@ def gpt_callback(q):
         return 200, page("沒有連接 ChatGPT", "你在 ChatGPT 的頁面沒有同意。回到 Lumen 隨時可以再試。")
     issued = (q.get("client_id") or [""])[0] or pend["client_id"]
     if pend["client_id"] != "dynamic_agent_client" and issued != pend["client_id"]:
-        return 400, page("連接沒有完成", "OpenAI 回傳的 app 編號和之前的不一樣，為了安全沒有接受。")
+        return 400, page("連接沒有完成", "OpenAI 回傳的 App 編號和之前的不一樣，為了安全沒有接受。")
     if issued == "dynamic_agent_client":
-        return 400, page("連接沒有完成", "OpenAI 沒有回傳這個 app 的編號。")
+        return 400, page("連接沒有完成", "OpenAI 沒有回傳這個 App 的編號。")
     d = gpt_load()
     if d.get("client_id") != issued:              # "retain the issued client_id" (never dynamic_agent_client)
         d["client_id"] = issued
@@ -543,8 +543,8 @@ def gpt_callback(q):
               "email": claims.get("email"), "connected_at": time.time(), "welcomed": False})
     gpt_save(d)
     if "chatgpt.tokens.use.direct" not in d["scope"].split():
-        return 200, page("已登入，但沒有方案使用權", "你登入了 ChatGPT，但沒有同意讓這個 app 使用你的 ChatGPT 方案。回到 Lumen 可以再連接一次。")
-    return 200, page("已連上 ChatGPT", "可以關掉這個分頁，回到 Lumen。")
+        return 200, page("已登入，但沒有方案使用權", "你登入了 ChatGPT，但沒有同意讓這個 App 使用你的 ChatGPT 方案。回到 Lumen 可以再連接一次。")
+    return 200, page("已連接 ChatGPT", "可以關掉這個分頁，回到 Lumen。")
 
 
 def page(title, text):
@@ -718,7 +718,7 @@ def jev_why(status):
     if status in (401, 403):
         return "Jev 不接受這把金鑰，請再檢查一次（代碼 %s）。" % status
     if not status:
-        return "連不上 Jev，請檢查網路，再試一次。"
+        return "連接不上 Jev，請檢查網路，再試一次。"
     if status in (402, 429):
         return "Jev 的額度用完，或請求太多，請稍後再試（代碼 %s）。" % status
     if 400 <= status < 500:

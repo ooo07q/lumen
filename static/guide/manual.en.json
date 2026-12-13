@@ -1,0 +1,957 @@
+{
+ "made": "2026-12-13",
+ "lang": "en",
+ "controls": {
+  "gear": "Settings",
+  "general": "General",
+  "connect": "Connect AI…",
+  "sidesw": "Show in the margin",
+  "privsw": "Folders not provided to AI",
+  "bigask": "Ask first when a web page makes a very big note",
+  "helpsw": "Help text",
+  "search": "Search box",
+  "folders": "Folders",
+  "home": "Home",
+  "split": "Split view",
+  "ingest": "Organise into the knowledge base",
+  "js": "Provided to",
+  "ask": "Ask AI about this page",
+  "chat": "Talk with the AI",
+  "plus": "Open another note",
+  "back": "Back",
+  "fwd": "Forward"
+ },
+ "pages": [
+  {
+   "id": "enter",
+   "t": "Getting in",
+   "sum": "Every start begins here.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "On a computer you have used before, you usually go straight to step 6."
+     ]
+    },
+    {
+     "h": "Getting in",
+     "x": [
+      "Start Lumen. The terminal prints an address with an access code (the start link).",
+      "If you don't open Lumen from the start link, you stop at a help page: “Open this page from Lumen's start link.” Open that address once, and this browser remembers it from then on.",
+      "If you haven't opened a folder yet, you see “Welcome to Lumen”. One line below explains: Lumen keeps your notes, journal and knowledge base in one folder on your computer; the AI doesn't change your notes.",
+      "The “Recent” list (if there is one): each row is a name and a path, and may carry “In use”, “Protected · read-only” or “Folder not found”. Every row except the one in use has an × on the right; it only takes the row off the list and leaves the folder alone. There is no button that clears the whole list at once.",
+      "Two buttons: “＋ New folder” and “Open a folder…”. Press one and a folder browser appears below: the top row shows the places where your recently used folders are (up to 3; before you have used any, this row isn't there), then ← up one level and the subfolders. In your home folder, the first row is “iCloud Drive”. Folders Lumen has opened are marked “Folder used by Lumen”; other apps' settings or folder names don't count. To create one, type a name and press “Create in “X””; to open one, press “Open “X””. You can't choose your whole home folder.",
+      "The first time you open a folder, Lumen shows “These look like a journal”: it lists the folders it doesn't provide to any AI for now. You can set each folder separately, then press “Save settings”. You can also change this later in [c:gear] › [c:general]. Only Lumen's own journal section is the journal; other folders that look like a journal are still notes, just not provided to AI for now.",
+      "You reach the home map. While the map loads, it shows “Loading Lumen…”. When the knowledge base has no pages yet, the card says “Where to start?” and “The knowledge base has no pages yet; organise a note with AI first.”, with “Add a web page or file” below. If you type in the [c:search] at this point, the card changes to “The knowledge base has no pages to search yet; press ⌘ + Enter to ask AI.”"
+     ]
+    },
+    {
+     "h": "Screen: choosing a folder",
+     "x": [
+      "First say where your notes are, then begin.",
+      "Lumen keeps your notes, journal and knowledge base in one folder on your computer; the AI doesn't change your notes.",
+      "You can create a new folder or open an existing one. The top row of the folder browser shows the places where your recently used folders are; folders Lumen has opened are marked “Folder used by Lumen”. In your home folder, the first row is “iCloud Drive”. In the recent list, every row except the one in use has an ×, which only takes it off the list.",
+      "The first time you open a folder, folders that look like a journal are not provided to any AI at first. You decide whether to provide them, then press “Save settings”. Only Lumen's own journal section is the journal; other folders are still notes."
+     ]
+    }
+   ],
+   "on": [
+    "gear",
+    "general",
+    "search"
+   ],
+   "rel": [
+    "top"
+   ]
+  },
+  {
+   "id": "top",
+   "t": "The top bar",
+   "sum": "A floating capsule that stays on every screen.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "The tabs and [c:plus] follow it on the right.",
+      "In [c:split], the capsule stands on the map side and the tabs stand on the note side.",
+      "When the split is top and bottom with the main page below, the capsule stands at the top of the main page's half, centred, and the tabs stay at the very top.",
+      "When the window is too narrow to fit a tab beside the capsule, the tabs and [c:plus] move to a row under the capsule."
+     ]
+    },
+    {
+     "h": "The top bar",
+     "x": [
+      "Lumen: Hover over it to see “In use: ” and the folder's location, with “Click to switch folders” below. Click it to list your folders: the current one is ticked, followed by the three most recent, “Other folders…” and “Show in Finder”. Each recent row (except the current one) has an × at the end. It appears when you hover over the row or reach it with the keyboard; on a touch screen it is always there. Its colour follows the theme.；“Other folders…” goes back to the list in [p:enter], with the title changed to “Switch folder”. If you have unsaved changes, Lumen asks first. If the folder itself is renamed outside Lumen, or moved next to where it was, it stays the same row in the list and keeps all its settings. Pressing × only takes the row off the list and leaves the folder alone: the menu stays open, the row folds away (150ms), a notice below says “Removed “X” from the list.”, and “Undo” puts it back where it was. Keyboard: → moves to the ×, ← moves back, and Delete or Backspace removes it at once.",
+      "[c:home] (house): Goes back to the home map and clears the [c:search]. In [c:split], the main page's half goes back to the map and the other half stays put.；It also ends the current trail; the next page you look at starts a new one ([p:trail]).",
+      "‹ ›: Back and Forward, right after [c:home]. A click does the same as ⌘[ ⌘], and the screen slides the same way.；Both buttons are always there；when there is nowhere to go, the button fades and does nothing when pressed. In [c:split], only the half you clicked last moves. However narrow the capsule gets, both buttons stay；it is the [c:search] hint text that gives way.",
+      "[c:search]: “Search pages and notes, or press ⌘ + Enter to ask AI”；when the capsule narrows, it shortens to “Search pages or ask AI”, then to just “Search”, and when even “Search” doesn't fit, only the magnifying glass is left. “Lumen” on the left stays visible at every width and in [c:split]. When the map is in view, typing only moves the map ([p:type])；if you ask how to use Lumen, the card in the middle of the map changes to the guide ([p:ask]).；⌘K jumps here. When a note or journal fills the screen, typing brings up a drop-down list, and Enter opens a search results tab；clicking the empty search box opens [c:folders]. If you leave the search box and click back into it with the text unchanged, it doesn't search again, and the earlier results stay. Paste a web address and press Enter to save it as a note；an address you saved before opens that note directly.",
+      "[c:split]: Press it once and the note and the map sit side by side；while split, press it again to keep the half you clicked last and fold the other half into a tab. Hover over it to see “Splits the window into left and right with a tab. ⌥-click or right-click to split top and bottom instead”.；Right-click or ⌥-click to open a menu: Side by side, Top and bottom；while split, it also has Swap sides, Main screen only and Tab only ([p:tabs]). The menu's top-left corner sits right below the button and it opens down and to the right, without covering the button；pressing the split button again while the menu is open only closes the menu. If nothing is open, it first opens the most recent note；if there is no recent one either, it says “Open a note first, then split.”",
+      "Folders: Opens [c:folders] ([p:folders]); press again to close it.",
+      "Settings (gear): A menu: General, Language (showing the current language, for example “Language: English”), [c:connect] ([p:prefs]).",
+      "Tabs: Click one to switch to it；× closes it.；Dragging and the right-click menu are in [p:tabs].",
+      "Chat bubble: Next to [c:plus]; opens a conversation tab with the cursor already in the input box.；The same as the small icon on conversation tabs.",
+      "Job progress: While organising or checking is under way and you are not on that job's tab, a line of small text appears under the capsule: Getting ready… / Reading and planning… / Plan ready for you to review / Organising the knowledge base… / Organised / Not finished / Cancelled / Stopped. When checking, “ (checking the knowledge base)” is added. When recording a conflict it says “AI is reading both sides…”, “The AI is recording the conflict on the page…”, “Recorded”.；Click it to go back to that job ([p:job]).",
+      "+: A menu: notes you opened recently that aren't open now (up to 8), and last “Find one with [c:search]…”.；Choosing one opens it in a new tab. If you press [c:plus] while Lumen is still loading, the menu opens once loading is done."
+     ]
+    }
+   ],
+   "on": [
+    "plus",
+    "split",
+    "home",
+    "search",
+    "folders",
+    "connect"
+   ],
+   "rel": [
+    "enter",
+    "trail",
+    "type",
+    "ask",
+    "tabs",
+    "folders"
+   ]
+  },
+  {
+   "id": "home",
+   "t": "The home map",
+   "sum": "You are here when you open Lumen, and [c:home] brings you back here.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "The card in the middle says “Where to start?” and “Type a name, ask a question, or pick a page on the map.” This card has no buttons."
+     ]
+    },
+    {
+     "h": "What's on the screen",
+     "x": [
+      "Topics at the top: up to four, two to a row. Pages linked to each other are grouped into topics by tag, and a topic's name is the tag (for example philosophy, ai). The ones where you spend the most time come first. Under each topic is a grey line, “X, Y and N pages in all”, where X and Y are pages with that tag. A group of pages without a tag is named after the page you look at most, “Around X”, and its grey line says “Also Y, Z and more: N pages”.",
+      "A column of names on the left, in two groups, each with a small heading: “Pages you read often” is the few pages you look at most, and “Near pages you read often” is pages linked to them that you haven't looked at yet. When you are new and have no habits yet, the two groups become “Most linked” and “Recently added”. What doesn't fit is summed up as “N more pages”. A heading that is too long wraps onto the next line instead of being cut off.",
+      "A column on the right: your last trail, up to six pages. The first page has “The page where you left off” in front of it, and lines join the pages. You have seen every page in this column, so each name has a solid dot in front, like the pages you have seen on the map. If you have no trail yet, this column isn't there.",
+      "Under the card is a question, for example “How are “Nvidia” and “AI Chips” related?”."
+     ]
+    },
+    {
+     "h": "What you can do",
+     "x": [
+      "Click a topic or any name: the card changes to that page, and you are in [p:trail]. The grey note beside a name can also be clicked and opens the page it mentions; the small headings and “N more pages” are only labels.",
+      "Click a page in the “The page where you left off” column: you rejoin that old trail and carry on from there.",
+      "Click the question below: the question goes into the [c:search] and the map lays itself out around it first. It isn't sent. Press ⌘Enter to ask the AI.",
+      "Just start typing: [p:type].",
+      "The grey text and the two columns change with the window width: first the text gets smaller (13, 12, 11px), then it wraps, and what doesn't fit says “N more pages”. When the map is narrower than 600px, the card gets narrower first, down to 220px. In [c:split] the map is at least 440px wide and the two columns don't fold away; only a narrower window folds them. In a very short strip (for example the top half of a top-and-bottom split), the topics go first and the card gets narrower; the list on the left shrinks but stays, with at least two rows plus “N more pages”; “You are here” comes below “Jev: the most helpful page”. When there is no room at all beside the card (a very narrow side-by-side split), the list and “You are here” move below the card. Topics, often-read pages and your last trail are kept on this computer only."
+     ]
+    },
+    {
+     "h": "Screen: the home map",
+     "x": [
+      "The home page has no list; it has the pages you often look at.",
+      "Topics are at the top: grouped by tag, up to four, two to a row. A grey line underneath says which pages they hold.",
+      "The left side has two groups: Pages you read often and Near the pages you read often. The right side is The page where you left off, the trail you left halfway last time; names in this column have a solid dot in front, like pages you have seen.",
+      "Under the card is a suggested question. Clicking it fills it into the [c:search] first; it isn't sent."
+     ]
+    }
+   ],
+   "on": [
+    "search",
+    "split"
+   ],
+   "rel": [
+    "trail",
+    "type"
+   ]
+  },
+  {
+   "id": "type",
+   "t": "Typing on the map",
+   "sum": "With Jev connected, Jev decides everything on the map: Lumen asks Jev once, only after you stop typing for 0.6 seconds; where the sentence splits into separate things, which page each thing is, the card in the middle, the list on the left and the page below the card all follow Jev's answer.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "Until Jev answers, the map stays as it was before you typed, and under the card it says “Jev is searching for related pages…”; when the answer comes, everything changes at once. Each extra character you type starts the wait again.",
+      "Jev isn't asked while you are choosing characters with an input method, and text it has already been asked about shows at once when you type it again.",
+      "Jev only searches pages in the knowledge base.",
+      "If Jev isn't connected or doesn't answer, names and keywords are matched on this computer with every character you type, and the map moves with them.",
+      "A full search and the AI only start when you press for them.",
+      " If the sentence you type contains two or more things (like the question on the home page), the map changes its layout: each thing gets its own spot at the top, with its sentence from that page below it (the sentence is shown only when each spot is at least 150px wide). The lines meet at the page that discusses them most, which is the card.",
+      "With Jev connected, Jev decides where the sentence splits: Lumen only finds the places where it might split (such as and, 和 or 、) and asks Jev one question for each; only at 0.8 or more are the parts treated as one name, so Pride and Prejudice, for example, isn't split. When Jev doesn't answer, it splits at every place.",
+      "The line under the card names what you typed, for example ““AI Chips” discusses how Nvidia and AI Chips relate.”; when no page discusses them together, it says “No page mentions Kant, Hume and robot together; only links here.”, and with Jev it also says which page discusses which of them.",
+      "This line carries the search button, not “Ask about these pages”.",
+      "The card is linked to the names it discusses with solid lines, and those names are coloured differently from the rest; names it does not discuss are pale grey, with no line.",
+      "The name floating below is “Jev: the most helpful page” (not there without Jev).",
+      "On the left, “Read “some word” as Z” may appear; clicking it uses another page to understand that word. This also counts as a step for Back and Forward.",
+      " Only then does the [c:search] have a drop-down list.",
+      "When the map is in view, on the home page or in [c:split], typing always searches on the map.",
+      "Clicking the empty [c:search] opens [c:folders] below it.",
+      "As soon as you type, it becomes a list.",
+      "With Jev connected, once you have typed two Chinese, Japanese or Korean characters, or three letters or more, Jev is asked 0.45 seconds after you stop typing, the same way as for the map (first picking likely pages, then scoring them), so it takes only a few requests. The top group, “Jev semantic search”, lists up to 7 knowledge base pages, with no scores, shaded in the three steps, a little clearer than elsewhere.",
+      "Then come one group each for Journal (when you type a date), “Related content” (knowledge base pages whose names match) and Notes, a row “Ask AI: “…”” (⌘↵), and last a row “↵ List the pages Jev found”.",
+      "Without Jev, there are two groups, Knowledge base and Notes, and the last row is “Search the text for “…””.",
+      "Pressing Enter with no row selected opens a search results tab.",
+      "Notes aren't provided to Jev; only their names are matched.",
+      "If you ask the AI from here, the note you were in goes along as context.",
+      "If you type a web address, Enter saves it as a note.",
+      "If you ask how to use Lumen, pages of the guide are also listed in the knowledge base group ([p:ask])."
+     ]
+    },
+    {
+     "h": "What's on the screen",
+     "x": [
+      "The card in the middle is the best match: its kind (for example “People & things”), name and summary, the button “Open “X””, and a green “Ask Claude Code about “X”” (it says ChatGPT if you use ChatGPT), where X is the page on the card. At the window's original size, each button stays on one line, and a name that is too long ends with …, with the full name shown on hover; when fewer than 10 characters would be left, the button wraps instead and shows the whole name. When the window gets smaller, or you drag the divider so the map narrows, the buttons wrap as usual. The card shows no usage numbers.",
+      "The card always stays in the middle of the map. When space is short, the card first tightens its spacing, puts Lumen's line on one row, shortens the summary and shrinks the text, but the two buttons always stay, and it never covers the page below the card. When you drag the divider, the card's width, its text size and the lists beside it change gradually with the map's width, rather than switching suddenly at some width.",
+      "The lower part of the card has one line from Lumen or Jev, labelled “Lumen” or “Jev” in front, in the same text size as beside it; it may carry “Ask about these pages” or “Search the knowledge base and notes for everything on “X””. Each message is in the table below.",
+      "Above the card are the pages you have looked at. The page you are on is marked “You are here” and is the only solid name tag on the map; pages you visited are grey, each with a solid dot in front. If other pages lie between them and the card, those pages are grey and marked “via”. A line only means two pages are linked; the trail is drawn with ordinary lines too. The card sits in the middle of the map, with the pages you looked at above it; when they don't fit, the top shows “N earlier pages”, which you click to page back. While the pointer rests on the card, the card stays on the page it is showing.",
+      "A floating name below the card: with Jev connected it is labelled “Jev: the most helpful page”, the page Jev thinks helps most with the whole sentence you typed (never the card itself), placed there however low its score; below 0.8, the name and line fade in the three steps, while the label stays as usual. This slot is empty until Jev answers, and never holds a page Jev didn't choose. However small the window, this slot stays: when space is short, the card makes a little room; in a very short strip it moves up, with the pages you have seen below it and “You are here” last. Without Jev, this slot is empty while you type. In dark appearance its background is a little lighter.",
+      "How Jev's scores are shown: 0.8 or more as usual; names and lines from 0.6 to 0.8 are fainter; 0.2 to 0.6 fainter still; 0.2 or below aren't listed. There are no extra words and no numbers.",
+      "The grey text on the right: summaries of the pages above and of the page below the card, up to two lines each.",
+      "The left column has two groups, each with a small heading: with Jev connected, “Other related pages” and “Linked to this page”; without Jev, the first group is “Name matches”. After you press search, the first group is also “Other related pages”.",
+      "When no page matches: with Jev connected, if every score Jev gives the whole sentence is below 0.2, the map doesn't change and stays as it was before you typed; the line under the card says “Nothing in the knowledge base is related to “X”.”, and the search button is still there (after a search with results, it is “List every page about “X””). Without Jev connected, the card shows only what you typed, with no buttons and no names beside it, and below it are “No matching name.” and the search button. Without Jev connected, when it looks like a typo, the card stays on the page you were just on, as if the name still matched: what you typed is close enough to that page's name or alias (similarity 0.55 or more, counted by how many characters would need changing), and no other page or note is closer. If it isn't close enough, the normal search applies."
+     ]
+    },
+    {
+     "h": "What you can do",
+     "x": [
+      "Click a name: a knowledge base page, and the card changes to that page; a note, source or journal entry opens in a tab. ⌘-click always opens a new tab.",
+      "Enter: opens no page; it only highlights the page Lumen suggests (usually the one floating below the card). To go there, click it. The same goes for a question: to ask the AI, press ⌘Enter.",
+      "↑ ↓ only move the cursor in the [c:search]; they don't choose between names. Esc: first removes the highlight, then clears the text, then leaves the search box. When the search box is empty, ⌘Enter does nothing.",
+      "“Open “X””: opens it in a tab, and that page fills the screen.",
+      "When you open something from the map (the card, a name on the map, a tab, Forward), the [c:search] is cleared; ⌘[ goes back to the typing step and the text comes back. In split view the map is still beside you, and the text stays.",
+      "“Ask Claude Code about “X””: always asks about the card's page: “What do the notes say about “X”?”. What you typed in the [c:search] is only sent when you press ⌘Enter. Both ways of asking use the page the card is showing as background (it can also be a source page); with nothing typed, it is the page you are on; on the home page there is no background. After asking, the map stands on the card's page, which also counts as a step for Back and Forward: ⌘[ goes back first to what you typed, then to where you were before.",
+      "“Ask about these pages”: asks “How are “A”, “B”… related in the notes?”.",
+      "“Search the knowledge base and notes for everything on “X””: with Jev connected, Jev scores the knowledge base pages by meaning; notes are only searched for keywords in their text, on this computer, and aren't provided to Jev. If Jev isn't connected or doesn't answer, keywords are used for both. The card stays on the page it was on, the pages found gather around it, and under the card it says “The most related pages are on the map.”",
+      "“List every page about “X””: opens a search results tab with a magnifying glass icon, titled with what you typed. At the top is “Knowledge base · N” (by meaning or by keywords), below it “Your notes · N” (words in the text). With Jev connected, the knowledge base lists only the pages Jev found: 0.2 or more, up to 100, shaded in the three steps above, with no keyword results added. When Jev doesn't answer, the top of the list says “Jev didn't answer, so Lumen searched by keyword instead.” You can drag notes from here into folders: hold over the “Folders” button for 0.45 seconds and the panel opens; hold over a folder for 0.6 seconds to go into it. Right-click a row and the menu opens below that row.",
+      "The search and list-all buttons are the same kind of capsule: their background and text are tints mixed from the theme colour and the text colour, the text is clearly readable in every theme (contrast 4.5:1 or more), and there is no magnifying glass.",
+      "Just arrived on a page: Lumen: Type a name or click a page below; the timeline starts here.",
+      "Looked at a few pages: Lumen: You've read N pages.；Ask about these pages (from the third page on)",
+      "Typed another page (no Jev): Lumen: N pages away from “X”. / Linked directly to “X”. / No link leads here yet. / You read this page a moment ago.；Ask about these pages (when there is a link)",
+      "Waiting for Jev: Jev is searching for related pages… (the map stays as it was before you typed)",
+      "Jev answered: No sentence: the map is Jev's answer, and the page below the card carries its own label, “Jev: the most helpful page”. / Every score below 0.2: the map doesn't change, Jev: Nothing in the knowledge base is related to “X”.；Search the knowledge base and notes for everything on “X”",
+      "No match (no Jev): Lumen: No matching name.；Search the knowledge base and notes for everything on “X”",
+      "Only notes match: Lumen: Click a page to open it.",
+      "Searching: Jev: Searching by meaning…",
+      "Search done: The most related pages are on the map. / No close pages found. / Jev didn't answer; keywords found N pages. / Jev didn't answer and keywords found nothing.；List every page about “X”",
+      "The card is the guide: Lumen: Only the guide and your settings are provided to AI, never your notes."
+     ]
+    },
+    {
+     "h": "Screen: typing to find a page",
+     "x": [
+      "As you type, you see how it links to the page you are on.",
+      "With Jev connected, Jev decides everything on the map: Jev is asked only after you stop typing for 0.6 seconds; until it answers, the map stays as it was before you typed, with “Jev is searching for related pages…” under the card, and when the answer comes everything changes at once. Where the sentence splits, which page each thing is, the card, and the pages on the left and below the card all follow Jev. It isn't asked while you choose characters with an input method. Jev only searches the knowledge base. Without Jev, names are matched with every character you type.",
+      "The card in the middle is the best match: kind, name, summary, plus “Open “X”” and “Ask Claude Code about “X””, where X is the page on the card; at the window's original size the buttons stay on one line, and a name that is too long ends with ….",
+      "The card always stays in the middle of the map. When space is short, it first tightens its spacing, puts Lumen's line on one row, shortens the summary and shrinks the text, but the two buttons always stay, and it never covers the page below the card. Above are the pages you have looked at; You are here is the only solid name tag, and the grey pages marked via are the ones passed on the way here. A line only means two pages are linked.",
+      "In the short strip of a top-and-bottom split, the card gets narrower and the list on the left shrinks but stays, with at least two rows plus “N more pages”; “You are here” comes below “Jev: the most helpful page”. In a very narrow side-by-side split with no room at all beside the card, the list and “You are here” move below the card.",
+      "Floating below the card is Jev: the most helpful page: the one Jev scores highest, placed there however low its score; below 0.8, its name and the line to it are fainter (fainter still below 0.6), while the label stays as usual. The left side has two groups: Other related pages (Name matches without Jev) and Linked to this page. With Jev, there is no sentence under the card, only the search button. Enter only highlights the page below the card; click it to go there. Only ⌘Enter asks the AI, using the page the card is showing as background, and it does nothing when the box is empty.",
+      "When every score Jev gives the whole sentence is below 0.2, the map doesn't change, and under the card it says “Nothing in the knowledge base is related to “X”.”; you can still press Search the knowledge base and notes for everything on “X”: Jev searches the knowledge base by meaning, and notes are only searched for keywords in their text. When the search is done, the card stays on its page and says “The most related pages are on the map.”; then List every page about “X” opens a search results tab (magnifying glass icon), which lists only Jev's pages when Jev is connected. Both buttons are capsules in the same tint. When Jev doesn't answer, keywords are used instead.",
+      "Jev's scores come in three shades: 0.8 or more as usual, 0.6 to 0.8 faint, 0.2 to 0.6 fainter, 0.2 or below not listed; no numbers are shown. The grey note beside a name can be clicked and opens the page it mentions. Traditional and Simplified Chinese, and the different wordings used in Taiwan and mainland China, count as the same name (the mainland word for “information” also finds the Taiwan one).",
+      "Without Jev connected, a typo keeps the card on the page you were just on, as long as it is close enough to that page's name (similarity 0.55 or more) and no other page is closer.",
+      "If you ask how to use Lumen, the card changes to the part of the guide that fits best; press “Open “X”” to open the guide. The guide is only searched once you have typed two Chinese, Japanese or Korean characters, or three letters or more; Jev first answers just one question, whether you are asking how to use Lumen, and only if so does it score each passage of the guide.",
+      "When you open a page from the map, the [c:search] is cleared; in [c:split] the text stays."
+     ]
+    }
+   ],
+   "on": [
+    "search",
+    "split",
+    "folders"
+   ],
+   "rel": [
+    "ask"
+   ]
+  },
+  {
+   "id": "trail",
+   "t": "Trail (the pages you looked at)",
+   "sum": "Each page you look at on the map joins on after the previous one, forming a line called the trail.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "The trail is kept on this computer only, and it is still there after you close and reopen Lumen."
+     ]
+    },
+    {
+     "h": "Trail (the pages you looked at)",
+     "x": [
+      "Click a page: that page becomes the card, and the previous page moves above the card. While typing, Enter only highlights the suggested page; you still click it to go there.",
+      "Floating below the card is a page suggested to read next. With Jev connected it is labelled “Jev: the most helpful page”: Jev reads the pages linked to this page (up to 90) and, going by the pages you have seen, judges which would help most to read next; “Linked to this page” on the left is also ordered by Jev, listing only 0.2 or more, with those below 0.8 fainter. Each page and each stretch of the path you have taken is asked about only once; Back and Forward don't ask again. That slot is empty until Jev answers; if Jev doesn't answer, the order follows the links, as without Jev. Without Jev it is labelled “Next”: a page linked to this page, preferably also linked to pages you have seen.",
+      "Click one of the pages above to go back. If you go back and then look at another page, the original line doesn't disappear: it becomes “Another page” beside the page you left (when there is more than one, “N other pages”), attached by a short line. Click it to go back onto that line.",
+      "Press [c:home] and this trail ends; the next page you look at starts a new one. The old one is kept: the right side of the home page shows “The page where you left off”, and clicking any page there rejoins it.",
+      "From the third page on, “You've read N pages.” and “Ask about these pages” appear under the card; it hands the whole trail to the AI to ask how the pages relate.",
+      "The card has no “Start over”; to end a trail, press [c:home]."
+     ]
+    },
+    {
+     "h": "Screen: trail",
+     "x": [
+      "The pages you look at form a line; if you go back and look at another page, the original line is still there.",
+      "Pages you looked at are grey with a solid dot in front; the card is the current page, and floating below it is Jev: the most helpful page: Jev reads the pages linked to the card and picks one going by the pages you have seen; “Linked to this page” on the left is also ordered by Jev. Each stretch of the path is asked about only once; Back and Forward don't ask again. Without Jev it is Next. In dark mode its background is slightly lighter. What doesn't fit folds into “N earlier pages”.",
+      "A page you once moved away from has Another page hanging beside it (“N other pages” when there is more than one). From the third page on, the card has “You've read N pages.” and Ask about these pages below it.",
+      "Pressing [c:home] starts a new trail; the old one is kept, and the right side of the home page shows “The page where you left off”.",
+      "The ‹ › after [c:home] on the capsule do the same as ⌘[ ⌘]: back to the previous page, forward to the next. Both buttons are always there and fade when there is nowhere to go. However narrow the capsule gets, these two buttons and “Lumen” on the left stay, and the [c:search] hint shortens: “Search pages or ask AI”, “Search”, and finally just the magnifying glass."
+     ]
+    }
+   ],
+   "on": [
+    "home",
+    "search"
+   ],
+   "rel": [
+    "type",
+    "note"
+   ]
+  },
+  {
+   "id": "note",
+   "t": "Note pages",
+   "sum": "You get here from “Open “X”” on the card, a note's name on the map, [c:folders], [c:plus], or a link in an answer.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "It opens as a tab that fills the whole screen; to put it beside the map, press [c:split]."
+     ]
+    },
+    {
+     "h": "Knowledge base pages (organised by the AI)",
+     "x": [
+      "A row of details under the title: “Concepts / People & things / Sources organised by AI”, the date updated, also called, tags, and the folder it is in.",
+      "A grey summary, then the text. Every underlined name in the text can be clicked and opens that page.",
+      "The “Sources” at the end lists one page per line, with no repeats, in the order they were first cited. Each time the AI finishes organising, Lumen sorts them automatically, so the source list at the top of the page and “Sources” list the same pages.",
+      "Read-only. Attachments can't go here (“Knowledge base pages are written by the AI; add attachments to the notes or attachments in your folder.”), and pages can't be deleted here (“Knowledge base pages are kept by the AI and can't be deleted here.”).",
+      "On the right are the margin notes, from top to bottom: Conflicts recorded on this page, Linked to this page, See it on the map, Suggestions, attachments. Their width and text size are the same as a note's margin notes (see “Margin notes” below).",
+      "Linked to this page N: lists only pages that have a link with this page, whether this page links to them or they link here; pages that only mention the name without a link are left out. Each row has the name, kind, ×count and a one-line summary. The first 8 pages are listed, with “N more” below. Click a name to open that page, or ⌘-click to open it in a new tab; hover over a row or reach it with the keyboard and that page's name is highlighted in the text.",
+      "See it on the map: the map goes to this page, the same as clicking it on the map; this works for source pages and analysis pages too. In [c:split] the map is in the other pane and this page stays; ⌘[ takes the map back one step. A card brought to the map this way follows that page: if it is renamed, moved or updated, the card changes to match, and if it is deleted, it leaves the map.",
+      "When Jev thinks two sources may conflict, a “Suggestions” card appears. You can “Compare side by side”, press “Seen, it's fine”, or press “It's a real conflict: record it on “X”” (X is the page they discuss). Pressing it starts a job ([p:job]): the AI first reads both sides and lists a plan, then stops and waits until you press “Record” before it records both claims and their sources on X. While the job runs, this button is gone. Once recorded, this card no longer appears, and the top of X's margin notes gets a “Conflicts recorded on this page” block listing “Recorded conflict”; when a heading is only the name of a kind (for example Contradiction), the first sentence of the content is used instead. Press “Undo all” and the card comes back. A read-only folder doesn't have this button.",
+      "The text of knowledge base pages has no dotted underlines and doesn't mark names that aren't linked yet. For a note locked as read-only, the margin notes look the same as for a note."
+     ]
+    },
+    {
+     "h": "Your own notes",
+     "x": [
+      "A fixed row at the top of the note: the formatting tools, and on the right, in order, the organising status, properties, save status and ⋯. When you scroll down, the title tucks into this row. As the window or [c:split] gets narrower, the row folds step by step: first format, lists and insert fold into three drop-down menus; then indent folds into lists, and “Saved automatically” into ⋯; then everything folds into a single “Aa” menu, and Ask AI keeps only its icon; if that's still not enough, properties and [c:ingest] go into ⋯. Nothing gets cut off.",
+      "Formatting tools: the “Style” drop-down (Heading, Subtitle, Subheading, Body text), B, I, U, S, bulleted list, dashed list, numbered list, checklist, table, image or attachment, decrease indent, increase indent.",
+      "Organising status: “To organise” has a hollow circle in front, “Organised” a solid one. Clicking it explains: when not organised, it gives Jev's suggestion, written out directly with no score (for example “Jev suggests organising it: same subject as pages there, adding new arguments, cases or data.”); when organised, it says “Organised into the knowledge base: X, into N pages.” and lists those pages.",
+      "When a note isn't organised, [c:ingest] is next to it (for a long note that's partly done, “Organise the next part”). Pressing it takes you to [p:job].",
+      "Properties: expand to see and change them; when there are none, it says “Add properties”.",
+      "Saving: once saved it says “Saved automatically HH:MM”; if it fails, “Not saved: …”. If this note is changed elsewhere while you are typing, what you wrote is saved as “original name (your version)” in the same folder, and the original file keeps the other version. The tab carries on with your version, with a line at the top: “This note was changed elsewhere, so what you wrote was saved as a separate file, “X”.” and “Open the original”. If it happens again, it is “(your version 2)”. It only counts when the content really changed; when iCloud rewrites the file, or Lumen saves it itself, saving goes on as usual.",
+      "⋯: lock this note (read-only), undo this edit, discard changes, earlier versions…, delete (moves it to the Trash; you can undo).",
+      "Click the title to rename the note. Links to it from other notes are updated too, including links written as “[[folder/name]]”; words inside code are left alone. Changing only upper and lower case works too. After a rename or move, Back and Forward follow the new name and place. If you rename or move it outside Lumen (in Finder, for example), whether Lumen was open or closed at the time, everything follows: tabs (including attachment tabs), “Recently viewed”, the map and [c:privsw]. Items moved to the Trash aren't followed. When you name a new note and press Enter, what you type right after is kept; if a rename or a move to a folder isn't finished yet, saving waits for it and saves under the new name, and undo and the cursor position stay as they were.",
+      "A new note is called “Untitled”; if the folder already has one, a number is added.",
+      "Labels: “Your notes”, “Journal”, “Not provided to AI”. A journal entry is always labelled “Journal”, whether or not it is provided to AI.",
+      "When a journal entry is in a tab or side by side, an extra [c:js] button appears to the left of Ask AI, followed by who it is provided to now (if none, it says “This computer only”). It is the same setting as on the journal page. When the toolbar narrows, it doesn't fold into ⋯; when only “Provided to” is left, it uses the accent colour if the journal is shared."
+     ]
+    },
+    {
+     "h": "While you write",
+     "x": [
+      "When you write a name that exists in the knowledge base but isn't linked yet, its first appearance gets a dotted underline. It is only a hint: a click places the cursor, ⌘-click opens that page, and no small card pops up over the name. To open or link it, use its row in the margin notes.",
+      "Whether a page name is also an everyday word is judged the same way in every language: Lumen checks word-frequency tables for English, Chinese, Japanese and Korean to see how often people write that word.",
+      "A name that isn't an everyday word (for example nvidia, jensen huang) counts even with different upper and lower case, with no judging needed. One that is also an everyday word (for example apple, the Chinese word for “ideal”, ライオン, 현대, or Apple at the start of a sentence) counts only after it is judged: when the note may be provided to Jev, only the sentence the name is in is provided, all of a note's questions are asked at once, and it counts only at 0.8 or above; sentences already asked are remembered and not asked again. If the same spelling has been judged by Jev 15 or more times in this folder and landed on the same side (at most 1 different in 20), that result is used directly. For notes not provided to AI, journals not provided to Jev, or when Jev isn't connected, nothing is provided to Jev, and the judging happens on this computer instead: it looks at clues in the spelling, the words around the name, and how much the whole note resembles that page; it counts only at 0.8 or above, and if it can't judge, it doesn't count. This computer's judging is learned from Jev's earlier answers, so it also works on a computer that has never connected to Jev; every time Jev judges 50 more, it learns again. Dotted underlines, margin notes and “Link them all” all follow this rule.",
+      "Traditional and Simplified Chinese, and the different wordings used in Taiwan and mainland China, count as the same name, for example the Traditional and Simplified spellings of “working memory”, or the Taiwan and mainland words for “information” and for “software”. This holds for search, the map, [c:folders], the @ list, links and margin notes; the text of your notes is not changed. Words whose meaning differs between the two (for example the words for “project” and “quality”) don't count. When linked, what you wrote is kept, for example [[page name|the word you wrote]].",
+      "Japanese and Korean names count from two characters up. A katakana name doesn't count inside a longer katakana word; a Korean name may be followed by a particle, for example 삼성은, 삼성의, 삼성에서.",
+      "Changes as you type: typing “- [ ] ” at the start of a line makes a checkbox; finishing marks like “**x**” or “[[x]]” turns them into bold or a link at once. Right after a change, ⌘Z brings back what you typed; ⇧⌘Z changes it again.",
+      "There is no separate block under the note: unlinked names, Linked, what links here, Suggestions, this note's attachments and the organising status are all at the bottom of the margin notes. The same goes for journals. When [c:sidesw] in [c:gear] › [c:general] is off, the margin notes don't appear at all ([p:prefs]).",
+      "A link to a page that doesn't exist yet is still a solid line, with a hollow circle after it; once that page exists, the circle goes away.",
+      "Drag a file in or paste it, and it is saved as an attachment with a link inserted, with the notice “Attachment saved; the link is at the cursor and will save itself.” Attachments that aren't images don't go into the images folder.",
+      "When you drag a PDF into the window or add it as an attachment, Lumen turns it into a note in the background; if it is busy with something else, it waits in a queue and finishes a little later. The resulting note gets “Tidy layout / Show original layout”, which only changes how it is shown. Converting the same PDF again reuses the last result; that result is stored on this computer in a place Lumen keeps for itself, not in the folder.",
+      "A PDF itself opens as an attachment page: the line under the title shows “Attachment · PDF”, the size and the folder, which appear together once the size has been read, so nothing jumps. If it hasn't become a note yet, “Becoming a note…” follows; opening this PDF also starts the conversion, and these words go away when it is done. Then come “Open in a new window” and “Delete”. At the far right of this line is “Ask AI”, which opens a new conversation beside it with this PDF as background. An attachment page has no [c:ingest]; to organise it, open the note it was turned into."
+     ]
+    },
+    {
+     "h": "Margin notes (beside the paragraph, while you write)",
+     "x": [
+      "The margin notes are a column on the right, as tall as the visible part of this pane, and they stay still when you scroll the page; when the contents don't fit, scroll with the pointer over the margin notes and only they scroll. They show what belongs to the paragraph the cursor is in, and return to the top when you move to another paragraph. By default the margin notes are pinned beside the text; at the top there are only two buttons, “Unpin” and “Hide”, and no heading. Once unpinned (this computer remembers), numbers appear beside paragraphs that have names; click a number to open that paragraph's margin notes, and click it again, press “Hide”, press Esc or click outside to close them; while pinned, no numbers are shown. When there isn't room beside the text, pinned or not, they change to numbers, and clicking one opens that paragraph's margin notes inside the text column. To the left of the margin notes is a very faint thin line with gaps at both ends, as long as the margin notes' contents. Knowledge base pages have no numbers; open their margin notes with the button beside the title. This is the same for notes in tabs and for the writing pages of notes and journals. While a note is open, the margin notes are always there; when the cursor is on “p.46”, a heading or an empty line, they follow the nearest paragraph.",
+      "They contain: the knowledge base page names this paragraph mentions (“Link” or “Linked” under the name, on the left); “Jev semantic search”: pages Jev found by meaning, always under this heading, with scores shown only by how faint the rows are; notes under “You wrote about this before” (searched on this computer); a question under “You could ask”; and “Ask Claude Code to look at this paragraph: what's missing, where the knowledge base differs”, which provides only this note's title and the paragraph the cursor is in to AI. When you select text in the note, the button becomes “Look at these selected lines”, which provides only the title and the selected text, and the button keeps its size. Related pages are found with the same text. Under a name it says “Mentioned by N sources”. Pages Jev scores below 0.8 are in fainter text, and below 0.6 fainter still.",
+      "Half a second after you stop typing, names and notes update; a new line or a 2-second pause provides this paragraph to Jev. While you type, pinned margin notes stay in place with their rows faded, and unpinned margin notes close; both come back half a second after you stop. Only your own typing counts: changes made by pressing a button (such as adding a link) don't close or redraw the margin notes. Names that are also everyday words and need Jev's judgment appear in the margin notes only after the first judgment, so they come a little later; sentences already judged appear at once.",
+      "When you have just opened a note, the margin notes first list results for the whole note: “Jev semantic search” (pages Jev found by meaning), “You wrote about this before” (up to 3 notes), and related notes (up to 4, each with a one-line excerpt). Once you write in a paragraph, they switch to that paragraph's results.",
+      "At the very bottom is a line “N names in this note aren't linked yet ▾”, folded by default; this is the only number. Open it to list each name, its kind, how many times it appears, a one-line summary and “Link”. Names Jev has judged are grouped into topic, discussed and mentioned in passing; those below 0.8 are in fainter text, and below 0.6 fainter still. When everything is linked, it says “No unlinked mentions found.”",
+      "When there are two or more, “Link them all” is under that line: each name is linked only where it first appears, one ⌘Z undoes them all, and the note is saved once they are linked.",
+      "Below that, in order, come Linked, what links here, Suggestions and this note's attachments; the last block is the organising status (which page it was organised into and which pages it added to, or not organised yet and Jev's suggestion). More than 8 rows shows “N more”. Every row and button can be reached with Tab; Enter or Space acts as a click, and ⌘Enter opens a new tab.",
+      "Hover over a row in the margin notes, or reach it with the keyboard, and that name is highlighted in the note; click the row to scroll there and highlight it.",
+      "When Jev isn't connected, the bottom line says “Jev isn't connected” and “Searching by keyword for now; connect Jev for more accurate results.”",
+      "When you resize the window or drag the divider, the margin notes change with every frame instead of jumping. The margin notes are at most 260px wide, and in a [c:split] pane they are as wide as on a full page: the text column gives up width to the left, keeping at least 20 characters (about 340px). Text shrinks smoothly from 13px (at 216px wide) to 11px (at 120px wide), with no steps in between. Names and buttons wrap at every width and are never cut off, ×2 stays fixed at the top right, buttons stay rounded rectangles, and “” never comes apart from the words inside. The margins on both sides of the text also change gradually with the width, instead of narrowing suddenly at 1100px and 760px. If the margin notes would still be under 96px, they fade out (150ms) and become a number beside the paragraph; clicking it opens the same content. They switch back once there is 104px. What counts is the width of the side the margin notes are on: in a top-and-bottom split, each half is wide enough, so the margin notes open as usual.",
+      "For notes not provided to AI, nothing is provided to Jev or the AI, and there is no question and no “Ask Claude Code to look at this paragraph”; the margin notes end with “This note isn't provided to Jev: names are matched as written.” The journal's writing page also has those bottom blocks; Jev is only used if Jev is chosen in “Who gets the journal”, and otherwise only names are listed; there is no question and no AI button beside them. A read-only folder has no “Link”."
+     ]
+    },
+    {
+     "h": "Versions and deleting",
+     "x": [
+      "“Earlier versions…”: choose a version on the left and see on the right how it differs from now; you can “Restore this version”. Before restoring, the current content is kept as a version first.",
+      "Deleting asks first; for a note already organised into the knowledge base, it explains that the organised pages stay, but the source links on those pages that point to this note will no longer open. After deleting, a notice appears below, and you can press “Undo”.",
+      "Moving a note that has already been organised also asks first: the note then shows as “To organise” for a while, until the AI records its new place the next time it organises. Links from other notes go by file name only, so they aren't affected. Notes can't be moved into the attachments folder.",
+      "There are also two writing pages (“Start writing here…” for notes, “What happened today?” for the journal); the file is created only when you start writing. You reach them now through “Turn the answer into a note”, or by setting the default page in settings to Notes or Journal. Both writing pages use margin notes; the suggestion card that used to sit beside them is gone. Before you write anything on the note writing page, the margin notes list reminders from last time (for example a note you just saved that isn't organised yet) and, under “You could ask”, up to three example questions (for example “How are “X” and “Y” related?”, “What do the notes say about “X”?”, “What are the main points of “X”?”). After saving, a line under the text has “Open”, [c:ingest], and “See “X” in the knowledge base”, where X is the knowledge base page this note mentions most."
+     ]
+    },
+    {
+     "h": "Screen: note pages",
+     "x": [
+      "There is only one row of tools above the note; everything else is in the margin notes.",
+      "That row has the formatting tools (starting with the style menu: Heading, Subtitle, Subheading, Body text), Not organised / Organised (hollow circle, solid circle), properties, “Saved automatically HH:MM” and ⋯. As it narrows, it folds step by step: format, lists and insert fold into drop-down menus first, then everything folds into one Aa; properties and [c:ingest] go into ⋯ last.",
+      "The line under the note toolbar is centred and as wide as the toolbar's buttons, following them as they change; this line and the margin's vertical line are both faint.",
+      "On the right are the margin notes: pinned beside the text by default, with only “Unpin” at the top; once unpinned they become numbers beside the paragraphs, which you click to open, with “Pin” and “Hide”. On their left is a very faint thin line with gaps at both ends. The column is as tall as the screen and stays still when you scroll the page; content that doesn't fit scrolls inside the column. A newly opened note lists results for the whole note first; once you write in a paragraph, it switches to that paragraph: the names mentioned (which you can link, with “Mentioned by N sources” below), Jev semantic search (always under this heading, with scores shown only by how faint the rows are), notes you wrote before, related notes, and questions you could ask. Below 0.8, text is fainter, and below 0.6 fainter still.",
+      "“Ask Claude Code to look at this paragraph” provides only the title and this paragraph; when you select text, the button becomes “Look at these selected lines”, provides only the selected text, and keeps its size.",
+      "The bottom line of the margin notes, N names in this note aren't linked yet ▾, opens to show each name; with two or more there is Link them all, and one ⌘Z undoes it. Below that are Linked, what links here, Suggestions and attachments, and last the organising status.",
+      "While you type, pinned margin notes stay in place with their rows faded, and come back half a second after you stop typing; changes made by pressing a button don't count as typing. The organising status gives Jev's suggestion, with no score. As you narrow the window, they change with every frame: text goes gradually from 13px to 11px, and names and buttons wrap at every width; in a [c:split] pane they are as wide as on a full page, with the text column giving up the width; only below 96px do they become a number beside the paragraph, and they switch back at 104px.",
+      "Names not yet linked have a dotted underline in the text. It is only a hint: a click places the cursor, ⌘-click opens that page, and no small card pops up. Hover over a row in the margin notes and that name is highlighted in the text. A link to a page that doesn't exist yet is still a solid line, with a hollow circle after it.",
+      "Names that aren't everyday words ignore upper and lower case (nvidia counts too). Those that are also everyday words (apple, the Chinese word for “ideal”, ライオン, 현대) count only after they are judged: Jev sees only the sentence the name is in, and nothing is asked twice; when the note can't be provided to Jev, the judging happens on this computer; either way it takes 0.8 or above. Traditional and Simplified Chinese and the wordings of Taiwan and mainland China count as the same name (the two spellings of “working memory”; the two words for “information”), and when linked, what you wrote is kept.",
+      "After you close a tab with ×, pressing ⌘Z anywhere you aren't typing brings it back to where it was. Notes moved to the Trash don't open again.",
+      "The margin notes of a knowledge base page, from top to bottom: Conflicts recorded on this page, Linked to this page (only pages with a link to this page, each row with its kind and a one-line summary, and “N more” beyond 8 rows), See it on the map, the Suggestions card, attachments. When claims may conflict, press “It's a real conflict: record it on “X””; the AI lists a plan first and only writes once you press Record. Once recorded, the card goes away and a Recorded conflict block appears at the top.",
+      "See it on the map: the map goes to this page, the same as clicking it on the map; in [c:split] the map is in the other pane, and ⌘[ takes the map back one step. A card brought to the map follows that page when it is renamed, moved or deleted; when something is renamed or moved outside Lumen, whether Lumen is open or closed, tabs (including attachments), Recently viewed, the map and the folders not provided to AI all follow; items moved to the Trash aren't followed.",
+      "If this note is changed elsewhere while you are typing, what you wrote is saved as “X (your version)”, with a line of explanation at the top and “Open the original”. A journal entry is always labelled “Journal”; when it is in a tab, [c:js] is to the left of Ask AI, and when it is so narrow that only those words are left, it uses the accent colour if the journal is shared.",
+      "Press the [c:split] button and the note sits beside the map; while split, press it again to keep the half you clicked last. Right-click or ⌥-click to switch to a top-and-bottom split; the menu's top-left corner sits right below the button and it opens down and to the right, and pressing the button again while the menu is open only closes the menu. You can open many tabs; [c:plus] opens another note.",
+      "In [c:split], ⌘[ ⌘] (Back, Forward) only move the half you clicked last: the map or the tab. The same goes for the browser's Back, the mouse side buttons and two-finger swipes. Press [c:home] and the map half goes back to the home page while the note stays.",
+      "Asking the AI while a note is on screen starts a new conversation with this note as background."
+     ]
+    }
+   ],
+   "on": [
+    "split",
+    "ingest",
+    "privsw",
+    "js",
+    "folders",
+    "gear"
+   ],
+   "rel": [
+    "job",
+    "prefs"
+   ]
+  },
+  {
+   "id": "tabs",
+   "t": "Tabs and split view",
+   "sum": "Notes, knowledge base pages, attachments, each conversation and each set of search results each get a tab.",
+   "secs": [
+    {
+     "h": "Tabs",
+     "x": [
+      "Notes, knowledge base pages, attachments, each conversation and each set of search results each get a tab. A small icon at the front of a tab shows which kind it is; for search results it is a magnifying glass. Hovering over a tab's × only changes its colour.",
+      "When tabs fit, each takes its own width; when they don't, they share the space evenly, short ones stay short, the minimum is 96px, and beyond that the row scrolls sideways. Tabs whose names start the same leave out the shared beginning and show the name from where it differs; hover to see the full name.",
+      "Drag to reorder. Dragging to the left, right, top or bottom edge of the screen makes a [c:split], with the tab on that side. At the top edge, you need to be at least 48px away from the tab row to get a top-and-bottom split; letting go right next to the tab row only reorders.",
+      "Right-click: side-by-side [c:split], Top and bottom, (in split view, an extra “Tab only”), Close, Close other tabs, Close tabs to the right. When the window is narrower than 720px, there is no “Side by side”.",
+      "A tab with unsaved changes shows a dot; Lumen asks before closing it.",
+      "When you see only the map, the tabs are still at the top, as your way back to the notes.",
+      "Press ⌘Z anywhere you aren't typing (outside the editor, input boxes and the Ask AI box) and the tab you last closed with × opens again, back where it was, with the notice “Reopened “X””. Press again to open one closed earlier. Notes, attachments, conversations with a question in them and side-by-side comparisons all count; anything renamed or moved opens at its new place. Notes and conversations moved to the Trash are taken off this list when they are moved, and even if you bring them back with “Undo”, ⌘Z won't open them again. Up to 20 are remembered, in this window only."
+     ]
+    },
+    {
+     "h": "Split view",
+     "x": [
+      "Press the [c:split] button: the main page (the map) on one side, the current tab on the other. While split, press it again: the half you clicked last fills the screen, and the other half stays in its tab.",
+      "Right-click or ⌥-click the [c:split] button: Side by side, Top and bottom; when already split, there are also Swap sides, Main screen only and Tab only. When the window is too narrow, there is no “Side by side”. Whether opened with the mouse, ⌥ or the keyboard, the menu's top-left corner sits right below the button and it opens down and to the right, without covering the button; pressing the split button again while the menu is open only closes the menu.",
+      "You can drag the line in the middle, and it follows the pointer closely when stacked top and bottom too; pull past the end and it gives 16px of stretch, then springs back when you let go. The map side is at least 440px wide (170px tall when stacked, not counting the top bar), and the tab side at least 340px wide (170px when stacked); when the window is too small, each side gives a little. Double-click to return to half and half; once it is selected, fine-tune it with the arrow keys.",
+      "When the window is narrower than 720px, it switches to top and bottom on its own.",
+      "When stacked top and bottom with the main page below, the capsule moves to the top of the main page's half, centred, and the tabs stay at the very top.",
+      "Press [c:home]: the main page's half goes back to the map, and the tab half stays put.",
+      "On the narrow side, the content is laid out by the rules for narrow windows (for example, a conversation's margin column drops below the answer).",
+      "Back and Forward (⌘[ ⌘], two-finger swipe left or right) only move the half you clicked last: if you clicked the map, the map moves; if you clicked the tab, the tab moves. Clicking into a PDF preview counts as the tab half. The browser's Back and Forward buttons, the mouse side buttons and two-finger swipes also move only that half. If you hold the browser's Back button and pick a page from the list, you go to that page, its half becomes the current half, and the other half stays put. After reloading, Lumen still remembers which half you clicked last; before you have clicked any, it is the tab half. Without [c:split], everything works as before.",
+      "After you click into a PDF or web page preview, the keyboard stays in the preview (arrow keys and ⌘C work there), so ⌘[ ⌘] do nothing; to go back or forward, click outside the preview or press ‹ › on the capsule. A plain-text file preview still passes ⌘[ ⌘] on to Lumen."
+     ]
+    }
+   ],
+   "on": [
+    "split",
+    "home"
+   ],
+   "rel": [
+    "note",
+    "folders"
+   ]
+  },
+  {
+   "id": "folders",
+   "t": "The folders panel",
+   "sum": "It grows out of the “Folders” button, shows one level at a time, and its height follows its contents.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "When you are only looking at a note, clicking the empty [c:search] also opens it."
+     ]
+    },
+    {
+     "h": "The folders panel",
+     "x": [
+      "Top level: first “Recently viewed”, listing notes you opened recently, up to five; it doesn't appear before you have opened any. A renamed or moved note stays in “Recently viewed” under its new name, also after undo or reloading, and even when it is renamed or moved outside Lumen, including while Lumen is closed; a note moved to the Trash leaves “Recently viewed”. The [c:plus] menu follows the same rule. Then come four places, each with a count line and a preview line: Journal (N entries), Notes (N notes, M not organised), Attachments (N), Knowledge base (N pages).",
+      "You can reorder the four places: at the top level, hold one and drag it up or down, and the others make room; or select it and press ⌥↑ ⌥↓. The order is remembered next time.",
+      "Click a place and the next level slides in from the right; “‹” at the top left goes up a level, sliding back from the left.",
+      "Journal: by month first, then each day. A sentence at the top says who the journal is provided to (by default it stays on this computer only).",
+      "Notes: the first item is “To organise” (if there are any), in the order Jev suggests, with “Open a note and press [c:ingest]; your notes won't be changed.” at the top. Then come the folders, and last “Notes not in a folder”. Inside a folder, subfolders come first, then notes, and notes not yet organised are marked “To organise”. In “To organise” you can “Tick a few notes to organise them in one go.” (Select all, Select none, Organise into the knowledge base), with the notice “N notes queued. They are organised one by one, and you check each plan.” Every ticked note gets done, one after another, marked “Organising” or “Queued” beside it.",
+      "Knowledge base: by kind (Concepts, People & things, Sources…), then each page.",
+      "You can search in the box at the top: at the top level it says “Search journal entries, notes, attachments or pages” and searches all names; inside a level it says “Search in “X”” and searches only that level, and a name that is too long ends with … inside the quotes. Typing Simplified Chinese also finds Traditional names, and the other way round. Typing a date (3/12, or 12 March) finds that day's journal entry directly. When nothing matches, it says “No matching name.” The journal is searched by date only, not by content.",
+      "The button at the top right changes with where you are. ＋ is an icon, and its name is in the tooltip. At the top level, ＋ has “New note”, “New journal entry” and “Add a web page or file”; in Journal it opens today's entry directly; at the “Notes” level it starts a new note directly; inside a folder it has “New note” and “Add a web page or file”, and the new note goes in that folder; at the knowledge base level it becomes “Check” ([p:job]); the attachments level has no button. A read-only folder has no ＋.",
+      "Sorting: inside a level of Journal, Notes or the knowledge base, a sort button sits to the left of ＋, with only two choices: Date added: oldest first, Date added: newest first. The chosen one is ticked and remembered next time. With nothing chosen, the original order applies: folders by number of notes, notes and knowledge base pages by name, and journal entries newest first. The top level, attachments and “To organise” don't have this button, and it also hides when there is text in the box. “To organise” always comes first, and “Notes not in a folder” always last.",
+      "Add a web page or file: a small panel. Paste a web address and press Enter; Lumen reads that page and saves it as a note, without keeping the web page itself. For a page you saved before, it opens that note in a new tab with the notice “You saved this page before: “X”.”, and “Save it again” beside it. For a YouTube video it saves the title, description and subtitles; if it can't get the subtitles, it shows you how to copy the transcript from YouTube and paste it. If the page won't open or has too little text, you can “Paste the text instead”. You can also “Choose files…” or drag files straight into the window; PDFs become notes. A file dragged onto a notes folder in the panel goes into that folder.",
+      "While reading a web page: the panel says “Turning the page into a note; big pages take longer.”, after 4 seconds “· N s” is added on the same line, and a “Stop” appears below. Press Esc or “Stop” to cancel, and nothing is saved. Clicking outside the panel at this point doesn't close it. Pages with layouts nested inside each other, however deep, are still read to the end.",
+      "Very large page: when the resulting note would be over 20 MB, Lumen stops first and asks “This page will make a note over N MB, which will be slow to open.” (N is the estimated size), with “Don't ask again”, “Don't save” and “Save anyway” below. Enter means Save anyway; “Don't save” or Esc saves nothing; “Save anyway” carries on reading. “Don't ask again” also saves and doesn't ask from then on; you can switch it back on with [c:bigask] in [c:gear] › [c:general].",
+      "Click a note to open it and close the panel; ⌘-click opens it in a new tab.",
+      "Right-click a file in any list: Open, Open in a new tab, (web files) Convert to notes, Rename…, Move to…, Version history…, Delete…. “Convert to notes” for a web file uses the same panel: the same line of text, the seconds, “Stop”, and it also asks when the result is too big. The menu changes with the kind of file: knowledge base pages only have Open and Open in a new tab; files that aren't notes (images, PDFs, web files) have no version history. A web file's attachment page also has “Convert to notes”; pressing it shows “Converting…”, and it can't be pressed again until it is done or you press “Don't save” or “Stop”.",
+      "Move to…: it opens with the cursor in the “Search folders” field. Type to filter folders; pinyin initials (such as zx) work too, and Traditional and Simplified characters and Taiwan and mainland wordings are all found. ↑ ↓ and Home / End change the selection, Enter moves the file, and Esc clears the text first and closes on a second press. The row you are in now is marked “Current”.",
+      "Keyboard: ↑ ↓ to select, Enter or → to go in, ← or Backspace to go up a level, and Esc clears first, then closes. At the top level, ⌥↑ ⌥↓ move the selected place."
+     ]
+    },
+    {
+     "h": "Screen: the folders panel",
+     "x": [
+      "All files have one way in, one level at a time.",
+      "The panel grows out of the “Folders” button, with recently viewed notes at the top. Renamed or moved notes stay here under their new names, and notes moved to the Trash are gone; the [c:plus] menu works the same way.",
+      "Click a place to slide right into the next level; “‹” slides back left to the level above.",
+      "The ＋ at the top right adds a note or a journal entry, or a web page or file; its name is in the tooltip. At the “Notes” level it starts a new note directly; at the knowledge base level it becomes Check. Typing Simplified Chinese in the box at the top also finds Traditional names; inside a level it says “Search in “X””, and a name that is too long ends with …. Inside Journal, Notes or the knowledge base, the button to the left of ＋ sorts.",
+      "The four places at the top level can be reordered: hold one and drag it up or down, or select it and press ⌥↑ ⌥↓.",
+      "Paste an address you saved before and that note opens, with “Save it again” beside it.",
+      "While reading a web page it says “Turning the page into a note; big pages take longer.”, and after 4 seconds the seconds and Stop are added; press Esc or Stop and nothing is saved.",
+      "When the note would be over 20 MB, Lumen asks you first: Don't ask again, Don't save or Save anyway (Enter is Save anyway, Esc is Don't save). Don't ask again also saves, and you can switch the question back on in [c:gear] › [c:general]. Right-clicking a web file in attachments and choosing “Convert to notes” uses the same panel.",
+      "Move to… in the right-click menu: it opens with the cursor in the “Search folders” field; type to filter, and pinyin initials (such as zx), Traditional and Simplified characters and Taiwan and mainland wordings are all found. Enter moves the file, and the row you are in now is marked “Current”."
+     ]
+    }
+   ],
+   "on": [
+    "search",
+    "plus",
+    "ingest",
+    "gear",
+    "general",
+    "bigask"
+   ],
+   "rel": [
+    "job"
+   ]
+  },
+  {
+   "id": "ask",
+   "t": "Ask AI",
+   "sum": "Each conversation is a tab.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "Asking from the map (with no note open): the conversation opens beside the map.",
+      "Asking from a note (the note fills the screen or is beside the map): a new conversation opens next to that note, with the note as background.",
+      "Asking in a conversation tab keeps you in that conversation."
+     ]
+    },
+    {
+     "h": "Ask AI",
+     "x": [
+      "The card's green button “Ask Claude Code about “X””: Always asks about the card's page: “What do the notes say about “X”?”；The page the card is showing (it can also be a source page)；with nothing typed, the page you are on；on the home page there is none",
+      "⌘Enter in the [c:search]: What you typed. Pressing only Enter doesn't ask.；The page the card is showing；on the home page there is none",
+      "Ask about these pages: How the pages you have seen relate: “How are “A”, “B”… related in the notes?”；The card's page",
+      "The [c:search] while you read a note: “Ask AI: “…”” in the list.；That note",
+      "In a conversation tab: The input box at the bottom of the conversation.；The one in the box, which you can change"
+     ]
+    },
+    {
+     "h": "The input box (a floating card with rounded corners)",
+     "x": [
+      "First row (if there is one): the “What next?” row; see [p:after].",
+      "Background: “Background: “X” ×”. Press × to drop the background. When a journal entry is the background, it follows “Who gets the journal”: if it is provided to that AI, it says “ (journal; provided to Claude Code)” (or ChatGPT if you use ChatGPT); if not, “ (journal; not provided to AI)”.",
+      "Where you type: “Ask a follow-up… (Enter sends, type @ to pick a background)”. Shift+Enter starts a new line. After sending, the cursor stays in the input box.",
+      "The conversation and the input box always stay inside the window: with a long answer, a lot of typed text, or a very narrow or short window, they scroll inside their box and never go off screen.",
+      "Text you typed but didn't send stays with its conversation: switch to another conversation tab and back, and the text is still in the one where you wrote it.",
+      "A line of text at the bottom left, “Claude Code: auto · Thinking: auto ▾”: click it to open a menu upwards and choose the model (Auto, Haiku, Sonnet, Opus…; ChatGPT is listed too if connected; in English it reads “Claude Code: auto (Jev picks)”) and how long to think (Auto, Light, Standard, Careful). On Auto, Jev also picks Opus's thinking depth, but never below Standard. When Jev isn't connected, the menu has no “Auto”: the default is what you last chose yourself, or Sonnet, Standard if you never chose; when Jev is connected again, “Auto” comes back. Lumen never picks for you behind your back. Hover over it to see what will be provided to AI this time.",
+      "The round send button at the bottom right.",
+      "Answers in Traditional Chinese (Ask AI and the guide, for both Claude Code and ChatGPT) follow a writing guide so they don't sound like AI; answers in Simplified Chinese, Japanese, Korean and English don't use this guide."
+     ]
+    },
+    {
+     "h": "Typing @",
+     "x": [
+      "No background yet: first “Pick an open note as background for asking the AI”, then “Pick a page you read often as background for asking the AI”. The one you choose becomes the background.",
+      "Background already set, nothing typed after @: lists the pages most related to the background. With Jev connected, every page from 0.8 up is listed; if that is fewer than 8 rows, more are added one by one from below until there are 8, down to 0.5 and never lower. The rows below 0.8 are in fainter text. Open tabs are not used to fill up. Without Jev, it searches by keyword and lists the top 8. Choosing one adds an “@X” that is provided to the AI along with it; each has an × to remove it.",
+      "Typing after @: first up to 5 pages Jev (or keywords) judges related, then notes and knowledge base pages whose names match, up to 8 rows in all. When nothing is found, it says “No file named “…””.",
+      "When there are no related pages, it says “Nothing in the knowledge base is clearly related to the current background.”",
+      "↑ ↓ to select, Enter or Tab to confirm, Esc to close. Journal entries and notes not provided to AI don't appear among the suggestions.",
+      "Empty: (none)；the “Ask AI” intro: “Type a question in the [c:search] above and press ⌘ + Enter to ask the AI, or ask directly in the input box at the bottom of this conversation. Lumen first searches the knowledge base for related pages and provides them to the AI along with the note you have open.” Under the intro are up to three suggested questions, made from the pages you read most: two linked pages ask how they relate, the page you read most asks how your notes discuss it, the note you open most asks for its main points; with a background, the first asks for its main points: “What are the key points of this note?” for a note, “What are the key points of this page?” for a page. Journals and notes not provided to AI never appear, questions you already asked are not listed again, and before there is any history the most-linked pages are used. Each is a rounded button that looks the same as the suggested question on the map. At the top right there is only “History”.；Example questions: click one to ask it directly",
+      "Searching for pages: Lumen first searches the knowledge base for related pages…；The question becomes the title, with “Searching for related pages…” below；Stop",
+      "Thinking: Claude Code Sonnet is thinking…；“Handing over to Claude Code…”; when the model is picked automatically, it first says “Jev is picking a model…”；Stop",
+      "Writing: Claude Code Sonnet is writing…；The answer appears word by word, followed by the cursor. Answers Claude writes after thinking are shown as they are written；for the few written straight away without thinking first, it first says “Sonnet is writing; Jev is checking how it starts…”, and the answer is shown only once Jev confirms the start is an answer; if it isn't (for example it is talking to itself or uses a different language from the question), the answer is written again, up to 3 times. Asking again doesn't ask Claude to think longer or raise the thinking depth by itself.；Stop",
+      "Answered: Claude Code: Done. You can click any page in the answer.；The full answer, with the margin column showing；Pages in the answer, Save to the knowledge base, What next?",
+      "Stopped: Claude Code: Stopped；Text written so far stays, with “Stopped.” below；Ask again",
+      "No answer: No answer this time. You can ask again.；A yellow line “No answer: …”；If it is a sign-in problem, it shows you how to sign in. If the answer is blocked, Lumen asks again once by itself; if it is blocked again, it says “No answer: This answer was blocked. Please rephrase and ask again.” When Claude's usage limit is reached, it doesn't retry and says “Claude's usage limit is reached; ask again after 6:50 PM.” (the time is written in the interface language, with the date added if it isn't today)；After 3 failures in a row: Ask again with another model",
+      "No AI connected: The model line says “No AI connected yet”；Sending opens “Connect AI” directly；Connect"
+     ]
+    },
+    {
+     "h": "The conversation layout (margin column)",
+     "x": [
+      "The question is a 20px serif heading, and the answer is below it, set in a serif font in one column of comfortable reading width.",
+      "A narrow column on the right: “Context: X”; a folded “Pages read”, which lists the pages the AI read only when you press it, each one clickable, without repeating the background note already named above; “Save to the knowledge base”; when the background is your own note, there is also “Organise “X””. Under the answer there is no model and no time taken.",
+      "When the tab is too narrow, this column drops below the answer.",
+      "A new round or a new step floats up slightly as it appears; opening an old conversation doesn't move."
+     ]
+    },
+    {
+     "h": "Scrolling and more",
+     "x": [
+      "While you are at the very bottom, the screen scrolls along as new text comes in. Scroll up even a little (wheel, trackpad, scroll bar or keyboard) and it lets go, staying where you are reading. It follows again once you are back at the bottom. The question you just sent is always scrolled into view.",
+      "“History” at the top right: lists saved conversations (title and time), newest at the top, and opens scrolled to the top. Click one to open it in its own tab; × moves it to the Trash. The button then becomes “Back to the conversation”. When there are no conversations yet, it says “No saved conversations yet.”",
+      "“New conversation”: opens a new conversation tab, and the old one stays in its own tab. If a conversation with no question asked is already open, it switches to that one instead of opening another empty one.",
+      "A tab's name is the first 18 characters of the first question; a job tab for recording a conflict is called “Record a conflict: X”, the same as the title on the page. Closing a conversation tab stops an answer that is still being written.",
+      "Questions and answers about the journal are not provided to AI along with the next question, and “What next?” doesn't appear for them.",
+      "Old conversations opened from History, with ⌘Z or by reloading don't say “Done” again, and “What next?” doesn't appear.",
+      "“Stop” can be pressed even while the answer keeps updating: press down on it and release to stop; releasing somewhere else doesn't count."
+     ]
+    },
+    {
+     "h": "The guide (asking how to use Lumen)",
+     "x": [
+      "Type a question about how to use Lumen in the [c:search], for example “How do I provide the journal to Claude Code” or “Why did the margin notes disappear”. Once you have typed two Chinese, Japanese or Korean characters, or three letters or more (web addresses don't count), it searches 0.45 seconds after you stop typing. With Jev connected, Jev is first asked just one question: is this asking how to use Lumen? Only if Jev says yes (0.8 or more), or the score is between 0.2 and 0.8 and the question has words like “how”, “why”, “failed” or “missing”, is each passage of the guide scored; other input gets no further questions, so no extra Jev usage is spent. If Jev isn't connected or doesn't answer, Lumen searches by keyword instead, and then the question needs words like “how”, “why”, “failed” or “missing”.",
+      "When the map is in view (the home page, or the map half of [c:split]), the passage that fits best is the card in the middle of the map, with its kind shown as “User guide”; a few other passages sit around it, and clicking one opens that part of the guide. “Open “X”” on the card (X is the passage's title) opens the guide, the green button asks the AI to answer from these passages only, and under the card it says “Only the guide and your settings are provided to AI, never your notes.” If what you typed is exactly the name of a knowledge base page, the card stays on that page; when it isn't clear that you are asking about Lumen, the card doesn't change to the guide.",
+      "When a note or journal fills the screen, pages of the guide are listed in the knowledge base group of the [c:search] list, marked “User guide”: first when you are clearly asking about Lumen, otherwise after the knowledge base pages, in fainter text. The guide has no drop-down list of its own.",
+      "Up to 3 passages Jev found in the guide are listed; passages scoring below 0.8 are in fainter text, and below 0.6 fainter still, with no extra words.",
+      "The guide opens in a tab like any other page, reusing the tab if it is already open; in [c:split] it opens beside the map. Moving to another page of the guide is also one step of Back and Forward.",
+      "Asking AI from the guide (the card's green button, or “Ask AI” on a guide page) always starts a new conversation. Under the answer there is no “What next?” row and no “Save to the knowledge base”; follow-up questions in this conversation are still answered from the guide only, without your notes, and don't open another tab.",
+      "Guide pages: the explanation is on the left, and all pages and “On screen” are on the right. When the tab is narrower than 840px, the right column moves below the explanation, which then uses the full width. Click a name in a frame and that button lights up on screen; press the buttons in turn to go step by step, and press Esc or click elsewhere to turn the light off.",
+      "When opened from a question, the page shows in order “Found in the guide (by Jev)” or “Found in the guide (by keyword)”, “Ask AI” and “Read next”. When the guide has nothing on it, it says “The guide doesn't cover this. Try asking another way.”",
+      "When you ask about a problem (for example with words like “why”, “failed”, “missing” or “no answer”), a “Lumen right now” block appears at the top: whether Claude Code, ChatGPT and Jev are connected, whether margin notes are on or off, who the journal is provided to, how many folders are not provided to AI, whether the folder is read-only, and recent errors. This block only looks at settings and the error record, never at the content of your notes.",
+      "Error record: when Ask AI, organising or checking doesn't finish, Lumen records the reason, keeping the latest 30. The record is stored on this computer in a place Lumen keeps for itself, not in the folder, and it is still there after you close and reopen Lumen. “Lumen right now” shows the number of errors in the last 7 days, and the time and reason of the last one.",
+      "The “Ask AI” block: “Ask Claude Code to answer from these passages”, with the model and thinking depth beside it, using the same setting as Ask AI; below it, “Only the guide and your settings are provided to AI, never your notes.”",
+      "While answering, the top line gives the model and thinking depth, and the line below says which step it is on, for example “Claude Code is reading these passages…”, with “Stop” beside it. When done, if the answer has framed names, below it says “Press a framed name and that button lights up on screen.”; beside it is a folded “Pages read”, which lists the guide pages it read when you press it, each one clickable. There is no model and no seconds, and no “Turn the answer into a note” or “Save to the knowledge base”.",
+      "When Claude's usage limit is reached and ChatGPT is connected, you can press “Ask ChatGPT”; when no AI is connected yet, there is [c:connect]; for other errors you can press “Ask again”.",
+      "The guide comes in four languages, Traditional Chinese, English, Japanese and Korean, following the interface language; when the interface is Simplified Chinese, the Traditional Chinese guide is used. Searching the guide and the AI's answers use the same language.",
+      "No usage numbers are shown beside buttons, on cards, on map cards or under answers. To see your actual usage, go to Connect AI in [c:gear] and press “Manage usage”. Under answers, no seconds are shown either."
+     ]
+    },
+    {
+     "h": "Screen: Ask AI",
+     "x": [
+      "The answer is laid out in one easy-to-read column, with a narrow column beside it showing where it came from.",
+      "The question is the heading and the answer is in a serif font; beside it are the background, a folded Pages read and “Save to the knowledge base”; pressing “Pages read” lists the pages the AI read, each one clickable, without repeating the background note. Under the answer there is no model and no seconds.",
+      "The line at the top says which step it is on; once answered, the What next? row appears in the input box.",
+      "New text scrolls along only while you are at the very bottom; scroll up a little and it lets go.",
+      "The conversation and the input box always stay inside the window: with a long answer, a lot of typed text, or a very narrow or short window, they scroll inside their box.",
+      "Unsent text stays with its own conversation; History has the newest at the top. New conversation reuses an empty conversation that is already open.",
+      "Typing @ with a background set: every page Jev scores 0.8 or above is listed, then more are added up to 8 rows, down to 0.5; below 0.8 the text is fainter.",
+      "Most answers appear as soon as they start; only a few first show “is writing; Jev is checking how it starts…”, and if the start seems to be talking to itself or uses a different language from the question, it isn't shown and the answer is written again; asking again doesn't ask Claude to think longer or raise the thinking depth by itself. If the answer is blocked, Lumen asks again once by itself; if it is blocked again, it says “This answer was blocked. Please rephrase and ask again.” When Claude's usage limit is reached, it doesn't retry and says “Claude's usage limit is reached; ask again after 6:50 PM.”, with the time written in the interface language.",
+      "When the model is “Auto”, Jev picks Opus's thinking depth, but never below Standard.",
+      "Answers in Traditional Chinese follow a writing guide; Simplified Chinese, Japanese, Korean and English answers don't.",
+      "The guide: ask how to use Lumen in the [c:search]. When the map is in view, the passage that fits best is the card in the middle of the map; when a note fills the screen, passages are listed in the knowledge base group of the list. Jev first answers just one question, whether you are asking how to use Lumen, and only if so does it score the passages. The guide opens in a tab like any other page, and in [c:split] it opens beside the map. Asking AI from the guide always starts a new conversation, with no “What next?” under the answer, and follow-up questions also use only the guide. This mock screen doesn't include this page; the two points below are written from the code.",
+      "Guide pages: the explanation is on the left, and all pages and “On screen” are on the right, which moves below the explanation when the tab is narrower than 840px; click a name in a frame and that button lights up on screen; press the buttons in turn to go step by step, and press Esc or click elsewhere to turn the light off.",
+      "When you ask about a problem, “Lumen right now” is at the top: it only looks at settings and the error record, never at the content of your notes; the error record is still there after you close and reopen Lumen. “Ask Claude Code to answer from these passages” provides only the guide and your settings, never your notes; while answering there is a model line and a progress line, and no seconds are shown under the answer; when the usage limit is reached, you can ask ChatGPT to answer instead."
+     ]
+    }
+   ],
+   "on": [
+    "search",
+    "split",
+    "connect",
+    "gear"
+   ],
+   "rel": [
+    "after"
+   ]
+  },
+  {
+   "id": "job",
+   "t": "Organise into the knowledge base, Check the knowledge base, Save to the knowledge base",
+   "sum": "These jobs all go the same way: the AI reads first, writes a plan, then stops and waits for you, and only acts once you press.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "The job opens in a conversation tab, next to the note you were in, on the same side; if you start from the map, it opens beside the map.",
+      " While a job runs, you can leave its tab and do something else.",
+      "A line of small text appears under the capsule saying which step it is on (Getting ready…, Reading and planning…, Plan ready for you to review, Organising the knowledge base…, Organised…); click it to go back to that job.",
+      "When it ends, there are only two messages: “Organised” or “Not finished”.",
+      "Recording a conflict has its own words: “AI is reading both sides…”, “The AI is recording the conflict on the page…”, “Recorded”; while it waits for you, it also says “Plan ready for you to review”.",
+      " When you tick several notes at once, the first one opens a conversation tab and the rest follow in the same conversation, without replacing the screen you are looking at; each time a note stops at “Plan ready for you to review”, the small line under the capsule tells you."
+     ]
+    },
+    {
+     "h": "Organise into the knowledge base, Check the knowledge base, Save to the knowledge base",
+     "x": [
+      "Organise into the knowledge base: [c:ingest] in the row above a note；“Organise “X”” beside an answer；open a note from “To organise” in [c:folders] and press it.；Read this note · Plan · Organise · Done",
+      "Check the knowledge base: go into the knowledge base in [c:folders] and press “Check” at the top right. Checks the knowledge base with AI: conflicting ideas, outdated links, missing pages.；Check · Done",
+      "Save to the knowledge base: “Save to the knowledge base” beside an answer: organises this answer into a page in the knowledge base.；(no list of stages)",
+      "Record a conflict: “It's a real conflict: record it on “X”” on the “Suggestions” card in a knowledge base page's margin notes: records both claims and their sources on X.；Read both sides · Plan · Record · Done",
+      "Getting ready, planning: Claude Code Sonnet is thinking…；“AI is reading this note and planning how to organise it…” (for a conflict, “AI is reading both sides…”), with a step-by-step list below of what it read and looked up. The stage dot stays on the first step, with a blinking dot beside it.；Stop",
+      "Waiting for you: Claude Code: Plan ready for you to review；The plan box: a one-line summary, “Main points of this note”, “N new pages” (each page's kind and reason), “Update N pages” (each page's reason). A line below explains: above is what the AI suggests doing, and no file has been changed yet；to change the plan, write in the box under it (its hint says “For example: don't add a “X” page；read the whole note”). At the very bottom, “The AI only changes knowledge base pages; if you're not happy, you can undo it all.”；Start (for a conflict, “Record”), Cancel",
+      "Organising: Claude Code is organising…；“AI is writing the summary and adding to related pages…” (for a conflict, “The AI is recording the conflict on the page…”), with a step-by-step list of what it did.；Stop",
+      "Organised: Claude Code: Organised (for a check, “Check finished”; for a conflict, “Recorded”)；A short report；“Changed N files”, each file marked as new, changed or deleted in front, with a name you can click to open；when nothing changed, it says “No files changed”. The time taken isn't shown.；Diff, Undo all",
+      "Cancelled: Claude Code: Cancelled；The plan is still there, with “Not carried out.” below",
+      "Stopped: Claude Code: Stopped；“Stopped.” Files already changed are still listed and can be undone.；Diff, Undo all",
+      "Not finished: Claude Code: Not finished；A yellow line “Not finished: …”.",
+      "Diff: opens a window marking the text added and removed this time.",
+      "Undo all: first asks “Undo everything?”, explaining that the knowledge base pages changed this time go back to how they were before, and pages added this time move to the Trash; before restoring, what was written this time is saved as a backup, so you can still find it later. Once you confirm, the heading becomes “Changed N files (all undone)”, with the notice “Restored.” below.",
+      "A long note is organised one part at a time: when a part is done, it says “Part N of M”, with “Organise the next part: …”. When all are done, it says “All M parts of this note are organised.”",
+      "If, while organising, a file was changed by something other than Lumen (for example you changed it yourself in another app), an extra line under the report points this out and lists those files.",
+      "Automatic model choice: when the model is “Claude Code: auto (Jev picks)”, Jev also picks the model and thinking depth for organising, Save to the knowledge base, recording a conflict and checking. The levels and the matching rules are the same as for Ask AI, but the questions are written for jobs: how much text and how many pages to read, and how many pages to add or change; Lumen measures these numbers first and hands them to Jev. The step list gets an extra step, “Jev picks the model and thinking depth”; the small line under the job title gives the model and the reason, which is “files one short piece”, “reads one text and changes a few pages”, “merges into many pages or weighs two claims” or “goes through the whole knowledge base”, for example “Sonnet, Standard (Jev: reads one text and changes a few pages)”. When Jev isn't connected, this content can't be provided to Jev, or Jev doesn't answer, it uses the model you chose last time, or Sonnet if you never chose, with the reason in brackets (for example “Jev isn't connected; default Sonnet”).",
+      "The plan and the report start from what the AI writes after it has read the pages; drafts written before reading don't count. Every step of a job is written in the interface language, and tool codes like “read” never appear. In Lumen's job log, each entry's title gives the kind and the page name, for example “lint | Wiki check”.",
+      "If a job is blocked by a safety check, it is tried again once by itself; if it is blocked again, it says “This run was blocked. Try again, or pick another model.” When Claude's usage limit is reached, it doesn't retry and says “Claude's usage limit is reached; try again after 6:50 PM.”",
+      "When the AI doesn't list its plan in the right format, it says “The AI didn't list the plan in the expected format. Read what it wrote above, then decide whether to go on.”",
+      "A read-only folder can't be organised: “This folder is in read-only mode: it can be read but not changed.” (a protected folder says “This folder is protected: notes, journal and knowledge base can be read but not changed.”) Notes not provided to AI can't be organised either.",
+      "Once organised, the status above that note becomes “Organised”, and the map reads its pages again. In pages the AI changed, “Sources” is sorted automatically into one page per line, matching the source list at the top of the page."
+     ]
+    },
+    {
+     "h": "Screen: Organise into the knowledge base",
+     "x": [
+      "The AI always stops and waits for you before it changes anything.",
+      "The plan gives the main points of this note and which pages it will add and update; at this point not a word has been written.",
+      "If you want to change the plan, write it in the box under the plan, for example “Don't add a “X” page”, then press Start.",
+      "When it is done, it lists which files changed; you can see the diff for each, or undo them all.",
+      "While a job runs you can leave this tab; a small line under the capsule says which step it is on, and clicking it brings you back. When you tick several notes at once, each one gets done, and the later ones don't replace your screen.",
+      "Recording a conflict goes the same way: read both sides, plan, record, done. It stops at the plan and waits for you to press Record; after Undo all, the Suggestions card comes back.",
+      "When the model is “Auto (Jev picks)”, Jev picks the model and thinking depth for the job from how much text and how many pages it must read and how many pages it will change, adding a step “Jev picks the model and thinking depth”; the column beside it gives the model and the reason, for example “Sonnet, Standard (Jev: reads one text and changes a few pages)”. When Jev isn't connected, it uses what you chose last time, or Sonnet if you never chose.",
+      "The circle in front of the small line under the capsule: a spinning half circle means it is working, a hollow circle means it is waiting for you, and a solid circle means it is done.",
+      "If a job is blocked, it is tried again once by itself; if it is blocked again, it says “This run was blocked. Try again, or pick another model.”; when Claude's usage limit is reached, it says “…try again after 6:50 PM.”",
+      "After organising, “Sources” at the end of each page the AI changed lists one page per line, in the order first cited, the same pages as the source list at the top of the page."
+     ]
+    }
+   ],
+   "on": [
+    "ingest",
+    "folders"
+   ],
+   "rel": [
+    "ask",
+    "after"
+   ]
+  },
+  {
+   "id": "after",
+   "t": "After an answer",
+   "sum": "Once the answer is done, a row appears at the top of the input box card, separated from where you type by a thin line.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "It is not a separate card."
+     ]
+    },
+    {
+     "h": "After an answer",
+     "x": [
+      "Turn the answer into a note: opens a draft: the title is the question, the text is this answer, and a last line “My thoughts:” is left for you.",
+      "See “X” in the knowledge base: the map lays itself out around X. X is the first knowledge base page the answer mentions; if the answer mentions no page, this button isn't there.",
+      "No thanks: the row folds away. If you often press “No thanks”, it stops appearing.",
+      "Once you press any of them, the row isn't drawn again. It also goes away when you start the next question. “Save to the knowledge base” and “Organise “X”” in the margin column are not in this row; they start a job ([p:job])."
+     ]
+    }
+   ],
+   "on": [],
+   "rel": [
+    "job"
+   ]
+  },
+  {
+   "id": "prefs",
+   "t": "Settings",
+   "sum": "The gear opens a small menu with only three items.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "Files and folders aren't here."
+     ]
+    },
+    {
+     "h": "General",
+     "x": [
+      "Appearance: Follow the system, Light, Dark.",
+      "Theme: one line shows the current colours; click it to expand: “Default” plus 22 colour sets (for example “Sage & brick”, “Mint & gold”). Each set has a light and a dark version that follow the appearance.",
+      "Text size: Small, Medium, Large. Text width: Narrow, Medium, Wide.",
+      "Opening page: Knowledge base, Notes, Journal (where opening Lumen takes you first). When you reload the same window, you stay where you were instead of being pulled back to the opening page.",
+      "[c:sidesw]: just one setting, “List related pages and notes beside the text”. When it is off, notes, journals and knowledge base pages have no margin notes: no column on the right, no numbers beside paragraphs and no dotted underlines under names, and Jev isn't asked anything for margin notes. When it is on, everything shows, including the one-line summary of each page. The separate settings from before have been merged into this one, which starts switched on.",
+      "Add a web page or file: [c:bigask], which you can switch on or off.",
+      "[c:privsw]: each folder can be set separately; folders switched on aren't provided to any AI and are never organised into the knowledge base. The journal folder isn't provided to AI from the start; to choose which AI it is provided to, go to the “Journal” page. Single notes named or tagged like a journal are listed here too. “+ Add folder” adds more folders, and the menu it opens has a search box at the top.",
+      "Help text: shows explanations of features; you can turn it off once you know them.",
+      "Changes take effect at once; press “Done” to close."
+     ]
+    },
+    {
+     "h": "Language",
+     "x": [
+      "This menu item shows the current language, for example “Language: English”. Click it to switch to the language list: 繁體中文, 简体中文, English, 日本語, 한국어, and at the bottom “Follow the system”. The one in use is ticked.",
+      "The guide also comes in English, Japanese and Korean, following the interface language; when the interface is Simplified Chinese, the guide is in Traditional Chinese.",
+      "In English, dates are written like “Wed, Dec 9, 2026”. Singular and plural follow the number, context is written “Context: \"X\"”, and the AI is always called “Claude Code”."
+     ]
+    },
+    {
+     "h": "Keyboard and dialogs",
+     "x": [
+      "The gear menu works fully from the keyboard: ↑ ↓ to select, Enter to press, Esc to close.",
+      "When a dialog opens, focus moves into it, and Tab only cycles within it; Esc closes the topmost one, including “Connect AI” and “Switch folder”. At that time ⌘[ ⌘] do nothing.",
+      "In a dialog with an input field (for example Rename), the cursor is already in the field when it opens, with the file name selected, not including the extension. When it closes, focus goes back to the button you pressed."
+     ]
+    },
+    {
+     "h": "Read-only folders",
+     "x": [
+      "Normally only knowledge base pages can't be changed directly; notes and journals can be written. When Lumen opens a whole folder as read-only, notes, journal and knowledge base can't be changed: either the folder is on Lumen's protected list, or Lumen was started in read-only mode. For a protected folder, hovering over “Lumen” at the top left adds a line to the tooltip: “This folder is protected: notes, journal and knowledge base can be read but not changed.” When Lumen was started in read-only mode, trying to change something shows “This folder is in read-only mode: it can be read but not changed.” Switching to another folder doesn't make that one read-only too."
+     ]
+    },
+    {
+     "h": "Who gets the journal",
+     "x": [
+      "On the journal page, in a journal tab or side by side, press [c:js] at the top: you can choose separately whether to provide it to Jev, Claude Code and ChatGPT. None is provided to at first, and the three places share the same setting. Under each one, a sentence says what will be provided: for Jev, 2 seconds after you stop typing, the paragraph the cursor is in is provided to Jev to search for related pages (when just opened, the title and the first 400 characters); for Claude Code, “When you ask AI with the journal as the background, that day's journal and related pages go to Claude Code.” (worded the same way for ChatGPT). An AI you haven't chosen gets nothing, and the journal is never organised into the knowledge base. The background label when you ask the AI also follows this ([p:ask])."
+     ]
+    },
+    {
+     "h": "Connect AI…",
+     "x": [
+      "The sentence at the top: “To use the AI features, connect at least one of Claude Code or ChatGPT. Lumen never sees your password, and usage counts against your own plan.”",
+      "Three cards: Claude Code (needs a Claude Pro or Max subscription), ChatGPT (needs a Go, Plus or Pro plan), Jev (optional, needs a TypeSafe key). The text on the Jev card: “Jev searches and judges by meaning; its usage is billed separately through the API and paid to TypeSafe. We strongly recommend connecting both an AI and Jev to get everything Lumen can do. Lumen works without Jev, but search, the map, the margin and more only match keywords and work noticeably worse.” It is paid to TypeSafe, not to Lumen or its author. For what Jev and the AI each do, see [p:roles].",
+      "Each card follows the same rules: “Not connected” has “Connect”; “Connecting…” has “Cancel”; “Connected” has “Disconnect” and “Manage usage”.",
+      "You always sign in on the other company's site; Lumen never handles your password. If Claude Code isn't installed yet, Lumen first installs it with Anthropic's official installer.",
+      "Disconnecting asks first and explains what will happen, for example that Lumen will delete the key it stored.",
+      "When Jev is connected, it says “In use: your TypeSafe key.”, with the same “Disconnect” and “Manage usage”. Jev only has connect and disconnect, with no other settings.",
+      "Lumen works as usual without Jev; search, the map, the margin notes and more only match keywords and work noticeably worse. For the other differences, see [p:roles]."
+     ]
+    },
+    {
+     "h": "Screen: Settings",
+     "x": [
+      "Settings has only three items; files and folders aren't here.",
+      "General: appearance, theme colours, text size, width, opening page, and which folders are not provided to AI (the “+ Add folder” menu has a search box at the top). [c:sidesw] has just one setting, “List related pages and notes beside the text”: when it is off, notes, journals and knowledge base pages have no margin notes, no numbers beside paragraphs and no dotted underlines under names, and Jev isn't asked anything for margin notes. The separate settings from before have been merged into this one, which starts switched on.",
+      "Connect AI: Claude Code and ChatGPT use your own accounts, and usage counts against your own plan. The Jev card says “Jev searches and judges by meaning; its usage is billed separately through the API and paid to TypeSafe. We strongly recommend connecting both an AI and Jev to get everything Lumen can do. Lumen works without Jev, but search, the map, the margin and more only match keywords and work noticeably worse.” Once connected, there is only “Disconnect”, with no other settings. Each card has “Manage usage”; no usage is shown beside buttons, on cards or under answers.",
+      "To switch folders, press “Lumen” at the top left, not Settings. In that menu, each recent row shows an × at the end when you hover: it only takes the row off the list, leaves the folder alone, and can be undone. Keyboard: → moves to the ×, Delete removes it.",
+      "Menus and dialogs all work with the keyboard: ↑ ↓ to select, Esc to close; while a dialog is open, Tab only cycles within it. The keyboard focus ring uses the theme colour and appears only when you use the keyboard; if you click with the mouse and then press Esc, no ring appears on the button."
+     ]
+    }
+   ],
+   "on": [
+    "sidesw",
+    "bigask",
+    "privsw",
+    "js"
+   ],
+   "rel": [
+    "ask",
+    "roles"
+   ]
+  },
+  {
+   "id": "keys",
+   "t": "Keyboard and gestures",
+   "sum": "⌘K: Anywhere；Jump to the [c:search]",
+   "secs": [
+    {
+     "h": "Keyboard and gestures",
+     "x": [
+      "⌘K: Anywhere；Jump to the [c:search]",
+      "Enter: [c:search] (on the map)；Highlight the suggested page without opening it；click it to go there",
+      "Enter: [c:search] (when a note or journal fills the screen)；Open the selected row；with nothing selected, open a search results tab",
+      "⌘Enter: [c:search]；Ask the AI with what you typed；does nothing when the box is empty",
+      "← →: The map；Doesn't move you anywhere",
+      "⌥↑ ⌥↓: Top level of [c:folders]；Move the selected place up or down",
+      "↑ ↓: [c:folders], the @ list, the gear menu and other menus (in the [c:search] they only move the cursor)；Select the previous or next item",
+      "Esc: [c:search], panels, menus, dialogs；Back out one step at a time: clear the selection, clear the text, close",
+      "⌘-click: Any name or file；Open in a new tab",
+      "Enter / Shift+Enter: The Ask AI input box；Send / new line",
+      "⌘[ ⌘], two-finger swipe left or right: Anywhere；Back, Forward (including pages you looked at on the map and conversations), the same as ‹ › on the capsule. In [c:split], only the half you clicked last moves (also for the browser's Back and the mouse side buttons)；does nothing while a dialog is open or while the keyboard is in a PDF or web page preview",
+      "→ ←, Delete / Backspace: Recent folders in the “Lumen” menu；Move to the row's ×, back to the row；take it off the list (the folder stays)",
+      "Tab, Enter / Space, ⌘Enter: Margin notes (on notes, journals and knowledge base pages)；Move to each row and button；press it；open in a new tab",
+      "⌘Z: Anywhere you aren't typing；Reopen the tab you closed last；press again to open earlier ones. In the editor and input boxes it is still undo；right after something is turned into formatting automatically, it brings back what you typed (⇧⌘Z changes it again)",
+      "If you click with the mouse and then press Esc, no keyboard focus ring appears on the button; the ring uses the theme colour and appears only when you use the keyboard. Things you press with the keyboard show the same pressed look and animation as when you click them with the mouse."
+     ]
+    }
+   ],
+   "on": [
+    "search",
+    "folders",
+    "split"
+   ],
+   "rel": [
+    "prefs",
+    "reload"
+   ]
+  },
+  {
+   "id": "reload",
+   "t": "Reloading and reopening the window",
+   "sum": "Reload in the same window and Lumen comes back the way you left it.",
+   "secs": [
+    {
+     "h": "Reloading and reopening the window",
+     "x": [
+      "Reloading the same window: you go back to the same tab or place, at the same scroll position. [c:split] (including which half you clicked last), the level open in [c:folders], the journal day you were looking at, and open PDFs all stay as they were.",
+      "Reloading in the middle of a question: the question is saved as soon as it is sent. If the answer is still being written, it carries on showing after the reload; if the server no longer has that answer, it is marked as stopped.",
+      "Back and Forward: a conversation is also one of the steps, so after reloading, ⌘[ ⌘] still reach it. After reloading the same window, ⌘Z also still remembers the tabs you closed.",
+      "Closing the window and opening it again: you go back to the last tab. Where you were in the journal and the level open in [c:folders] are kept only when you reload the same window.",
+      "A new browser: starts from the home map as usual.",
+      "Search results tab: when it is reloaded or reopened with ⌘Z, it searches again with the same text.",
+      "Not kept: half-typed text in the [c:search], the PDF page you were on and its zoom."
+     ]
+    }
+   ],
+   "on": [
+    "split",
+    "folders",
+    "search"
+   ],
+   "rel": [
+    "keys",
+    "roles"
+   ]
+  },
+  {
+   "id": "roles",
+   "t": "What Jev and the AI each do",
+   "sum": "Lumen uses two kinds of AI: Jev makes very quick small judgments, and the AI (Claude Code or ChatGPT) reads and writes.",
+   "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "This section lists, feature by feature, what each of them does and what happens without one of them."
+     ]
+    },
+    {
+     "h": "Jev, the AI and Lumen itself",
+     "x": [
+      "Jev is an AI provided by TypeSafe that makes very quick small judgments: whether a page relates to your question, whether a name really refers to that page, whether two sources conflict, how hard a question is. It only answers with scores; it doesn't write text or change any file. Jev is optional and needs your own TypeSafe key.",
+      "How Jev's scores are shown: 0.8 or more as usual, 0.6 to 0.8 fainter, 0.2 to 0.6 fainter still, 0.2 or below not listed; no numbers and no extra words. The one exception is the “Jev: the most helpful page” slot below the card: it always holds the page with Jev's highest score, however low; below 0.8, the name and the line to it fade in the three steps above, while the words “Jev: the most helpful page” stay as usual.",
+      "The AI means Claude Code or ChatGPT. It reads notes and knowledge base pages, writes answers and organising plans, and changes knowledge base pages after you press Start. To use the AI features, connect at least one of Claude Code or ChatGPT.",
+      "What Lumen does on this computer by itself, without Jev or the AI: matching names and keywords (search and the map without Jev, and searching the text of notes), drawing the map and links, remembering the trail, saving notes and earlier versions, turning PDFs and web pages into notes, and arranging [c:folders].",
+      "Cost: Claude Code and ChatGPT usage counts against your own Claude or ChatGPT plan. Jev's usage is billed separately through TypeSafe's API and paid to TypeSafe, not to Lumen or its author. Lumen itself charges nothing.",
+      "Provided to: Jev gets a page's name, kind and summary, plus the sentence or paragraph to judge. The AI gets the pages and notes Lumen finds for this job. Notes in [c:privsw] go to neither Jev nor the AI; the journal is provided only to the ones chosen in “Who gets the journal”. Jev only searches knowledge base pages: the [c:search], the map and search results never provide your notes to Jev; notes are only matched by name and keyword on this computer."
+     ]
+    },
+    {
+     "h": "Each feature",
+     "x": [
+      "Typing on the map: with Jev, Jev decides everything on the map: it is asked once after you stop typing for 0.6 seconds, and how the sentence splits into things, which page each thing is, the card, the list on the left and “Jev: the most helpful page” all follow Jev's answer; the map doesn't move until it answers. This applies only to the [c:search]; the @ list and the search in [c:folders] work as before. Without Jev, or when Jev doesn't answer, Lumen matches names on this computer, the map moves with every character you type, and the slot below the card is empty while you type. The AI answers only when you press ⌘Enter or the card's green button.",
+      "Walking the map: when you aren't typing and click pages to read on, with Jev, Jev reads the pages linked to the card, picks “Jev: the most helpful page”, and also orders “Linked to this page” on the left. Without Jev, Lumen suggests “Next” from the links.",
+      "Two things in one sentence: for where the sentence splits, Lumen only finds the possible places (such as and, 和), and at each one Jev judges whether it is a single name, keeping it together only at 0.8 or more; without Jev, it splits at every place. Jev reads the pages the links pass through, judges which page really discusses these things and whether it says how they relate, and the card is the page that discusses them most. Without Jev, Lumen only checks whether pages mention these names.",
+      "Searching the knowledge base and notes, and listing everything: Jev scores the knowledge base pages by meaning, and the most related pages are put on the map; notes are only searched for keywords in their text, on this computer. In the search results tab, the knowledge base lists only Jev's pages (0.2 or more, up to 100), with no keyword results added. If Jev isn't connected or doesn't answer, Lumen searches by keyword instead, and the list says at the top “Jev didn't answer, so Lumen searched by keyword instead.”",
+      "The [c:search] drop-down list (when a note or journal fills the screen): Jev uses the same method as the map, first picking likely pages and then scoring them, and lists up to 7 knowledge base pages. Without Jev, only names are matched.",
+      "Home map: the topics, pages you read often and the page where you left off are all arranged by Lumen on this computer. With Jev, Jev picks pages you may want to look at next from around the pages you read often, and is provided only with the pages' names, kinds and summaries. Without Jev, they are arranged by links.",
+      "Names in the margin notes: knowledge base page names you write are matched by Lumen. When a name is also an everyday word (for example apple, the Chinese word for “ideal”), Jev reads the sentence the name is in and judges whether it really refers to that page; it counts only at 0.8 or above. Without Jev, or when this note isn't provided to Jev, Lumen uses a method on this computer learned from Jev's earlier judgments. The grouping of names at the bottom of the margin notes into topic, discussed and mentioned in passing is also Jev's judgment.",
+      "Related pages in the margin notes: 2 seconds after you stop typing, the paragraph the cursor is in is provided to Jev to search for related pages by meaning; when a note has just been opened, the title and the first 400 characters are used. “You wrote about this before” is a keyword search on this computer and doesn't use Jev. Without Jev, related pages only match keywords, and the bottom of the margin notes says “Jev isn't connected”.",
+      "Ask the AI to look at this paragraph: “Ask Claude Code to look at this paragraph” in the margin notes is answered by the AI, which is provided only with this note's title and that paragraph. Without an AI, it can't be used.",
+      "Conflict suggestions: when checking the knowledge base, Jev compares sources linked to the same page and finds pairs of sources that may conflict. These judgments are saved, so “Suggestions” still shows later even without Jev connected. After you press “It's a real conflict: record it on “X””, the AI writes both claims and their sources into that page. Without Jev, no new conflicts are found; without an AI, you can still compare side by side and press “Seen, it's fine”, but you can't record it on the page.",
+      "Organise into the knowledge base: the AI reads the note and lists a plan, and only changes knowledge base pages after you press “Start”. With Jev, Jev first picks the note's key paragraphs and the names it mentions, so the AI reads less of what doesn't matter; after writing, Jev checks whether the source page missed key points or got something wrong. Jev also orders the notes in “To organise” and says whether it suggests organising them. Without Jev, the AI reads the whole text itself and rereads to check, and “To organise” has no suggestions from Jev. Without an AI, nothing can be organised.",
+      "Check the knowledge base: the AI lists a plan and fixes things once you agree. With Jev, a full check also judges every alias, whether each set of source pages conflicts, and names that aren't linked yet. Without Jev, it only does checks such as formatting and links, plus what the AI finds as it reads.",
+      "Save to the knowledge base, recording a conflict: both are AI jobs. Jev only picks the model and thinking depth for the job when the model is set to “Auto”.",
+      "Ask AI: Lumen first finds related pages in the knowledge base: with Jev, only the pages Jev found, with no keyword results added; without Jev, by keyword. The AI writes the answer from these pages and the note you have open. For the few answers the AI writes straight away without thinking first, Jev confirms the start is an answer before it is shown; without Jev, Lumen judges from how the answer starts.",
+      "Choosing the model: you can choose the AI's model and thinking depth yourself. With “Auto”, Jev judges how hard the question or job is and chooses for you; without Jev, the menu has no “Auto”, and Lumen uses what you chose last time, or Sonnet, Standard if you never chose.",
+      "Typing @ to choose a background: with Jev, every page from 0.8 up is listed, then more are added down to 0.5 until there are 8 rows. Without Jev, Lumen searches by keyword and lists the top 8.",
+      "The guide: as you type in the [c:search], Jev first answers just one question: are you asking how to use Lumen? Only if so (or if it isn't sure and the question has a word like “how”) is each passage of the guide scored, so ordinary searches don't use extra. Without Jev, Lumen searches by keyword, and the question needs words like “how” or “why”. “Ask Claude Code to answer from these passages” needs an AI, and provides only the guide and your settings, never your notes.",
+      "Features that need neither Jev nor the AI: writing notes and journal entries, saving and earlier versions, tabs and [c:split], [c:folders], adding web pages and PDFs, the trail, and Back and Forward all happen on this computer."
+     ]
+    },
+    {
+     "h": "Connecting only one of them",
+     "x": [
+      "Only an AI, no Jev: every feature works, but search, the map, margin notes and the @ list only match keywords; no new conflicts are found; when organising, there is no Jev to pick key points and check; and the model has no “Auto”.",
+      "Only Jev, no AI: search, the map, margin notes, the @ list and the guide all search by meaning; but you can't ask AI, organise, check, save to the knowledge base or record conflicts.",
+      "Neither connected: you can write notes and journal entries, add web pages and PDFs, and look at the map and links; search only matches names and keywords.",
+      "With both the AI and Jev connected, every feature above is available."
+     ]
+    }
+   ],
+   "on": [
+    "folders",
+    "privsw",
+    "search",
+    "split"
+   ],
+   "rel": [
+    "reload"
+   ]
+  }
+ ],
+ "untranslated": 0
+}

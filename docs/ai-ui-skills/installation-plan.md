@@ -54,7 +54,7 @@ DISABLE_TELEMETRY=1 npx skills@latest add emilkowalski/skills \
 
 1. **Node 版本**：CLI 要 Node.js 22.20 以上（README）。本機是 v24.11.1，符合。
 2. **名稱衝突**：`~/.claude/skills/` 已有 jev-effort-high、jev-effort-low、model-auto-switch、model-auto-switch-workspace、nlm、style、synced。Emil 的 20 個名稱都不重複。安裝前再跑一次 `ls ~/.claude/skills/` 確認。
-3. **專案目錄**：`~/Lumen` 目前沒有 `.claude/`、`.agents/`、`skills-lock.json`。在專案內安裝（不加 `-g`）會建立這些，而 Lumen 是公開 repo，見第 5 節。
+3. **專案目錄**：`~/Documents/Lumen` 目前沒有 `.claude/`、`.agents/`、`skills-lock.json`。在專案內安裝（不加 `-g`）會建立這些，而 Lumen 是公開 repo，見第 5 節。
 4. **先看內容再裝**：skills.sh 寫「we cannot guarantee the quality or security of every skill listed」（<https://www.skills.sh/docs>）。安裝前到 GitHub 讀要裝的 SKILL.md。
 5. **稽核結果**（各 skill 頁）：emil-design-eng、animate 的 Snyk 是 Warn；write-swift 標「Contains Shell Commands」。這三個要特別讀過。
 6. **遙測**：CLI 預設送匿名使用資料（「collects anonymous usage data」）。已決定關掉：每個指令前加 `DISABLE_TELEMETRY=1`（troubleshooting.md）。

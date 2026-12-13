@@ -1,0 +1,18 @@
+# Ordinary words that wordfreq's lists miss or rank under COMMON_ZIPF, kept here so that a name written this way is
+# also treated as a common word (tools/wiki.py, common_word): "a supercell storm" in lowercase is not the company
+# Supercell; Jev (or the judge on this computer) decides each such use. One word per line, any language; "#" lines
+# are notes. Lumen's own list (not wordfreq's).
+moonshot
+supercell
+tesla
+manus
+cicero
+llama
+mistral
+gemini
+grok
+cohere
+perplexity
+cursor
+obsidian
+snowflake

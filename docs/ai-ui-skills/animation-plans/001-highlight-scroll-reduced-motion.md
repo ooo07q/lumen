@@ -61,7 +61,7 @@ const scrollMotion = () => (matchMedia("(prefers-reduced-motion: reduce)").match
 ## Verification
 
 - **Mechanical**: `node -e "new Function(require('fs').readFileSync('static/app.js','utf8'))"` prints nothing; `python3 tools/i18n_check.py` still reports 0 missing.
-- **Feel check** (test vault only, `a test copy of a vault`):
+- **Feel check** (test vault only, `~/Documents/the test folder/a test vault`):
   - Open a long concept page, click a row in 「這篇」 whose name appears far down: the note glides there and the mark ends up centred.
   - Click 「下一處」 several times quickly: each click retargets from where the scroll is, never stalls.
   - Turn on System Settings › Accessibility › Display › Reduce motion (or Chrome DevTools › Rendering › Emulate `prefers-reduced-motion: reduce`) without reloading: the same clicks jump instantly, mark centred.

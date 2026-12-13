@@ -2,110 +2,181 @@
 
 [中文](README.md)
 
-You write notes, clip web pages and add PDFs as usual; press ✦ Organise into Lumen AI and an AI reads a note. It writes a source page for
-each note, gives the people and ideas in them pages of their own, linked to each other, and flags where your sources
-disagree; ask a question and it answers from those pages, with citations. Its pages go in the same folder's `wiki/`;
-your own text stays as it is.
+Lumen is a notes app that runs on your own computer. You write notes and a journal in one folder; paste a link and
+the web page is saved as a note, and PDFs become notes too. Once you connect an AI, it reads your notes and organises
+them into knowledge base pages: a source page for each note, a page of its own for each person and idea in it, links
+between them, and a record of where two sources disagree. Ask a question and the AI answers from those pages; every
+page in the answer opens with a click. The AI writes only to the knowledge base. Your own notes are never changed.
 
-A vault is an ordinary folder. An Obsidian vault opens as it is.
+While you edit, headings, bold, lists, checkboxes and tables look like what they are, with no `#` or `**` marks. The
+file is still saved as Markdown, and lines you didn't touch stay exactly as they were.
 
-Editing works like Apple Notes: you see headings, bold, lists, checklists and tables as they look, with no `#` or `**`
-marks. The file is still saved as Markdown, and lines you didn't touch stay exactly as they were.
+## Three places
+
+A folder holds three places, and Lumen keeps them apart:
+
+| Place | What it is |
+|---|---|
+| Notes | your own notes and attachments, including notes made from web pages and PDFs |
+| Journal | one entry per day; it opens on today. By default it stays on this computer and goes to no AI |
+| Knowledge base | the pages the AI organises, in the folder's `wiki/`; read only |
+
+The folder is an ordinary folder on your computer. A folder that already holds Markdown notes opens in Lumen as it is.
 
 ## Install and run
 
-You need macOS and Python 3 (the one that comes with the system is fine).
+You need macOS and Python 3 (the one that comes with the system is fine). Nothing else to install.
 
 ```
 git clone https://github.com/ooo07q/lumen.git ~/Lumen
 python3 ~/Lumen/server.py --open
 ```
 
-Lumen opens in your browser. The first time, it asks whether to create a new vault or open a folder you already have.
+Lumen opens in your browser. The first time, you create a new folder or open one you already have. Later, click
+"Lumen" at the top left to switch folders.
 
-The address printed in the terminal carries an access code (`http://127.0.0.1:8765/?k=…`). Open it once and the
-browser remembers it, so other websites can't reach your notes through your browser.
+The address printed in the terminal carries an access code (`http://127.0.0.1:8765/?k=…`): the start link. Open it
+once and that browser remembers it. Without the code, other websites can't reach your notes through your browser.
 
 | Option | What it does |
 |---|---|
-| `--vault PATH` | open this folder |
-| `--read-only` | look only; nothing is written |
-| `--port 8765` | another port; a busy one is replaced by a free one |
+| `--vault PATH` | open this folder; without it, Lumen opens the folder used last |
+| `--read-only` | read-only mode: notes, journal and knowledge base can be read but nothing is written |
+| `--port 8765` | use another port; if it is busy, a free one is picked |
+| `--open` | open the browser after starting |
 
-A PDF has to become a note before it can be organised. The first time you add one, Lumen asks; press Convert to
-notes and it downloads the converter ([uv](https://docs.astral.sh/uv/), into Lumen's own folder; a minute or two, once).
-After that, PDFs are converted automatically.
+The interface comes in English, 繁體中文, 简体中文, 日本語 and 한국어 and follows the system language. Change it under
+Settings → Language.
 
-The interface comes in English, 繁體中文, 简体中文, 日本語 and 한국어, following the system language; switch it in Settings at the top right.
+## Connecting an AI and Jev
 
-## Connecting an AI
+Click Settings at the top right → Connect AI…. You sign in on each service's own page; Lumen never sees your password.
 
-Open Settings at the top right → Connect AI. Lumen uses your own subscription: it never handles your
-password, and usage counts against your plan.
+| Service | What it does | Needs | Who bills it |
+|---|---|---|---|
+| Claude Code | answers questions, organises notes, checks the knowledge base | a Claude Pro or Max subscription. If Claude Code isn't installed, Lumen installs it with Anthropic's official installer, then sends you to the browser to sign in | counts against your own Claude plan |
+| ChatGPT | the same as Claude Code | a ChatGPT Go, Plus or Pro plan | counts against your own ChatGPT plan |
+| Jev | searches knowledge base pages by meaning and makes quick small judgements for Lumen | a TypeSafe key | billed separately through TypeSafe's API, paid to TypeSafe |
 
-| Service | For | Needs |
+AI features need at least one of Claude Code and ChatGPT. Jev is optional: it only returns judgements, writes no text
+and changes no files. All payments go to Anthropic, OpenAI or TypeSafe, not to Lumen or its author; Lumen itself is
+free. To see what you have used, open Connect AI… and click Manage usage.
+
+## What changes with and without them
+
+| Feature | With Jev | Without Jev |
 |---|---|---|
-| Claude Code | answering questions, organising notes | a Claude subscription (Pro, Max). If Claude Code isn't installed, Lumen installs it with Anthropic's official installer, then sends you to the browser to sign in |
-| ChatGPT | answering questions, organising notes | a paid ChatGPT plan (Go, Plus, Pro) |
-| Jev (TypeSafe) | finding related pages, picking a note's key passages, deciding where a long note splits, checking the result | a TypeSafe API key; it costs very little. Without it, search falls back to keywords |
+| Typing in the search box | when you pause, Jev decides how many things the sentence names and which page each one is, and the map follows | with every letter, Lumen matches names and keywords on this computer |
+| The slot under the map card | "Jev: the most helpful page" | "Next": suggested from the links |
+| Related pages in the side notes | Jev searches by meaning for the paragraph you are writing | keyword matching only |
+| Names in your notes | when a page name is also a common word (apple, idea), Jev reads the sentence and decides whether it means that page | decided on this computer; when unsure, it doesn't count |
+| Organising a note | Jev picks out the key passages first so the AI reads less of the rest, then checks the source page for missed points | the AI reads the whole note |
+| Notes not organised yet | Jev orders them and says whether each is worth organising | no suggestion |
+| Conflicting sources | when the knowledge base is checked, Jev flags pairs of sources that may disagree | no new conflicts are flagged |
+| Choosing a model | "Auto" is offered: Jev judges how hard a question or job is and picks the model and thinking effort | no "Auto"; your last choice is used |
 
-Connect at least one of Claude Code and ChatGPT.
+The less sure Jev is, the fainter a name and its line; the least likely results aren't listed. No scores are shown.
 
-## Organising a note
+The AI (Claude Code or ChatGPT) does the reading and writing: answering questions, organising notes, checking the
+knowledge base, saving an answer into the knowledge base and recording conflicts. Without an AI, none of these work.
 
-Open a note and press ✦ Organise into Lumen AI under its title. It runs in two steps:
+- AI only: everything works, but search, the map and the side notes match keywords only, and are clearly worse.
+- Jev only: search, the map and the side notes work by meaning, but you can't ask the AI or organise notes.
+- Neither: writing notes and the journal, saving links as notes, converting PDFs, and browsing the map and links all
+  work; search matches names and keywords.
 
-1. The AI reads the note and the related Lumen AI pages, and lists the note's key points and the pages it will create or
-   update. Nothing is written yet.
-2. You read the plan, add changes if you like, and press Go ahead. The AI writes the source page and
-   updates the related pages, then lists every file it changed, with the differences.
+## Using Lumen
 
-Undo all puts the whole run back.
+### The map and search
 
-The AI reads key passages. Jev rates every paragraph and hands the AI the ones that carry about 80% of the note's key
-points; each paragraph left out leaves its main sentence behind, so the AI can go back for it. For a book chapter,
-about half the text goes out. To have the AI read all of it, write "read the whole note" under the plan: the AI asks
-Lumen for the full text (for a long note, still only this part).
+Lumen opens on the map. The card in the middle is the page you are on; the pages you have seen sit above it, joined by
+a line, and related pages are listed on both sides. The home map shows up to four topics, the pages you read most and
+where you left off ("The page where you left off").
 
-A long note whose key points won't fit one source page is organised a part at a time, split by its content: Jev judges
-where a new topic or chapter begins, and each part holds about a chapter's worth. Each part gets its own source page.
-The list shows "3/16 done" until every part is, and editing the note midway keeps the progress. On three chapters of
-the same book, three runs caught more of the key points than one run over all of it.
+Type a name or a sentence in the search box at the top and the map turns to the pages that match. When a sentence names
+several things ("Nvidia and AI Chips"), each gets its own spot, and the lines meet at the page that discusses them
+together. Click the search button on the card for a full search of the knowledge base and your notes, then List every page about … to
+open the results in a new tab.
 
-## Also
+### Asking the AI
 
-- Ask the AI: type a question in the search box and press ⌘↵. Lumen finds the related pages and hands them to the AI
-  with the open note; every claim in the answer links to where it came from.
-- To-do list: notes not organised yet, in the order Jev suggests. PDFs put in the attachments folder (`Attachments/` in
-  a new vault, or the one set in Obsidian) become notes and join the list.
-- Unlinked mentions and contradictions: under a note, Lumen lists pages it mentions but doesn't link, and sets two
-  sources side by side when they disagree.
-- Version history: each save keeps the previous version, to compare or restore.
-- Journal: opens on today. Claude, ChatGPT and Jev each have a switch, all off by default: the journal stays on this
-  computer.
-- Lumen AI page: type a sentence and see which pages talk about all the things in it.
-- Split view: two notes side by side; drag a tab to the edge of the window.
+Type a question in the search box and press ⌘ + Enter. Lumen first searches the knowledge base for related pages and
+gives them to the AI with the note you have open. Each conversation is a tab. When the answer is done, you can write it
+into a note, look at a page it mentions on the map, or click Save to the knowledge base. Type @ in the conversation's input
+box to add more pages for the AI to read.
+
+### Organising a note
+
+Open a note and click Organise into the knowledge base in the row at the top of the note. It runs in two steps:
+
+1. The AI reads the note and the related knowledge base pages, and writes a plan: the note's key points and the pages
+   it will add or update. No file is changed yet.
+2. You read the plan, write any changes in the box under it, and click Start. The AI writes the source page and
+   updates the related pages, then lists every file it added, changed or deleted, with the differences.
+
+If you don't like the result, Undo all puts the changed pages back and moves the new ones to the Trash. A long note is
+organised one part at a time; when a part is done, click to organise the next. Under To organise in the folder
+panel you can tick several notes and queue them; each plan still waits for you.
+
+In the folder panel, the knowledge base has a Check button: the AI looks through the whole knowledge base for
+conflicts, broken links and missing pages, lists a plan, and fixes things only after you agree.
+
+### Side notes
+
+While you write, the side notes on the right follow the paragraph your cursor is in: the knowledge base pages it
+mentions, related pages, related notes you wrote before, and a question you could ask. Names that have a page but no
+link yet can all be linked at once, and ⌘Z undoes that in one step. To hide the side notes, change it under Settings →
+General.
+
+### Paste a link, save it as a note
+
+Paste a link in the search box and press Enter, or use ＋ → Add a web page or file in the folder panel. Lumen reads
+the page and saves it as a note; the page itself isn't kept. A YouTube video is saved with its title, description and
+transcript. A link saved before opens the note you already have.
+
+Drop a PDF into the window or into the attachments and Lumen turns it into a note in the background. Before the first
+one, To organise in the folder panel asks you; click Convert to notes and Lumen downloads the converter
+([uv](https://docs.astral.sh/uv/), into Lumen's own app folder, once).
+
+### Who sees the journal
+
+At first the journal goes to no AI. On a journal page, click Provided to and choose Jev, Claude Code and ChatGPT one
+by one. The journal is never organised into the knowledge base. The first time you open a folder, Lumen lists the
+folders that look like journals, keeps them from every AI, and asks you to confirm each one; change this later under
+Settings → General, where you can also add folders of your own.
+
+### Also
+
+- Tabs and split view: notes, conversations and search results each open in a tab. The split view button puts the map
+  and a tab side by side, left and right or top and bottom.
+- Folder panel: recently viewed, journal, notes, attachments and knowledge base, one level at a time.
+- Earlier versions: every save keeps the previous version, to compare or restore. Deleted files go to the Trash and
+  can be restored.
+- Help: ask the search box how Lumen works ("how do I share the journal with Claude Code") and the map's card turns
+  into the matching help page.
+- Keyboard: ⌘K jumps to the search box; ⌘[ and ⌘] go back and forward, as does a two-finger swipe.
 
 ## Where things are
 
 | What | Where |
 |---|---|
-| Your notes | everything in the vault folder outside `wiki/` |
-| The AI's pages | the vault's `wiki/` |
-| Version history | the vault's `.lumen/history/` |
-| Deleted files | the vault's `.trash/` (shared with Obsidian; restorable) |
-| Settings, sign-ins, caches | `~/Library/Application Support/Lumen/` |
+| Notes, journal, attachments | everything in the folder outside `wiki/` |
+| Knowledge base | the folder's `wiki/` |
+| Earlier versions | the folder's `.lumen/history/` |
+| Deleted files | the folder's `.trash/` (restorable) |
+| Settings, sign-ins, caches, error log | `~/Library/Application Support/Lumen/` |
 
-The server listens on this computer only (127.0.0.1), and every read or write needs the access code.
+The server runs on this computer only (127.0.0.1), and every read or write needs the access code.
 
 ## What the AI can and can't do
 
-- It writes only under `wiki/`. Your notes, attachments and PDFs can't be changed, moved or deleted; afterwards Lumen
-  checks that nothing outside `wiki/` changed.
-- It can't read the journal, or pages drawn from it, unless you turn on the journal switch for that AI.
-- It has no shell and no web, only Lumen's fixed tools.
-- It reads no CLAUDE.md in the vault and loads none of your own Claude Code settings.
+- It writes only to the knowledge base (`wiki/`). Your notes, journal and attachments can't be changed, moved or
+  deleted; after each run Lumen checks that nothing outside `wiki/` changed.
+- It can't read the journal unless you chose it under Provided to. Folders kept from AI reach neither Jev nor the AI.
+- It has no terminal and no web access, only Lumen's fixed tools.
+- It reads no CLAUDE.md in the folder and loads none of your own Claude Code settings.
 
 ## Credits
 
-The 3D characters and the code Lumen uses are listed in [CREDITS.md](CREDITS.md); changes are in [CHANGELOG.md](CHANGELOG.md).
+The word-frequency and Chinese-conversion data Lumen uses are listed in [CREDITS.md](CREDITS.md); changes are in
+[CHANGELOG.md](CHANGELOG.md).
