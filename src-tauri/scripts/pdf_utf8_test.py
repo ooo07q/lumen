@@ -60,7 +60,8 @@ def main():
     shutil.copy2(UV, os.path.join(app, "bin", "uv.exe" if os.name == "nt" else "uv"))
     with open(os.path.join(vault, "Attachments", NAME + ".pdf"), "wb") as f:
         f.write(pdf(TITLE))
-    os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_RECENT="1", LUMEN_NO_BACKGROUND="1")   # (on again below)
+    os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_RECENT="1")
+    os.environ.pop("LUMEN_NO_BACKGROUND", None)
     os.environ.pop("TYPESAFE_API_KEY", None)
     sys.argv = [os.path.join(REPO, "server.py")]
     sys.path.insert(0, REPO)
@@ -68,8 +69,7 @@ def main():
     import server
     print("app data: " + app)
 
-    server.open_vault(vault)              # with no tidy of its own: the one run below is the only one, so its
-    del os.environ["LUMEN_NO_BACKGROUND"]  # output is the output (a second run, with nothing to do, would replace it)
+    server.open_vault(vault)              # as when the user opens it: a tidy starts 3 s later and converts the PDF
     found = server.pdf_tool()
     if os.path.basename(found) != os.path.basename(os.path.join(app, "bin", "uv.exe" if os.name == "nt" else "uv")):
         fail("Lumen did not find its uv by this system's name (found %r)" % found)
@@ -78,13 +78,20 @@ def main():
     def named(text):
         return NAME in text or TITLE in text
 
-    end = time.time() + 600
-    server.background_tidy(force=True)
-    while server._BG["running"] and time.time() < end:
-        time.sleep(1)
-    out = server._BG["out"]
+    # Every run's output is kept until the next run ends, and a run takes seconds: reading it every 0.2 s sees each one.
+    # A run that finds nothing left to convert (queued while another converted) replaces the one that named the PDF.
+    seen, end, asked = [], time.time() + 600, time.time() + 20
+    while time.time() < end and not any(named(o) for o in seen):
+        o = server._BG["out"]
+        if o and (not seen or seen[-1] != o):
+            seen.append(o)
+        if time.time() > asked and not server._BG["running"] and not seen:
+            server.background_tidy(force=True)          # (no run by itself within 20 s: start one)
+            asked = end
+        time.sleep(0.2)
+    out = next((o for o in seen if named(o)), "\n---\n".join(seen))
     if not named(out):
-        fail("the tidy's output does not name the PDF in Chinese:\n" + out)
+        fail("no tidy's output names the PDF in Chinese:\n" + out)
     print("ok  2. the tidy's output names it: " + next(l.strip() for l in out.splitlines() if named(l)))
 
     notes = []
