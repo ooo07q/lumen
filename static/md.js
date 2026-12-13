@@ -1,13 +1,33 @@
 "use strict";
-// Markdown for the note view: Obsidian-flavoured subset (wikilinks, embeds, callouts, page markers).
+// Markdown for the note view: a subset plus wikilinks, embeds, callouts and page markers.
 // Needs window.TREE (names, images) from app.js.
+// ![](a YouTube link): the video's player. youtube-nocookie keeps YouTube's cookies out until it is played.
+function ytEmbed(u) {
+  const m = String(u || "").match(/^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/);
+  if (!m) return "";
+  const t = (String(u).match(/[?&](?:t|start)=(\d+)/) || [])[1];
+  return '<span class="yt-embed"><iframe src="https://www.youtube-nocookie.com/embed/' + m[1] + (t ? "?start=" + t : "") + '" title="YouTube" loading="lazy" ' +
+    'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></span>';
+}
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function resolveLink(target) {
   const t = target.split(/[#^]/)[0].trim().replace(/\.md$/i, "");
   if (!t) return null;
-  return TREE.names[t.toLowerCase()] || null;
+  return TREE.names[t.toLowerCase()] || zhNames()[zhFold(t)] || null;
+}
+// [[工作记忆]] finds the page called 工作記憶, [[對話高通…]] the note 对话高通…: the names folded as the search folds them
+// (app.js fold, Traditional to Simplified); made again when the list or the table changes. Names stay as written.
+const zhFold = s => { try { return fold(s); } catch (e) { return s.toLowerCase(); } };   // fold and T2S come with app.js
+function zhNames() {
+  let t = null; try { t = T2S; } catch (e) {}
+  const z = TREE._zh;
+  if (z && z.names === TREE.names && z.t === t) return z.map;
+  const map = Object.create(null);
+  for (const k in TREE.names) { const f = zhFold(k); if (!(f in map)) map[f] = TREE.names[k]; }
+  TREE._zh = { names: TREE.names, t, map };
+  return map;
 }
 
 function attachmentRel(name) {
@@ -36,13 +56,13 @@ function inline(s) {
     return keep(attLink(rel, esc(name)));
   });
   s = s.replace(/!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)/g, (_, alt, u) =>
-    keep(/^https?:/.test(u) ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(u) + '" alt="' + esc(alt) + '">' : ""));
+    keep(ytEmbed(u) || (/^https?:/.test(u) ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(u) + '" alt="' + esc(alt) + '">' : "")));
   s = s.replace(/\[\[([^\]|]+)(?:\\?\|([^\]]+))?\]\]/g, (_, t, label) => {
     const rel = resolveLink(t);
     const text = esc(label || t.replace(/^raw\//, ""));
     const file = !rel && attachmentRel(t);                  // an attachment (PDF…) opens as a tab
     if (file) return keep(attLink(file, text));
-    return keep(rel ? '<a class="wl" data-path="' + esc(rel) + '">' + text + "</a>" : '<span class="wl missing" title="還沒有這一頁">' + text + "</span>");
+    return keep(rel ? '<a class="wl" data-path="' + esc(rel) + '">' + text + "</a>" : '<span class="wl missing" title="' + T("還沒有這個頁面") + '">' + text + "</span>");
   });
   s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, t, u) => keep('<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + "</a>"));
   s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, pre, u) => pre + keep('<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u) + "</a>"));

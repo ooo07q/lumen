@@ -1,0 +1,59 @@
+/* The conversation as a book with side notes (2026-12-04, chosen from the chat-tab prototype: 旁註). Colours are the
+   existing tokens. A new turn and a new step arrive with opacity + 4px, 180ms --ease-out; a job's stages move 200ms. */
+#ai-conv { container-type: inline-size; }
+#ai-conv .cs-new { animation: cs-in 180ms var(--ease-out) both; }
+#ai-conv .cs-new-step { animation: cs-in 160ms var(--ease-out) both; }
+@keyframes cs-in { from { opacity: 0; transform: translateY(4px); } }
+#ai-conv .ai-turn { margin: 0 0 36px; }
+/* What you asked is set like what you type: the composer's framed surface, in the interface font, so it never reads as a
+   heading of the answer (answers have their own serif headings). The answer stays on the page in serif (2026-12-07). */
+#ai-conv .ai-q, #ai-conv .ag .ai-q { width: fit-content; max-width: min(100%, 640px); box-sizing: border-box; margin: 0 0 18px; padding: 10px 16px;
+  border: 1px solid var(--sf-line); border-radius: 16px; background-color: var(--sf-bg); box-shadow: none;
+  font: 500 15px/1.6 var(--sans, -apple-system, sans-serif); letter-spacing: 0; color: var(--text); white-space: pre-wrap; }
+#ai-conv .ai-turn + .ai-turn { padding-top: 28px; border-top: 1px solid var(--line-faint, var(--line)); }   /* the line between questions is faint, as in the light 藕粉・炭灰 theme, in every theme and mode (the user, 2026-12-12; themes.js faint) */
+#ai-conv .ai-a { display: grid; grid-template-columns: minmax(0, 1fr) 176px; column-gap: 28px; font: 16px/1.85 var(--serif); overflow-wrap: anywhere; }   /* a long link or address breaks instead of running out of the column (break-ui) */
+#ai-conv .ai-a > :not(.cs-side) { grid-column: 1; }
+#ai-conv .ai-a :is(.ag-steps, .banner, .muted, .note-line, .ag-note, .ai-acts) { font-family: var(--sans, -apple-system, sans-serif); font-size: 13px; line-height: 1.6; }
+#ai-conv .cs-side { display: flex; grid-column: 2; grid-row: 1 / span 40; align-self: start; flex-direction: column; gap: 10px; padding-left: 14px; border-left: 1px solid var(--line-faint, var(--line));
+  font: 12px/1.6 var(--sans, -apple-system, sans-serif); color: var(--muted); }
+#ai-conv .cs-side .ai-ctxline { text-align: left; margin: 0; }
+#ai-conv .cs-side .ai-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 0; }
+#ai-conv .cs-side .ag-changes h4 { font-size: 12px; margin: 0 0 4px; }
+#ai-conv .cs-side .ag-ch { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+#ai-conv .cs-stage { list-style: none; margin: 0; padding: 0; }
+#ai-conv .cs-stage li { position: relative; padding-left: 14px; transition: color 200ms var(--ease-out); }
+#ai-conv .cs-stage li::before { content: ""; position: absolute; left: 0; top: .55em; width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--edge); transition: background-color 200ms var(--ease-out); }
+#ai-conv .cs-stage li.ok { color: var(--text); } #ai-conv .cs-stage li.ok::before { background: var(--edge); }
+#ai-conv .cs-stage li.now { color: var(--text); font-weight: 600; }
+#ai-conv .cs-stage li.live::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 6px; box-sizing: border-box; border: 1.5px solid transparent; border-top-color: currentColor; border-left-color: currentColor; border-radius: 50%; vertical-align: -1px; animation: as-turn 900ms linear infinite; }   /* working: the turning half-ring (圈點, vis.css .as-spin) */
+@keyframes cs-pulse { 50% { opacity: .25; } }
+@container (max-width: 560px) {   /* narrow tab: the side column goes under the answer */
+  #ai-conv .ai-a { display: block; }
+  #ai-conv .cs-side { margin-top: 12px; padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--line-faint, var(--line)); }
+}
+/* ↓ to the newest words: shown only away from the bottom; arrives like a menu (opacity + scale .97, 150ms) */
+.ai-down-wrap { position: relative; height: 0; flex: none; z-index: 2; }
+.ai-down { position: absolute; left: 50%; bottom: 10px; width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; translate: -50% 0;
+  border: 1px solid var(--sf-line); border-radius: 999px; background-color: var(--sf-bg); -webkit-backdrop-filter: var(--sf-blur); backdrop-filter: var(--sf-blur); box-shadow: var(--sf-shadow);
+  color: var(--text); cursor: pointer; opacity: 0; scale: .97; pointer-events: none; transition: opacity 150ms var(--ease-out), scale 150ms var(--ease-out), background-color 150ms ease; }
+.ai-down.on { opacity: 1; scale: 1; pointer-events: auto; }
+.ai-down:active, .ai-down.pressed { scale: .96; }
+#nx-job-body .ai-down-wrap { display: none; }
+/* what the AI is doing now, at the top of the side column, with 停止 under it */
+#ai-conv .cs-side .cs-status { display: flex; align-items: center; gap: 6px; color: var(--text); }
+#ai-conv .cs-side .cs-status .spin { flex: none; }
+/* every waiting line (找相關的頁…, Jev 選模型…, Sonnet 想一下…) is one piece in the answer's own column, in the same look (2026-12-08) */
+#ai-conv .ai-a .ai-wait { grid-column: 1; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+#ai-conv .ai-a .ai-wait .spin { flex: none; }
+/* the pages the AI read for an answer (app.js readHtml; 2026-12-13): a quiet label in the side column, closed until pressed;
+   its list grows out of the label like a menu (opacity + scale .97, 150ms --ease-out), only when opened by a press or a key */
+#ai-conv .ai-used { margin: 0; font: 12px/1.6 var(--sans, -apple-system, sans-serif); color: var(--muted); }
+#ai-conv .ai-used > summary { width: fit-content; cursor: pointer; list-style: none; border-radius: 6px; transition: color 150ms ease; }
+#ai-conv .ai-used > summary::-webkit-details-marker { display: none; }
+#ai-conv .ai-used > summary::before { content: "▸"; display: inline-block; width: 1em; }   /* the folder list's own ▸ ▾: open and closed mean the same here */
+#ai-conv .ai-used[open] > summary::before { content: "▾"; }
+@media (hover: hover) and (pointer: fine) { #ai-conv .ai-used > summary:hover { color: var(--text); } }
+#ai-conv .ai-used-list { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 6px; transform-origin: top left; }
+#ai-conv .ai-used-list a.wl { max-width: 100%; overflow-wrap: anywhere; cursor: pointer; }
+#ai-conv .ai-used.opening[open] > .ai-used-list { animation: ai-used-in 150ms var(--ease-out) both; }
+@keyframes ai-used-in { from { opacity: 0; scale: .97; } }

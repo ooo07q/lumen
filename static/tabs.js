@@ -38,9 +38,11 @@
   }
   const put = (x, y) => { D.px = x; D.py = y; D.hand.style.transform = "translate(" + x + "px," + y + "px)"; };
   function move(e) { D.ex = e.clientX; D.ey = e.clientY; D.far = Math.max(D.far, Math.hypot(D.ex - D.sx, D.ey - D.sy)); const n = performance.now(); D.at.push([n, e.clientX, e.clientY]); while (D.at.length > 2 && n - D.at[0][0] > 80) D.at.shift(); if (!raf) raf = requestAnimationFrame(frame); }
+  // out of the row: above, below, or sideways past its ends (2026-12-07: going left over the top bar no longer needs a detour up or down).
+  // Sideways the tab follows the hand 1:1, no rubber band at the row's ends: that pull-back made a jump when it let go.
   function frame() {
-    raf = 0; if (!D || !D.on) return; const b = bar.getBoundingClientRect(), dy = D.ey - D.sy, out = D.ey < b.top - EDGE || D.ey > b.bottom + EDGE; let x = D.ex - D.gx;
-    if (!out) { const lo = b.left + 8, hi = b.left + Math.min(b.width - 8, D.L[D.L.length - 1] + D.w0[D.w0.length - 1] - bar.scrollLeft) - D.w; if (x < lo) x = lo - Math.min(24, (lo - x) * .2); else if (x > Math.max(lo, hi)) { const m = Math.max(lo, hi); x = m + Math.min(24, (x - m) * .2); } }
+    raf = 0; if (!D || !D.on) return; const b = bar.getBoundingClientRect(), dy = D.ey - D.sy, out = D.ey < b.top - EDGE || D.ey > b.bottom + EDGE || D.ex < b.left - EDGE || D.ex > b.right + EDGE; let x = D.ex - D.gx;
+    
     put(x, D.y + (Math.abs(dy) <= EDGE ? dy * .2 : dy - Math.sign(dy) * EDGE * .8));
     if (!out && bar.scrollWidth > bar.clientWidth) { const p = D.ex - b.left, s = p < 32 ? -1 : p > b.width - 32 ? 1 : 0; if (s) { const o = bar.scrollLeft; bar.scrollLeft += s * 8; if (bar.scrollLeft !== o) raf = requestAnimationFrame(frame); } }
     const mid = x - b.left + bar.scrollLeft + D.w / 2; let to = D.from; if (!out) { to = 0; D.list.forEach((_, i) => { if (i !== D.from && D.L[i] + D.w0[i] / 2 < mid) to++; }); }

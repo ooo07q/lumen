@@ -1,0 +1,219 @@
+/* 旁註 (static/assist.js): what Lumen finds for the paragraph being written stands in the margin beside it, and under
+   that the page's own parts (on a page being read, at its top).
+   It is as tall as what the pane shows, from under the bars on top to the pane's bottom, and stays still while the page
+   scrolls (assist.js pinned(), 2026-12-12, the user); what does not fit scrolls inside it. Pinned (固定, the default) it
+   stays beside the text; not pinned, numbers by the paragraphs open it (細線, round 4 of the prototype, 2026-12-12).
+   Nothing floats: no card, shadow, blur or rounded frame; a faint line on the page's own paper sets it apart.
+   .as-col: the column (its head, then .as-margin, the rows, which scroll); .as-drawer: the same under a paragraph. */
+.as-col { position: absolute; top: 0; left: 0; z-index: 2; width: 248px; display: flex; flex-direction: column; padding: 12px 0 0 14px; box-sizing: border-box;
+  font-size: 13px; line-height: 1.55; transition: opacity 150ms var(--ease-out), scale 150ms var(--ease-out), visibility 0s; }
+/* 細線 (2026-12-12, the user: 細線的上下兩端保留一點空間): the line keeps away from the column's top and bottom by a part of
+   its height (assist.js gapOf(): 5% of it, 8 to 48px, --as-gap), set in the same frame as the height, so it follows a
+   window or a pane being resized or split; the same under a paragraph, by that height */
+:is(.as-col, .as-drawer)::before { content: ""; position: absolute; left: 0; top: var(--as-gap, 12px); bottom: var(--as-end, var(--as-gap, 12px)); border-left: 1px solid var(--line-faint, var(--line)); pointer-events: none; transition: border-color 150ms ease; }
+.as-margin { flex: 1 1 auto; min-height: 0; padding: 0 0 24px; transition: opacity 150ms var(--ease-out); }
+/* the head: 這一段 and the paragraph's first words in the note's serif (a page: its name), 固定 / 取消固定 and 收起 */
+.as-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-right: 8px; margin-bottom: 8px; }
+.as-head h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--muted); }
+.as-of { font-family: var(--serif); font-weight: 400; }
+.as-acts { flex: none; display: inline-flex; gap: 2px; }
+:is(#view, #n-main) .as-act { flex: none; height: auto; border: none; background: none; padding: 2px 6px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.as-act[hidden] { display: none; }
+@media (hover: hover) and (pointer: fine) { :is(#view, #n-main) .as-act:hover { color: var(--text); } }
+:is(#view, #n-main) .as-act:is(:active, .pressed) { transform: none; background-image: var(--press-layer); }
+:is(#view, #n-main) .as-act[aria-pressed="true"] { color: var(--text); }
+/* typing, pinned: its rows fade, its head stays; back half a second after the last key (assist.js mode) */
+:is(.as-col, .as-drawer).as-typing .as-margin { opacity: 0; pointer-events: none; }
+/* its own scroll: the wheel or a finger over it moves it and never the page behind it, also at its ends (contain: the page
+   does not lurch when the list runs out under a fast flick); a column with nothing more to show (.as-fits, assist.js
+   pinned()) lets the wheel through to the page, so the room beside the text is never dead. The bar is the one every
+   scrolling part has (style.css), its room kept so the words do not rewrap when the list grows past the column (gutter()) */
+.as-margin { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.as-margin.as-fits { overscroll-behavior: auto; }
+/* pinned(): .as-pin, sticky and of no height, after the host's content; .as-foot, of no height, says where that is (flow-root:
+   the last part's margin stays above them, so both stand at the same place) */
+.as-pin { position: sticky; z-index: 2; display: flow-root; height: 0; }
+.as-foot { display: flow-root; height: 0; }
+/* typing, not pinned (assist.js mode): folded away as a menu closes (150ms, opacity and .97), its room kept; unfolds the same way back */
+.as-col.as-fold { opacity: 0; scale: .97; visibility: hidden; pointer-events: none; transition: opacity 150ms var(--ease-out), scale 150ms var(--ease-out), visibility 0s 150ms; }
+.as-col.empty { opacity: 0; pointer-events: none; }
+.as-col[hidden], .as-nums[hidden], .as-mark[hidden] { display: none; }
+.as-margin .pal-sec { margin-bottom: 10px; }
+.as-margin .pal-sec > .k { margin-bottom: 2px; }
+.as-margin .ph-chip { display: inline-block; margin: 2px 0 0; font-size: 12px; }   /* words that wrap, not columns */
+/* 看看這段 / 看看選的這幾句: both labels in one cell, the one not in use hidden, so the button keeps its size when the
+   label changes; it changes at once, as selecting does (no motion: often from the keyboard) */
+.as-margin .ph-chip.as-read { display: inline-grid; }
+.as-read > .as-rl { grid-area: 1 / 1; align-self: center; }   /* the shorter one in the middle of the room the longer takes */
+.as-read > .as-rl + .as-rl, .as-read.sel > .as-rl:first-child { visibility: hidden; }
+.as-read.sel > .as-rl + .as-rl { visibility: visible; }
+.as-margin .pal-row { padding: 1px 6px; font-size: 13px; }
+@media (hover: hover) and (pointer: fine) { :is(.as-col, .as-drawer):hover::before { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); } }
+:is(.as-col, .as-drawer):has(:focus-visible)::before { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }   /* the keyboard is in it; a mouse press on 連過去 no longer darkens the line (2026-12-10) */
+/* the numbers by the paragraphs (not pinned, or no room beside the text): each opens its paragraph's 旁註 */
+.as-nums { position: absolute; inset: 0; z-index: 2; pointer-events: none; transition: opacity 150ms var(--ease-out); }
+.as-nums > .as-mark { pointer-events: auto; }
+.as-mark { position: absolute; z-index: 2; top: 0; left: 0; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; border-radius: 999px; font-size: 12px; color: var(--muted);
+  translate: 0 var(--y, 0px); transition: translate 200ms var(--ease-out), transform 160ms var(--ease-out), opacity 150ms var(--ease-out), scale 150ms var(--ease-out), color 150ms ease; }
+.as-mark { font-variant-numeric: tabular-nums; }
+.as-mark.cur { color: var(--text); }   /* the caret's paragraph; its 0 stays muted */
+.as-mark.as-zero { color: var(--muted); }
+.as-mark[aria-expanded="true"] { color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }   /* open: a frame in the text colour, never a fill */
+/* the column and the numbers take turns (where(), a window or a pane made narrower or wider, 固定): the one going fades, the
+   one coming arrives as a menu does, 150ms opacity and .97, --ease-out; never a pop (2026-12-10) */
+.as-col.as-gone, .as-nums.as-gone { opacity: 0; pointer-events: none; } .as-nums.as-gone > .as-mark { pointer-events: none; }
+#view.as-on.as-on { overflow-x: clip; }   /* the column fading out as the pane narrows never reaches past the pane's edge (no scrollbar); .as-on twice: over split.css overflow: visible */
+.as-col { transform-origin: 0 0; scale: 1; }
+@starting-style { .as-col:not([hidden]), .as-drawer { opacity: 0; scale: .97; } .as-nums:not([hidden]) { opacity: 0; } }
+/* no room beside the text: a number opens its paragraph's rows under it, in the text column (assist.js drawer()); the text
+   below moves down for them (200ms); they open and close as a menu does (150ms, opacity and .97) */
+.as-drawer { position: absolute; z-index: 2; display: flex; flex-direction: column; box-sizing: border-box; padding: 4px 0 4px 14px; font-size: 13px; line-height: 1.55;
+  background-color: var(--bg); transform-origin: 0 0; transition: opacity 150ms var(--ease-out), scale 150ms var(--ease-out); }
+.as-drawer.as-out { opacity: 0; scale: .97; pointer-events: none; }
+.as-drawer .as-margin { max-height: 380px; padding-bottom: 4px; }
+.as-drawer.as-cols .as-margin { columns: 2 220px; column-gap: 32px; }   /* a wide text column: the rows in two */
+.as-drawer.as-cols .pal-sec { break-inside: avoid; }
+/* a page being read: the button by its title (和這個頁面有連結 and how many) */
+.as-pill { display: inline-flex; align-items: center; height: 26px; margin-left: 4px; padding: 0 10px; font-size: 12px; }
+.as-pill[hidden] { display: none; }
+.as-pill .n { margin-left: 5px; color: var(--muted); font-variant-numeric: tabular-nums; } .as-pill .n:empty { display: none; }
+.as-pill[aria-expanded="true"] { border-color: var(--text); }
+/* the page's own cards inside (這個頁面記錄的不同說法, 建議): surface.css floats every .card (blur, shadow); here they lie on
+   the page, a faint line around them (:not(#_): surface.css's list holds an id) */
+:is(.as-col, .as-drawer) .card:not(#_) { box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--line-faint, var(--line)); background-color: transparent; }
+.as-margin .next { margin: 0 0 10px; }   /* an empty page: where you left off (home.js resume) */
+/* a name: the name and what it is in one piece, 連過去 in its own column on the right (they never come apart, 2026-12-10);
+   in the whole-note list also ×count and the page's one line under them */
+.as-name, .as-all { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 3px; align-items: baseline; min-width: 0; padding: 2px 0; font-size: 13px; }
+.as-nm { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.as-nm .ph-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; margin-left: -6px; }
+.as-nm > .muted { flex: none; font-size: 11px; white-space: nowrap; }
+:is(.as-name, .as-all) .as-mini { grid-column: 1; justify-self: start; height: 24px; padding: 0 9px; font-size: 12px; }
+.as-name .as-done { grid-column: 1; justify-self: start; font-size: 11px; color: var(--muted); }
+.as-name .as-sum { grid-column: 1 / -1; font-size: 12px; line-height: 1.45; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.as-wn { padding: 3px 0; }
+/* the whole note: one line (how many names are not linked yet, ▾ opens them) with 全部連過去; it was the 潛在連結 part under the note */
+.as-all { grid-template-columns: minmax(0, 1fr); row-gap: 4px; padding-top: 0; font-size: 12px; } .as-all .as-mini { grid-column: 1; justify-self: start; }   /* the line whole, 全部連過去 under it, at every width; 連過去 too sits under its name, at the line's start (2026-12-10) */
+.as-tog { justify-self: start; max-width: 100%; border: none; background: none; padding: 2px 6px; margin-left: -6px; font: inherit; color: var(--muted); text-align: left; }
+.as-tog i { font-style: normal; }   /* as 屬性 ▾ and the old 還有 N 個名字沒連過去 ▾: no motion */
+@media (hover: hover) and (pointer: fine) { .as-tog:hover { color: var(--text); } }
+.as-sub { margin: 8px 0 2px; font-size: 11px; color: var(--muted); }   /* 主題 · 1 */
+.as-list { margin-top: 2px; }
+.as-whole .as-wait { margin-top: 4px; }
+/* the buttons keep their shape when their words wrap: a pill on one line, a rounded box on two or more (2026-12-10) */
+:is(#view, #n-main) .as-margin button:is(.ph-chip, .as-mini) { border-radius: 13px; }   /* over surface.css's 999px (its :is() holds an id) */
+/* 「a name」？ is one piece: the bracket never ends a line alone */
+.as-nb { display: inline-block; max-width: 100%; } .as-nw { white-space: nowrap; }
+/* the page's own parts (已連結, 誰連到這頁, 建議, 這篇的附件), copied from the panel that was under the page (assist.js
+   panelPart, 2026-12-10): the margin's letters and spacing; a long list shows 8, then 再 N 個 */
+.as-margin .as-panel > h3 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.as-panel > h3 .n { font-weight: 400; }
+.as-panel .as-gone { display: none; }
+.as-panel .mention { gap: 6px; padding: 3px 6px; margin-left: -6px; font-size: 13px; line-height: 1.5; }
+.as-panel .mention .w { margin-top: 6px; }
+.as-panel .mention .s { margin-top: 1px; } .as-panel .mention .muted { white-space: nowrap; }
+.as-panel .linklist a { padding: 2px 6px; margin-left: -6px; font-size: 13px; }
+.as-panel .note-line { margin: 2px 0 6px; }
+.as-panel .card { padding: 8px 10px; margin-bottom: 6px; font-size: 12px; } .as-panel .card .body { font-size: 12px; }
+.as-panel .card .acts button { height: auto; min-height: 24px; padding: 2px 9px; text-align: left; }
+#view .as-margin .as-panel .card .acts button { border-radius: 13px; }
+.as-more { border: none; background: none; padding: 2px 6px; margin-left: -6px; font: inherit; font-size: 12px; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) { .as-more:hover { color: var(--text); } }
+/* a row in the margin, at every width (2026-12-10, the user: no step at 216px): the name and its line wrap around ×2 at the
+   top right (a float the size of ×2, assist.js data-x), the line takes the width under it; the dot and the room it takes
+   shrink with the letters (--as-s: 1 at 216px of room, 0 at 120px), so narrower, the words get its width little by little */
+.as-margin .as-panel .mention { display: block; position: relative; padding-left: calc(6px + 14px * var(--as-s, 1)); }
+.as-margin .as-panel .mention .w { position: absolute; left: 6px; top: calc(3px + .75em); margin: 0; translate: 0 -50%; scale: var(--as-s, 1); transform-origin: 0 50%; }
+.as-margin .as-panel .mention .w.w1 { margin-left: 1px; }
+.as-margin .as-panel .mention .x { position: absolute; right: 6px; top: calc(3px + (1.5 * var(--as-f, 13px) - 16.5px) / 2); margin: 0; line-height: 16.5px; }
+.as-margin .as-panel .mention .t { overflow-wrap: normal; }   /* a name wraps between its words beside ×2; a word too long there goes under it whole, not cut */
+.as-margin .as-panel .mention .t[data-t]::before { display: inline; width: auto; height: auto; padding-left: 14px; -webkit-mask-size: 14px; mask-size: 14px; }   /* the icon holds to the name: a line never ends on it alone */
+.as-margin .as-panel .mention > [data-x]::before { content: attr(data-x); float: right; margin-left: 6px; font-size: 11px; line-height: 16.5px; white-space: pre; visibility: hidden; }
+/* Jev not connected: one line about the connection, never about what was found */
+.as-off { font-size: 12px; color: var(--muted); }
+/* Jev under 0.8: faint, with no words (as .pal-row.weak) */
+.as-weak { opacity: .55; }   /* Jev below 0.8: the whole row faint (2026-12-10, the user kept this over the muted colour after the demo) */
+.as-weak2 { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
+/* dashed: related, not linked yet (vis.css) */
+.as-margin .as-jev .pal-row { text-decoration: underline dashed 1px var(--edge); text-underline-offset: 3px; }
+.as-wait { font-size: 12px; color: var(--muted); }
+/* working (圈點, 2026-12-11): a turning half-ring, one shape for it everywhere (vis.css .as-spin); it was a pulsing dot */
+/* what arrives: opacity and 4px, 200ms, a little apart; what was already there does not move */
+.as-new { animation: as-in 200ms var(--ease-out) var(--d, 0ms) both; }
+@keyframes as-in { from { opacity: 0; transform: translateY(4px); } }
+/* the dashed line under a name not linked yet (one per writing surface) */
+.nx-un { position: absolute; inset: 0; pointer-events: none; z-index: 1; } .nx-un i { position: absolute; border-bottom: 1px dashed var(--edge); }   /* 圈點: dashed, the colour of every dashed line (as in the margin) */
+#view, .nx #n-main { position: relative; }
+/* little room beside the text (assist.js where()): smaller letters as the room shrinks, in one slope and not in steps
+   (2026-12-10, the user: 13px at 216px of room down to 11px at 120px, --as-f set every frame), then names, rows and
+   buttons that wrap onto a second line instead of being cut (at every width); under 96px of room it is the number */
+.as-col { font-size: var(--as-f, 13px); padding-left: calc(10px + (var(--as-f, 13px) - 11px) * 2); } .as-margin { font-size: var(--as-f, 13px); }
+.as-margin :is(.as-name, .pal-row), .as-margin .as-panel :is(.mention, .linklist a) { font-size: var(--as-f, 13px); }
+.as-margin :is(.as-mini, .ph-chip) { font-size: min(12px, var(--as-f, 13px)); }
+.as-margin .as-mini { padding-left: calc(var(--as-f, 13px) - 4px); padding-right: calc(var(--as-f, 13px) - 4px); }
+.as-margin .ph-chip { padding-left: calc(7px + (var(--as-f, 13px) - 11px) * 1.5); padding-right: calc(7px + (var(--as-f, 13px) - 11px) * 1.5); }
+/* names and rows wrap at every width, never cut, so the room shrinking only moves a word to the next line (they were cut
+   with … above 216px of room and wrapped under it, all at once, 2026-12-10) */
+.as-margin .as-name { row-gap: calc(2px + 1px * var(--as-s, 1)); }
+.as-margin .as-nm { display: block; }   /* the name wraps, what it is follows it on its line */
+.as-margin .as-nm .ph-link { white-space: normal; overflow-wrap: break-word; text-wrap: balance; vertical-align: baseline; }
+.as-margin .as-nm > .muted { display: inline-block; }   /* what it is and ×count: one piece, after the name or under it */
+.as-margin .pal-row { white-space: normal; overflow-wrap: break-word; text-wrap: pretty; }
+.as-margin .ph-chip { overflow-wrap: break-word; }   /* not anywhere: Safari then breaks after 「 and before ？ (2026-12-10) */
+.as-margin .tier { white-space: normal; align-items: baseline; } .as-margin .tier i { flex: none; translate: 0 -1px; }
+.as-margin :is(.as-name .ph-link, .pal-row) { min-height: calc(24px - 4px * var(--as-s, 1)); }   /* smaller letters, the same place to press */
+
+/* a narrow pane (2026-12-10, the user: it follows the window and the line between the panes live, never in steps): the text
+   column keeps the left edge it would have centred and gives up width on its right (2026-12-11, the user: a pane's margin as wide as the
+   whole page's; it aims for its full 260px of room in any pane, the text giving way down to its floor), the text
+   keeping 20em of its letters; under 96px of room the number (assist.js where()). Worked out by the browser from the pane's
+   width alone, in the same frame, so typing never moves it. The sides narrow with the pane in one slope (they were 48,
+   24 and 16px at 1100 and 760px: style.css, and split.js for a pane). 100% is the pane's width (#view) wherever these are
+   used. --as-nat: the text column it would have; --as-g: what it gives up */
+#view.as-on.as-on { --as-gut: clamp(24px, 24px + (100% - 1000px) * .1333, 48px); --as-pn: clamp(16px, 16px + (100% - 700px) / 15, 48px);
+  --as-hnat: min(var(--read-w), 100%); --as-fl: 340px;
+  --as-g: clamp(0px, 300px - (100% - var(--as-nat, 100%)) / 2, var(--as-nat, 100%) - var(--as-pad, 0px) - var(--as-fl)); }
+#view.as-on.as-on:has(> .editor) { --as-nat: min(var(--read-w) - 56px, 100% - 2 * var(--as-gut)); --as-pad: 40px; }
+#view.as-on.as-on:has(> #note) { --as-nat: min(var(--read-w), 100%); --as-pad: calc(2 * var(--as-pn)); }
+:root[data-size="s"] #view.as-on.as-on:has(> #note) { --as-fl: 300px; } :root[data-size="l"] #view.as-on.as-on:has(> #note) { --as-fl: 380px; }
+#view.as-on.as-on:has(> .nt-bar) { --as-hnat: min(var(--read-w) - 54px, 100% - 2 * var(--as-gut)); }
+#view.as-on.as-on > :is(.editor, #note) { width: calc(var(--as-nat) - var(--as-g)); max-width: none; margin-left: calc((100% - var(--as-nat)) / 2); margin-right: 0; }
+#view.as-on.as-on > .note-head { width: calc(var(--as-hnat) - var(--as-g, 0px)); max-width: none; margin-left: calc((100% - var(--as-hnat)) / 2); margin-right: 0; }
+#view.as-on.as-on > #note, #view.as-on.as-on:not(:has(> .nt-bar)) > .note-head { padding-left: var(--as-pn); padding-right: var(--as-pn); }
+#view.as-on.as-on > #note .callout { padding-left: 16px; padding-right: 0; }   /* a callout is also .note (md.js): the note's sides were jumping in it at 1100px */
+/* how many sources wrote about a name (2026-12-10, back from the 筆記 page's name cards): a quiet line under it */
+.as-name .as-src { grid-column: 1; font-size: 11px; line-height: 1.4; color: var(--muted); }
+/* a row of the names not linked yet marks that name in the note (assist.js find()), as a row of 已連結 does */
+.as-wn[data-as-find] { margin-left: -6px; padding-left: 6px; padding-right: 6px; border-radius: 8px; cursor: pointer; transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .as-wn[data-as-find]:hover { background: var(--hover); } }
+.as-wn[data-as-find]:focus-visible { outline: 2px solid var(--go-line); outline-offset: -2px; }   /* the keyboard ring of style.css, inside the row */
+::highlight(as-find) { background-color: var(--mark); color: inherit; }
+/* 相關筆記: the book a chapter is from, the note's name, and the line of it where the words are (server.py note_snip), in
+   one line and without the link's line under it (an inline-block: the underline does not reach into it) */
+.as-margin .as-rel .as-snip { display: inline-block; width: 100%; margin-top: 1px; font-size: min(12px, var(--as-f, 13px)); line-height: 1.45; color: var(--muted); }
+.as-margin .as-rel .as-snip > span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+.as-margin .as-rel { padding-top: 2px; padding-bottom: 3px; }
+/* 簡化 3 (2026-12-10, the user: 只有旁註能按): a name not linked yet looks the same in the margin as in the text, dashed
+   (as Jev's pages there); over its row, or on it from the keyboard, the row lights and the text marks where it is written
+   (assist.js lit(), the colour of a search's marks); a press on the row's free part scrolls there (find()) */
+.as-margin .as-name .ph-link.as-un { text-decoration: underline dashed 1px var(--edge); text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.as-margin .as-name.as-lit .ph-link { background-color: var(--sel); }
+::highlight(as-lit) { background-color: var(--mark); color: inherit; }
+/* 簡化 4 (2026-12-10, the user, option 2): a Lumen page's column, 和這頁相連 (assist.js ties()): each page once, what it is,
+   ×count at the top right, its one line under; the rows above's rules at every width (--as-f, --as-s: the name wraps
+   around ×2's room, a float the size of ×2, data-x). Then 在地圖上看 */
+.as-margin .as-ties > h3 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.as-ties > h3 .n { font-weight: 400; }
+.as-tie { position: relative; display: block; margin-left: -6px; padding: 3px 6px; border-radius: 8px; font-size: var(--as-f, 13px); line-height: 1.5; cursor: pointer; transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .as-tie:hover { background: var(--hover); } }
+.as-tie.as-lit { background-color: var(--sel); }
+.as-tie:focus-visible { outline: 2px solid var(--go-line); outline-offset: -2px; }
+.as-tie .ph-link { padding: 0; margin: 0; white-space: normal; overflow-wrap: break-word; cursor: pointer; }   /* a span, not a button: the name wraps between its words around ×2; a word longer than the column breaks (break-ui: Rechtsstaatlichkeitsprinzip at 120px) */
+.as-tie .muted { font-size: 11px; white-space: nowrap; }
+.as-tie .as-sum { margin-top: 1px; font-size: min(12px, var(--as-f, 13px)); line-height: 1.4; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.as-tie > .x { position: absolute; right: 6px; top: calc(3px + (1.5 * var(--as-f, 13px) - 16.5px) / 2); font-size: 11px; line-height: 16.5px; color: var(--muted); white-space: nowrap; }
+.as-tie > [data-x]::before { content: attr(data-x); float: right; margin-left: 6px; font-size: 11px; line-height: 16.5px; white-space: pre; visibility: hidden; }
+.as-ties .as-more { margin-top: 2px; }
+.as-tomap .ph-chip { margin-top: 0; }
+/* 圈點 (2026-12-11): no weight dot before 已連結's rows (vis.css), so the row starts at the name */
+.as-margin .as-panel .mention { padding-left: 6px; }

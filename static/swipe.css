@@ -14,3 +14,5 @@ body { position: fixed; inset: 0 auto auto 0; width: 100vw; height: 100%; }
 .sw-arrow svg { position: absolute; top: 53px; left: 93px; width: 44px; height: 44px; fill: none; stroke: var(--sw-fg); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; opacity: .5; }
 .sw-arrow.fwd svg { left: 13px; transform: scaleX(-1); }
 .sw-arrow[data-armed] svg { opacity: 1; }
+/* zoomed in with a pinch: the root stops scrolling and snapping sideways, so two fingers only move around the enlarged page (swipe.js) */
+html.lx-zoomed { overflow-x: hidden; scroll-snap-type: none; }

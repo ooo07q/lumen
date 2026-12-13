@@ -74,7 +74,7 @@ const Wys = (() => {
         ? atom(c, '<img src="' + u + '" alt="' + esc(name) + '">', "img") : atom(c, "📎 " + esc(name), "wl");
     });
     s = s.replace(/!\[([^\]]*)\]\(([^)]*)\)/g, (c, alt, u) =>
-      atom(c, /^https?:/.test(u.trim()) ? '<img src="' + esc(unslot(u).trim().split(/\s/)[0]) + '" alt="' + esc(unslot(alt)) + '" referrerpolicy="no-referrer">' : "🖼 " + esc(unslot(alt)), "img"));
+      atom(c, ytEmbed(unslot(u).trim()) || (/^https?:/.test(u.trim()) ? '<img src="' + esc(unslot(u).trim().split(/\s/)[0]) + '" alt="' + esc(unslot(alt)) + '" referrerpolicy="no-referrer">' : "🖼 " + esc(unslot(alt))), "img"));
     s = s.replace(/\[\[([^\]|]+)(?:\\?\|([^\]]+))?\]\]/g, (c, t, label) =>
       atom(c, esc(unslot(label || t.replace(/^raw\//, ""))), "wl" + (resolveLink(unslot(t)) ? "" : " missing")));
     s = s.replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (c, t) => atom(c, t.replace(/\u0000(\d+)\u0001/g, (_, k) => slots[+k]).includes("<img") ? t : esc(unslot(t)), "url"));
@@ -194,7 +194,7 @@ const Wys = (() => {
     if (c.contains("h")) return "#".repeat(+e.dataset.lv || 1) + (e._sp || " ") + text;
     if (c.contains("li")) {
       const mk = /\d/.test(e.dataset.mk) ? (e.dataset.n || "1") + e.dataset.mk.slice(-1) : e.dataset.mk;
-      return e.dataset.ind + mk + (e._sp || " ") + (e.dataset.ck ? "[" + (c.contains("done") ? "x" : " ") + "]" + (e._sp2 || " ") : "") + text;
+      return e.dataset.ind + mk + (e._sp || " ") + (e.dataset.ck ? "[" + (c.contains("done") ? (e.dataset.ck === "X" ? "X" : "x") : " ") + "]" + (e._sp2 || " ") : "") + text;
     }
     return text;                                            // a paragraph, or something the browser made
   }
@@ -229,6 +229,12 @@ const Wys = (() => {
     const r = document.createRange();
     if (start) r.setStart(node, 0); else r.selectNodeContents(node);
     r.collapse(!!start);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  function keep(out) {                                      // after a tool on several lines, they stay selected (the next tool, e.g. indent, takes them all)
+    if (!out[0]) return;
+    if (out.length === 1) return place(out[0], false);
+    const r = document.createRange(); r.setStart(out[0], 0); r.setEnd(out[out.length - 1], out[out.length - 1].childNodes.length);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
   }
   function fresh(b) { delete b._md; }
@@ -277,6 +283,7 @@ const Wys = (() => {
     mount(ed, st.md, true);
     const b = blocks(ed)[st.at];
     if (!b) return;
+    if (st.lit != null) { b.innerHTML = st.lit || "<br>"; fresh(b); }   // the characters as typed, before the editor made a format of them
     const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
     let left = st.off, n;
     while ((n = w.nextNode())) {
@@ -298,12 +305,16 @@ const Wys = (() => {
     const x = document.createRange(); x.setStart(b, 0); x.setEnd(r.startContainer, r.startOffset);
     return { at: blocks(ed).indexOf(b), off: x.toString().length };
   }
-  function push(ed, force, kind) {
+  // lit: before a format made from typed marks (**b**, "- " …), the caret's line as typed: one undo brings those characters back,
+  // like most editors (2026-12-09, the user); the Markdown alone can't tell typed ** from bold
+  function push(ed, force, kind, lit) {
     const now = Date.now();                                 // typing is one step per pause, per kind (typing / deleting)
     if (!force && now - ed._last < 900 && kind === ed._kind) return;
     ed._kind = kind;
     ed._last = now;
-    ed._undo.push(snap(ed));
+    const st = snap(ed);
+    if (lit) { st.lit = lit.html; st.off += lit.add || 0; }
+    ed._undo.push(st);
     if (ed._undo.length > 200) ed._undo.shift();
     ed._redo = [];
   }
@@ -412,7 +423,8 @@ const Wys = (() => {
 
   function tool(ed, t) {
     ed.focus();
-    const bs = selectedBlocks(ed);
+    let bs = selectedBlocks(ed);
+    if (bs.length > 1 && /^(style:|ul|dash|ol|check)/.test(t)) bs = bs.filter(b => !b.classList.contains("p") || b.textContent.replace(ZW, "").trim() || b.querySelector(".atom,img"));   // the empty lines between them stay empty
     push(ed, true);
     if (t === "b") document.execCommand("bold");
     else if (t === "i") document.execCommand("italic");
@@ -421,13 +433,13 @@ const Wys = (() => {
     else if (t === "indent" || t === "outdent") indent(ed, bs, t === "indent" ? 1 : -1);
     else if (t.startsWith("style:")) {
       const v = t.slice(6), out = bs.map(b => v === "p" ? changeType(ed, b, "p") : changeType(ed, b, "h", { lv: +v.slice(1) }));
-      if (out[0]) place(out[out.length - 1], false);
+      keep(out);
     } else if (["ul", "dash", "ol", "check"].includes(t)) {
       const mk = { ul: "-", dash: "+", ol: "1.", check: "-" }[t];
       const same = bs.length && bs.every(b => b.classList.contains("li") && (t === "check" ? !!b.dataset.ck : !b.dataset.ck && (t === "ol" ? /\d/.test(b.dataset.mk) : b.dataset.mk === mk)));
       const out = bs.map(b => same ? changeType(ed, b, "p")
         : changeType(ed, b, "li", { ind: b.dataset.ind || "", mk, ck: t === "check" ? (b.classList.contains("done") ? "x" : " ") : "" }));
-      if (out[0]) place(out[out.length - 1], false);
+      keep(out);
     } else if (t === "table") {
       const b = bs[bs.length - 1];
       const inTable = b && b.classList.contains("table");
@@ -448,22 +460,67 @@ const Wys = (() => {
 
   // Markdown typed at the start of a line: "# " heading, "- " list, "1. " numbered, "[] " checklist
   function autoformat(ed, b, r) {
-    if (!b.classList.contains("p") || !r.collapsed) return false;
+    if (!r.collapsed) return false;
     const x = document.createRange(); x.setStart(b, 0); x.setEnd(r.startContainer, r.startOffset);
     const before = x.toString().replace(ZW, "");
+    const typed = () => {                                   // the line as it would be with the space typed (for undo), made on a copy
+      const c = b.cloneNode(true), w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+      let left = x.toString().length, n;
+      while ((n = w.nextNode())) { if (left <= n.length) { n.insertData(left, " "); return { html: c.innerHTML, add: 1 }; } left -= n.length; }
+      return null; };
+    let ck;
+    if (b.classList.contains("li") && !b.dataset.ck && (ck = before.match(/^\[(\s?|[xX])\]$/))) {   // "- " made the list, then "[ ] " or "[x] ": a checkbox, as the file will read
+      push(ed, true, undefined, typed());
+      x.deleteContents();
+      const n = changeType(ed, b, "li", { ind: b.dataset.ind || "", mk: b.dataset.mk, ck: ck[1].trim() || " " });
+      if (!n.textContent) n.innerHTML = "<br>";
+      place(n, true);
+      changed(ed);
+      return true;
+    }
+    if (!b.classList.contains("p")) return false;
     let m, e = null;
     if ((m = before.match(/^(#{1,3})$/))) e = { k: "h", lv: m[1].length };
     else if ((m = before.match(/^([-*+])$/))) e = { k: "li", mk: m[1], ck: "" };
     else if ((m = before.match(/^(\d+)([.)])$/))) e = { k: "li", mk: m[1] + m[2], ck: "" };
-    else if (/^(-\s?)?\[\s?\]$/.test(before)) e = { k: "li", mk: "-", ck: " " };
+    else if ((m = before.match(/^(-\s?)?\[(\s?|[xX])\]$/))) e = { k: "li", mk: "-", ck: m[2].trim() || " " };
     if (!e) return false;
-    push(ed, true);
+    push(ed, true, undefined, typed());
     x.deleteContents();
     const n = changeType(ed, b, e.k, Object.assign({ ind: "" }, e));
     if (!n.textContent) n.innerHTML = "<br>";
     place(n, true);
     changed(ed);
     return true;
+  }
+
+  // a mark closed while typing (**b**, *i*, `code`, ~~s~~, ==m==, [[link]], [t](url)) shows as it will after a reload; one undo brings the characters back
+  const CLOSED = /(?<![\\*\w])(\*\*\*(?![\s*])[^*\n]+?(?<!\s)\*\*\*|\*\*(?!\s)[^*\n]+?(?<!\s)\*\*|\*(?![\s*])[^*\n]+?(?<!\s)\*|`[^`\n]+`|~~(?!\s)[^~\n]+?(?<!\s)~~|==(?!\s)[^=\n]+?(?<!\s)==|!?\[\[[^\]\n]+\]\]|!?\[[^\]\n]+\]\([^)\s]+\))$/;
+  function inlineFormat(ed) {
+    const r = caret();
+    if (!r || !r.collapsed || r.startContainer.nodeType !== 3) return;
+    const node = r.startContainer, b = blockOf(ed, node);
+    if (!b || !/\b(p|h|li)\b/.test(b.className) || node.parentElement.closest("code,.atom")) return;
+    const m = node.nodeValue.slice(0, r.startOffset).match(CLOSED);
+    if (!m) return;
+    // inside a ` that isn't closed yet, ** and [[ ]] stay as typed: after a reload they are code (an odd count of ` before means open)
+    const pre = document.createRange(); pre.setStart(b, 0); pre.setEnd(node, r.startOffset - m[1].length);
+    const f = pre.cloneContents(); f.querySelectorAll(".atom").forEach(n => n.remove());
+    if ((f.textContent.match(/`/g) || []).length % 2) return;
+    const tmp = document.createElement("span");
+    tmp.innerHTML = inl(m[1]);
+    if (tmp.textContent === m[1] && !tmp.querySelector("img")) return;   // nothing to draw (a lone [x](y) is still text, for example)
+    push(ed, true, undefined, { html: b.innerHTML });
+    const x = document.createRange(); x.setStart(node, r.startOffset - m[1].length); x.setEnd(node, r.startOffset);
+    x.deleteContents();
+    const after = document.createTextNode("\u200b"), frag = document.createDocumentFragment();
+    while (tmp.firstChild) frag.append(tmp.firstChild);
+    frag.append(after);
+    x.insertNode(frag);
+    const y = document.createRange(); y.setStart(after, 1); y.collapse(true);   // typing goes on outside the mark (the zero-width space holds the caret there; it isn't saved)
+    const s = getSelection(); s.removeAllRanges(); s.addRange(y);
+    fresh(b);
+    changed(ed);
   }
 
   function propsBlock(ed) {                                 // the note's properties block, started empty if it has none
@@ -533,7 +590,7 @@ const Wys = (() => {
     // input methods (注音, 倉頡, pinyin…): Enter confirms the word, it must not split the line
     ed.addEventListener("compositionstart", () => { ed._composing = true; });
     ed.addEventListener("compositionend", () => { ed._composing = false; ed._compEnd = Date.now(); });
-    ed.addEventListener("input", () => { if (ed._on) ed._on(); });
+    ed.addEventListener("input", e => { if (e.inputType === "insertText" && !ed._composing && /[*`~=\])]$/.test(e.data || "")) inlineFormat(ed); if (ed._on) ed._on(); });
     ed.addEventListener("keydown", e => {
       if (e.isComposing || e.keyCode === 229 || ed._composing) return;   // Chinese/Japanese input: the IME owns Enter
       if (e.key === "Enter" && Date.now() - (ed._compEnd || 0) < 60) { e.preventDefault(); return; }   // Safari: the confirming Enter after compositionend
@@ -602,7 +659,7 @@ const Wys = (() => {
   // ---------- toolbar
   const TOOLS = [["b", "<b>B</b>", "粗體 ⌘B"], ["i", "<i>I</i>", "斜體 ⌘I"], ["u", "<u>U</u>", "底線 ⌘U"], ["s", "<s>S</s>", "刪除線 ⇧⌘X"], null,
     ["ul", "•", "項目清單"], ["dash", "–", "虛線清單"], ["ol", "1.", "編號清單"], ["check", "◯", "核取清單 ⇧⌘L"], null,
-    ["table", "▦", "表格（在表格裡按：多一欄）"], ["attach", "📎", "圖片或附件"], null, ["outdent", "⇤", "減少縮排"], ["indent", "⇥", "增加縮排"]];   // properties: edited in the app's side card
+    ["table", "▦", "插入表格，在表格裡再按一次會多一欄"], ["attach", "📎", "圖片或附件"], null, ["outdent", "⇤", "減少縮排"], ["indent", "⇥", "增加縮排"]];   // properties: edited in the app's side card
   function bar(ed, onAttach) {
     const el = document.createElement("div");
     el.className = "wys-bar";
