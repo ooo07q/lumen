@@ -1,0 +1,75 @@
+/* 使用說明 (guide.js): its rows in the search box's list and its passage on the map's card, its tab, and the light of 指給你看.
+   On Lumen's tokens; frames from surface.css (a control named in the text is a pill like any button). Lumen never
+   honours prefers-reduced-motion (the user's decision), so nothing here does. */
+
+/* ---------------------------------------------------------------- found from the search box, as a page is (2026-12-12) */
+/* a row of the box's list with a note on the whole screen: a page's row (app.js); on the map, the card's passage (km.js guideLay) */
+.quick .qi.gd-r { padding-left: 32px; }   /* no mark of a kind of page (the guide has none): its name stands where a page's name does, after the 14px mark and the 8px gap */
+.quick .gd-weak > span { opacity: .55; }   /* Jev below 0.8: faint, no words about it */
+.quick .gd-weak2 > span { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
+.km-core.gd-weak > p { opacity: .55; }
+.km-core.gd-weak2 > p { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
+
+/* ---------------------------------------------------------------- the tab: the text beside its list of pages
+   The list stands beside the text only when the text keeps at least ~560px (the pane 840px wide: 48 + 564 + 28 + 200);
+   narrower, the text takes the whole width and the list follows it. Measured on .gd-wrap, the pane, not the window, so
+   a split view counts too (a container query cannot restyle its own container). */
+.gd-wrap { container: gd / inline-size; }
+.gd-page { display: grid; grid-template-columns: minmax(0, var(--read-w)); justify-content: center; column-gap: 28px; padding: 0 24px; }
+.gd-main { min-width: 0; }
+.gd-main > .note-head { padding-left: 0; padding-right: 0; }
+.gd-body.note { padding: 12px 0 96px; max-width: none; }
+.gd-body h2 { font: 600 13px/1.5 var(--font); color: var(--muted); letter-spacing: 0; margin: 28px 0 8px; }
+.gd-body h2:first-child { margin-top: 8px; }
+.gd-body p { margin: 0 0 .8em; }
+.gd-body .gd-sum { color: var(--muted); font-size: 16px; margin: 4px 0 8px; }
+.gd-body .gd-hit { border-radius: 8px; background: color-mix(in srgb, var(--go) 10%, transparent); margin-left: -8px; margin-right: -8px; padding: 2px 8px; }
+.gd-body .gd-rel .gd-p { margin-right: 14px; }
+.gd-body .gd-ix { margin: 0 0 12px; }
+.gd-body .gd-ix p { margin: 0; font: 14px/1.6 var(--font); }
+.gd-pass { margin: 0 0 14px; }
+.gd-pass .gd-src { font: 12px/1.5 var(--font); color: var(--muted); margin-bottom: 2px; }
+.gd-pass .gd-src .gd-p { font-size: 12px; }
+.gd-pass p { margin: 0; }
+.gd-pass.gd-weak > * { opacity: .55; }
+.gd-pass.gd-weak2 > * { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
+.gd-toc { margin: 0 0 48px; font: 13px/1.5 var(--font); }
+.gd-toc .gd-k { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+.gd-toc .gd-k:not(:first-child) { margin-top: 16px; }
+.gd-toc .gd-tl { display: block; width: 100%; padding: 2px 0; color: var(--text); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .gd-toc .gd-tl:hover { color: var(--accent); } }
+.gd-toc .gd-tl.on { color: var(--accent); font-weight: 600; }
+.gd-on { display: flex; flex-wrap: wrap; gap: 4px; }
+@container gd (min-width: 840px) {
+  .gd-page { grid-template-columns: minmax(0, var(--read-w)) 200px; }
+  .gd-toc { position: sticky; top: 24px; align-self: start; margin: 112px 0 0; max-height: calc(100vh - 140px); overflow: auto; }
+}
+
+/* a control named in the text: framed, so it presses; it lights the real one */
+.gd-c { display: inline; padding: 0 8px; margin: 0 1px; font: 500 .86em/1.6 var(--font); color: var(--text); white-space: nowrap; vertical-align: .05em;
+  border: 1px solid var(--sf-line); cursor: pointer; transition: transform 120ms var(--ease-out); }
+.gd-c:is(:active, .pressed) { transform: scale(.97); }
+
+/* the state check: settings and errors only */
+.gd-diag { padding: 12px 14px; margin: 4px 0 8px; border: 1px solid var(--sf-line); border-radius: 16px; background: var(--panel); font: 13px/1.55 var(--font); }
+.gd-diag.bad { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.gd-diag dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.gd-diag dt { color: var(--muted); } .gd-diag dd { margin: 0; color: var(--text); } .gd-diag dd.bad { color: var(--warn); }
+.gd-diag .gd-on { margin-top: 8px; }
+.gd-diag .gd-only { margin: 8px 0 0; font-size: 11px; }
+
+/* 問 AI with the manual */
+.gd-ask { font: 13px/1.5 var(--font); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.gd-ask .gd-model { font-size: 12px; color: var(--muted); }
+.gd-ask .gd-priv { flex-basis: 100%; margin: 0; font-size: 11px; }
+
+/* ---------------------------------------------------------------- 指給你看: a light on the real control */
+.gd-ring { position: fixed; z-index: 2147483000; pointer-events: none; box-sizing: border-box; border-radius: 12px;
+  box-shadow: 0 0 0 2px var(--go-line), 0 0 0 6px color-mix(in srgb, var(--go, var(--accent)) 22%, transparent);
+  opacity: 0; transform: scale(.97); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.gd-ring.in { opacity: 1; transform: none; }
+.gd-tip { position: fixed; z-index: 2147483001; pointer-events: none; max-width: 260px; padding: 5px 10px; font: 12px/1.45 var(--font); color: var(--text);
+  border: 1px solid var(--sf-line); border-radius: 10px; background-color: var(--panel); box-shadow: var(--sf-shadow);
+  opacity: 0; transform: scale(.97); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.gd-tip.in { opacity: 1; transform: none; }
+.gd-tip .gd-n { color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
