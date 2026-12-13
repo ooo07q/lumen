@@ -22,7 +22,7 @@ aiforui.dev 依專案進行的順序分成五類（<https://aiforui.dev/skills>�
 
 | 情況 | Skill |
 |---|---|
-| 不知道用哪個 | `ask-emil`，或直接用主 skill `emil-design-eng` |
+| 不知道用哪個 | `ask-emil` |
 | 知道要什麼效果，不知道叫什麼 | `animation-vocabulary` |
 | 自己寫還是用套件 | `pick-ui-library` |
 | 還在比較方向 | `prototype` |
@@ -55,7 +55,7 @@ aiforui.dev 依專案進行的順序分成五類（<https://aiforui.dev/skills>�
 │   ├─ 單一元素 → animate
 │   ├─ 多元素 → choreograph
 │   ├─ 手勢 → gestures（+ apple-design）
-│   └─ 說不出是哪一種 → emil-design-eng
+│   └─ 說不出是哪一種 → Claude 直接改（流程 4，2026-12-09 起不指定 skill）
 ├─ 做完、合併前
 │   ├─ 極端資料 → break-ui
 │   ├─ 效能 → animation-performance

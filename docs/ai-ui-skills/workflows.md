@@ -53,21 +53,21 @@
 ## 4. 實作介面（02 Building the interface）
 
 - **觸發**：開始改某個畫面的版面與互動。
-- **Skill**：`emil-design-eng`；有專門 skill 時改用專門的。
-- **建議 prompt**：`/emil-design-eng 重做 Lumen 的側欄：按壓狀態、hover、展開收合，用 static/style.css 的 token，不加 React。`
+- **Skill**：不指定，Claude 直接改，照 `AGENTS.md`〈UI design〉的規則（使用者 2026-12-09 決定）。要做動畫、手勢或多個元素一起動時，改走流程 5、6 的專門 skill。
+- **建議 prompt**：`重做 Lumen 的側欄：按壓狀態、hover、展開收合，用 static/style.css 的 token，不加 React。只改 static/style.css 和 static/app.js。`
 - **步驟**：
   1. 指定檔案（`static/style.css`、`static/app.js`）。
   2. 讓它改並附 Before／After／Why 表。
   3. 看表格逐項確認。
   4. 跑共同驗收。
-- **驗收**：有 Before／After／Why 表；只動指定檔案；深淺色都正常。
-- **陷阱**：主 skill 什麼都做，範圍容易變大；開始前先講清楚只改哪些檔案。
+- **驗收**：有 Before／After／Why 表；只動指定檔案；`static/themes.js` 每個主題的淺色和深色都看過（使用者 2026-12-10）。
+- **陷阱**：沒有 skill 限定範圍，改動容易變大；開始前先講清楚只改哪些檔案。
 
 ## 5. 實作動畫與手勢
 
 - **觸發**：某個元素要動，或要拖、滑。
 - **Skill**：`animate`（單一）、`choreograph`（多個）、`gestures`（手勢）、`apple-design`（Apple 手感）。
-- **建議 prompt**：`/animate 筆記屬性區展開收合的動畫，用 CSS transition，支援 prefers-reduced-motion。`
+- **建議 prompt**：`/animate 筆記屬性區展開收合的動畫，用 CSS transition。Lumen 不理會 prefers-reduced-motion，不要加。`
 - **步驟**：
   1. 讓 skill 先判斷要不要動。
   2. 實作。
@@ -76,7 +76,7 @@
 - **驗收**：
   - 有理由說明為什麼要動；
   - 可中斷；
-  - reduced motion 時不動或縮短；
+  - 沒有 prefers-reduced-motion 的處理（使用者 2026-12-09 決定，`tools/ui_check.py` 會檢查）；
   - 錯開每個元素 30–80ms、總長約 300ms 內（<https://aiforui.dev/skills/choreograph>）。
 - **陷阱**：
   - skill 選了 Motion（React）；

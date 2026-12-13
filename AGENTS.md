@@ -1,0 +1,70 @@
+# Lumen
+
+Lumen is a local notes app. `server.py` serves the page in `static/` and works on one folder of notes, the *vault*. Its
+AI reads the notes and compiles them into a wiki under the vault's `wiki/`; the user's own notes stay unchanged.
+
+This file is for agents working on Lumen's code. Lumen's own wiki agent runs on `prompts/wiki-agent.md`, a product
+file: change it only when the task is about that agent.
+
+If `NOTES.local.md` exists, read it first. It is this machine's handoff (test vaults, running servers, progress) and
+stays out of git.
+
+## Safety
+
+- Run Lumen on a test copy of a vault (`python3 server.py --port 8765 --vault <test copy>`). Someone's real vault is
+  read-only, whatever the task.
+- Tests use real Jev by default (the user's choice, 2026-12-09). Claude and ChatGPT calls stay blocked: ask the user
+  before any test that spends them.
+- To delete, move to the Trash.
+- Commit when the user says commit; push when they say push (the repo is public). Every commit leaves out
+  `.obsidian/` and `*.base`. `static/prototypes/` holds throwaway demos: never committed, never imported.
+
+## Checks
+
+Before every commit both print 0 (run them directly, not through a pipe):
+
+```
+python3 tools/ui_check.py
+python3 tools/i18n_check.py
+```
+
+UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills/workflows.md`.
+
+## Interface text
+
+- Every visible string has its en, ja and ko translations in `static/i18n-*.js`; `i18n_check` lists the missing ones.
+- Chinese is Taiwan wording. One short, plain sentence per feature. The product is called "Lumen". The folder's three places are named apart (the user, 2026-12-12): 筆記 (their notes), 日記 (journal) and
+  知識庫 (the pages the AI organizes; never "Lumen" for the place, "Lumen" is only the app).
+- Jev's scores are cut at 0.8 (yes) and 0.2 (no), and shown in three steps (the user, 2026-12-13; `jevTier` in
+  `static/kl.js`): 0.8 or more as it is, 0.6–0.8 faint, 0.2–0.6 fainter, 0.2 or below not shown; no words about doubt.
+  Filling a short list from lower scores happens in one place, `jevPick` in `static/kl.js`: up to 3 rows down to 0.5,
+  or, for the @ list with nothing typed, every row from 0.8 and then the next down to 0.5 until there are 8 (never
+  below 0.5).
+
+## UI design
+
+- UI work follows `docs/ai-ui-skills/workflows.md` step by step. When you leave a step out, say which one, why, and
+  what you do instead.
+- Before building or changing UI, or writing interface text, read `docs/design-rules.md` (the user's rules, with their words).
+- One symbol means one thing. Lumen has no mascot or character, and no ✦ or ◆.
+- Motion: menus open in 150ms (opacity plus scale .97, `--ease-out`); `.pressed` lasts at least 120ms; keyboard
+  actions animate the same way as mouse ones; gestures take effect on release.
+- Note body text uses `var(--serif)`. Framed surfaces use `static/surface.css`; cards standing on the map are solid.
+
+## Agent skills
+
+- UI: `docs/ai-ui-skills/workflows.md` names the skill for each kind of UI work, `prompt-library.md` the prompts, and
+  `skills-catalog.md` where each skill comes from.
+- Chinese interface text: Taiwan wording with the de-AI rules of the `style` skill, when it is installed.
+
+## Working with the user
+
+- A question about something the user will see comes with a demo they can try; a question about how well a method works
+  comes with a small real test, graded by real Jev. A list of options in prose is not enough (the user, 2026-12-09:
+  「demo我看」, 「實際測試然後用jev對答案」).
+- A redesign never drops a decided feature silently: list what the old version showed (from 使用流程 J7av, 互動畫面 XNM6
+  and the code) as kept, moved or removed, and ask before removing (2026-12-10: 「之前前面還有哪些部分原本有的功能改了之後沒有了？」).
+- A fix changes only what was asked. Before reporting, re-check the features that share its code or its spot on screen
+  (2026-12-12: 「為什麼你改一個功能另一個功能就壞掉？注意一下」).
+- Interface strings sent to the user for review each say where they appear (screen › area, with the names used in J7av
+  and XNM6) and what they do; a file:line alone is not enough (2026-12-08: 「所有中文介面語言要有出處」).

@@ -20,7 +20,7 @@ Emil Kowalski 的 AI UI skills，依兩個網站整理，資料讀取日期 2026
 
 ## 總表
 
-安裝狀態（2026-11-27）：第一批 4 個和第二批 8 個（共 12 個）已裝在使用者目錄 `~/.claude/skills/`，只給 Claude Code；本專案（`~/Lumen`）沒有裝任何 skill。
+安裝狀態（2026-11-27）：第一批 4 個和第二批 8 個（共 12 個）已裝在使用者目錄 `~/.claude/skills/`，只給 Claude Code；本專案（`~/Documents/Lumen`）沒有裝任何 skill。
 - 指令：`DISABLE_TELEMETRY=1 npx skills@latest add emilkowalski/skills --skill emil-design-eng --skill review-animations --skill animation-vocabulary --skill ask-emil -a claude-code -g -y`（CLI 1.9.0）
 - 版本：GitHub commit `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c`（2026-11-15）。裝好的檔案和 repo 內容逐檔相同。
 - 寫入：`~/.claude/skills/<名稱>/`（直接複製，不是 symlink）；全域鎖定檔 `~/.agents/.skill-lock.json`（記錄來源、commit、資料夾雜湊）。另有 npx 的套件快取。
@@ -31,7 +31,7 @@ Emil Kowalski 的 AI UI skills，依兩個網站整理，資料讀取日期 2026
 | pick-ui-library | S、A | 01 Before you build | 從作者的精選清單挑一個函式庫 | 元件要自己寫還是用套件 | 清單外的需求（會說明並改用一般知識） | `/pick-ui-library the price needs to animate when it changes, what should I install?` | 建議；被要求時會安裝並接上 | 未安裝 | 先讀 `package.json`；`disable-model-invocation: true`（只能手動呼叫） |
 | prototype | S、A | 01 Before you build | 同一塊 UI 做幾個不同版本，用切換器比較 | 探索階段，要在真的 app 裡比較 | 審查現有 UI、規劃修正、選套件（S） | `/prototype try three different directions for the download button` | 新增路由與切換器；選定後實作該版並移除原型 | 未安裝 | 每個版本放在自己的路由（A） |
 | ask-emil | S、A | 01 Before you build | 依情況推薦一個 skill 或一串順序 | 知道要做什麼，不知道用哪個 skill | 待確認 | `/ask-emil I just built a settings page, what should I check before shipping?` | 只回建議 | 已安裝（2026-11-27），只能手動 `/ask-emil` | 推薦前先讀各 skill 的 SKILL.md（S） |
-| emil-design-eng | S、A | 02 Building the interface | 主 skill：作者的設計工程想法，以動畫為主 | 不確定用哪個 skill 時 | 有專門 skill 的任務（A：專門 skill「better at specific tasks」） | `/emil-design-eng make this button feel more responsive` | 修改程式碼，附 Before／After／Why 表 | 已安裝（2026-11-27），測過 | S 的 Snyk 稽核為 Warn |
+| emil-design-eng | S、A | 02 Building the interface | 主 skill：作者的設計工程想法，以動畫為主 | 你自己打 `/emil-design-eng` 時（2026-12-09 起不在 Lumen 流程裡） | 有專門 skill 的任務（A：專門 skill「better at specific tasks」） | `/emil-design-eng make this button feel more responsive` | 修改程式碼，附 Before／After／Why 表 | 已安裝（2026-11-27），測過 | S 的 Snyk 稽核為 Warn |
 | animate | S、A | 02 Building the interface | 從零做一個動畫，依序決定要不要動、用什麼、屬性、曲線、時長 | 要讓某個元素動起來 | 稽核整個程式碼、審 diff、找機會、React Native（S） | `/animate animate this dropdown so it opens from the button` | 動畫程式碼 | 未安裝 | 工具在 CSS transition、keyframes、WAAPI、Motion 間選；S 的 Snyk 為 Warn |
 | choreograph | S、A | 02 Building the interface | 協調好幾個一起動的元素 | 列表錯開、hero 動畫、刪除項目後其他項目補位 | 單一動畫的曲線與時長（屬 animate，S） | `/choreograph when I delete a card from this list the others jump into place. Fix it` | 修改時序 | 未安裝 | 錯開每個元素 30–80ms、總長約 300ms 內（A） |
 | apple-design | S、A | 02 Building the interface | 把 Apple WWDC 的介面與流暢動態原則轉成網頁做法 | 想讓產品像 Apple 生態系的一部分 | 待確認 | `/apple-design what spring should I use for this drawer` | 修改程式碼 | 未安裝 | 主要依據 WWDC 2018「Designing Fluid Interfaces」（S） |

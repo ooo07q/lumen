@@ -1,17 +1,6 @@
 # 出處 Credits
 
-## 3D 角色 3D characters
+## 資料 Data
 
-3D models generated with [Image to 3D AI](https://image-to-3d.ai), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modified.
-
-`static/avatar/` 裡的模型都改過：
-
-| 檔案 | 改動 |
-| --- | --- |
-| `guide-rig.glb` | 從整張海報切出角色，拿掉背板、文字、棍子和碎片，身體和燈籠拆成獨立物件，擦掉畫上去的眼睛、臉調暗，加上做動作用的資料 |
-| `card-c2-rig.glb`、`card-c3-rig.glb`、`card-c4-rig.glb`、`card-c5-rig.glb`、`card-c6-rig.glb` | 從整張海報切出一張卡片的角色，拿掉背板、文字和碎片，擦掉畫上去的眼睛，加上做動作用的資料 |
-
-## 程式 Code
-
-- [three.js](https://threejs.org) r170（`static/vendor/three/`），MIT License，© 2010–2024 three.js authors。
-- [meshoptimizer](https://github.com/zeux/meshoptimizer) 的解碼器（同一資料夾），MIT License，© 2016–2022 Arseny Kapoulkine。
+- [wordfreq](https://github.com/rspeer/wordfreq) 3.1.1 的英文、中文、日文、韓文詞頻表（`tools/wordfreq/`），© Robyn Speer，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。只留下每百萬字至少出現一次的詞，轉成純文字。Lumen 用它判斷頁面名稱是不是也是常用詞。原始來源（Google Books Ngrams、Wikipedia、OpenSubtitles、SUBTLEX 等）和引用寫在 `tools/wordfreq/NOTICE.md`。
+- [OpenCC](https://github.com/BYVoid/OpenCC) 的繁簡字表和台灣用詞表（`tools/t2s_chars.json`、`tools/zh_terms.json`），© Carbo Kuo（BYVoid）和 OpenCC 貢獻者，[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)。只取出用得到的部分，轉成 JSON；用詞表只留兩邊長度相同、Jev 判斷意思相同的詞，再去掉兩岸意思不同的詞。Lumen 只拿它比對名稱和搜尋（輸入簡體也搜尋得到繁體，輸入「信息」也搜尋得到「資訊」），不會更改筆記內容。
