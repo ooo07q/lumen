@@ -6,8 +6,8 @@
 It builds three fake Lumen.app bundles whose Contents/MacOS/Lumen is a small Python script, runs the launcher
 test on each, and expects:
   good        saves a port, serves on it from a child process, stops the child on SIGTERM   -> PASS
-  no-server   saves a port but never serves on it                                            -> FAIL
-  stays       serves, but quits on SIGTERM without stopping its child                       -> FAIL
+  no-server   saves a port but never serves on it                      -> FAIL, the server never answered
+  stays       serves, but quits on SIGTERM without stopping its child  -> FAIL, the child is still running
 """
 import os
 import re
@@ -20,23 +20,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LAUNCHER = os.path.join(HERE, "launcher_test.py")
 
 FAKE = r'''#!%(python)s
-import os, signal, socket, subprocess, sys
+import os, random, signal, socket, subprocess, sys
 MODE = %(mode)r
 data = os.environ["LUMEN_APP_DIR"]
 os.makedirs(os.path.join(data, "python"), exist_ok=True)
 path = os.path.join(data, "port")
 try:
     port = int(open(path).read())
-except OSError:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+except OSError:                     # like the app: a free port below the ephemeral range, where the
+    while True:                     # launcher test's own connections can't take it first
+        port = random.randrange(30000, 40000)
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                break
     open(path, "w").write(str(port))
+log = open(os.path.join(data, "server.log"), "a")
 if MODE == "no-server":
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], stderr=log)
 else:
     child = subprocess.Popen([sys.executable, "-m", "http.server", "--bind", "127.0.0.1", str(port)],
-                             cwd=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             cwd=data, stdout=subprocess.DEVNULL, stderr=log)
 open(os.path.join(data, "child.pid"), "a").write("%%d\n" %% child.pid)
 
 def stop(*_):
@@ -63,6 +66,7 @@ def run(app):
     env = dict(os.environ, LAUNCHER_FIRST_START="20", LAUNCHER_START="20")
     r = subprocess.run([sys.executable, LAUNCHER, app, "--keep"], env=env, capture_output=True, text=True, timeout=300)
     m = re.search(r"^app data: (.+)$", r.stdout, re.M)       # printed by launcher_test.py
+    r.data = m.group(1) if m else None
     if m:                                       # a broken fake can leave its child behind; stop it here
         try:
             for pid in open(os.path.join(m.group(1), "child.pid")).read().split():
@@ -78,14 +82,20 @@ def run(app):
 def main():
     root = tempfile.mkdtemp(prefix="lumen-selftest-")
     bad = 0
-    for mode, want in (("good", 0), ("no-server", 1), ("stays", 1)):
+    for mode, want, why in (("good", 0, "PASS"),
+                            ("no-server", 1, "FAIL: timed out waiting for the server on port"),
+                            ("stays", 1, "FAIL: timed out waiting for the server and its children to stop")):
         r = run(fake_app(root, mode))
         last = (r.stdout.strip().splitlines() or ["(no output)"])[-1]
-        ok = r.returncode == want
+        ok = r.returncode == want and last.startswith(why)     # a FAIL for another reason is not the one asked for
         bad += not ok
         print("%s %-10s exit %d, want %d: %s" % ("ok  " if ok else "BAD ", mode, r.returncode, want, last))
         if not ok:
             print(r.stdout + r.stderr)
+            try:
+                print("fake server's log:\n" + open(os.path.join(r.data, "server.log")).read())
+            except (OSError, TypeError):
+                pass
     print("selftest: %s" % ("PASS" if not bad else "%d wrong" % bad))
     sys.exit(1 if bad else 0)
 
