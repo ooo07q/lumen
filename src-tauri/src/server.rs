@@ -73,12 +73,14 @@ pub fn log(data: &Path, line: &str) {
 pub struct Server {
     child: Mutex<Option<Child>>,
     stopping: AtomicBool,
+    logdir: Mutex<Option<PathBuf>>, // the app data folder, once start() knows it: stop() says what it did there
 }
 
 impl Server {
     /// Starts the server and returns the link that opens the page (with its access key).
     pub fn start(&self, res: &Path, data: &Path, show: impl Fn(Show)) -> Result<String, StartError> {
         fs::create_dir_all(data).map_err(|e| format!("app data folder: {e}"))?;
+        *self.logdir.lock().unwrap() = Some(data.to_path_buf());
         let port = saved_port(data)?;
         if TcpListener::bind(("127.0.0.1", port)).is_err() {
             return Err(format!("port {port} is busy").into());
@@ -167,7 +169,11 @@ impl Server {
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         let Some(mut child) = self.child.lock().unwrap().take() else { return };
-        kill_tree(&mut child);
+        let pid = child.id();
+        let how = kill_tree(&mut child);
+        if let Some(d) = self.logdir.lock().unwrap().as_ref() {
+            log(d, &format!("shell: stopped process {pid} and those under it ({how})"));
+        }
     }
 }
 
@@ -217,7 +223,7 @@ fn own_group(cmd: &mut Command) {
 /// SIGTERM first, so server.py stops its own jobs; then SIGKILL its group and whatever is left of the tree seen
 /// before, but only a pid that still runs the same command (a pid freed meanwhile may belong to someone else now).
 #[cfg(unix)]
-fn kill_tree(child: &mut Child) {
+fn kill_tree(child: &mut Child) -> String {
     let pid = child.id() as i32;
     let tree = descendants(pid);
     unsafe { libc::kill(pid, libc::SIGTERM) };
@@ -234,6 +240,7 @@ fn kill_tree(child: &mut Child) {
     }
     let _ = child.kill();
     let _ = child.wait();
+    "SIGTERM, then SIGKILL".into()
 }
 
 /// Every process as (pid, parent pid, command line), from ps.
@@ -263,8 +270,16 @@ fn descendants(pid: i32) -> Vec<(i32, i32, String)> {
 }
 
 #[cfg(windows)]
-fn kill_tree(child: &mut Child) {
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+fn kill_tree(child: &mut Child) -> String {
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/T", "/F", "/PID", &child.id().to_string()]);
+    own_group(&mut cmd); // no console window flashing up
+    let how = match cmd.output() {
+        Ok(o) => format!("taskkill {}: {} {}", o.status, String::from_utf8_lossy(&o.stdout).trim(),
+                         String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => format!("taskkill did not run: {e}"),
+    };
     let _ = child.kill();
     let _ = child.wait();
+    how
 }

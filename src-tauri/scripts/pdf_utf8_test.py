@@ -60,8 +60,7 @@ def main():
     shutil.copy2(UV, os.path.join(app, "bin", "uv.exe" if os.name == "nt" else "uv"))
     with open(os.path.join(vault, "Attachments", NAME + ".pdf"), "wb") as f:
         f.write(pdf(TITLE))
-    os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_RECENT="1")
-    os.environ.pop("LUMEN_NO_BACKGROUND", None)
+    os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_RECENT="1", LUMEN_NO_BACKGROUND="1")   # (on again below)
     os.environ.pop("TYPESAFE_API_KEY", None)
     sys.argv = [os.path.join(REPO, "server.py")]
     sys.path.insert(0, REPO)
@@ -69,7 +68,8 @@ def main():
     import server
     print("app data: " + app)
 
-    server.open_vault(vault)
+    server.open_vault(vault)              # with no tidy of its own: the one run below is the only one, so its
+    del os.environ["LUMEN_NO_BACKGROUND"]  # output is the output (a second run, with nothing to do, would replace it)
     found = server.pdf_tool()
     if os.path.basename(found) != os.path.basename(os.path.join(app, "bin", "uv.exe" if os.name == "nt" else "uv")):
         fail("Lumen did not find its uv by this system's name (found %r)" % found)
@@ -78,13 +78,10 @@ def main():
     def named(text):
         return NAME in text or TITLE in text
 
-    end, runs = time.time() + 600, 0
-    while time.time() < end and runs < 3 and not named(server._BG["out"]):
-        if not server._BG["running"]:                      # (a run opening the vault started may not have converted it)
-            server.background_tidy(force=True)
-            runs += 1
-        while server._BG["running"] and time.time() < end:
-            time.sleep(1)
+    end = time.time() + 600
+    server.background_tidy(force=True)
+    while server._BG["running"] and time.time() < end:
+        time.sleep(1)
     out = server._BG["out"]
     if not named(out):
         fail("the tidy's output does not name the PDF in Chinese:\n" + out)

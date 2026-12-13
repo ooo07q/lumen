@@ -33,7 +33,16 @@ PROCESS_QUERY_LIMITED_INFORMATION, STILL_ACTIVE, WM_CLOSE = 0x1000, 259, 0x0010 
 RUNNING = []                            # the app opened last, quit if a check fails
 
 
+LOGDIR = []                             # the app data folder, whose desktop.log is shown when a check fails
+
+
 def fail(msg):
+    for d in LOGDIR:
+        try:
+            tail = open(os.path.join(d, "desktop.log"), encoding="utf-8", errors="replace").read().splitlines()[-15:]
+            print("desktop.log (last lines):\n  " + "\n  ".join(tail))
+        except OSError:
+            pass
     print("FAIL: " + msg)
     for p in RUNNING:
         if p.poll() is None:
@@ -252,6 +261,7 @@ def main():
         json.dump({"vaults": [{"path": vault, "opened": time.time()}]}, f)
     env = dict(os.environ, LUMEN_APP_DIR=data)
     print("app data: " + data)                      # launcher_selftest.py reads this line
+    LOGDIR[:] = [data]
 
     p, port = open_app(env, FIRST_START)
     print("ok  1. the server answers on the saved port %d" % port)
