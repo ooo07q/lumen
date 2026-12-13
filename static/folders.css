@@ -1,0 +1,56 @@
+/* The 資料夾 panel (folders.js): grows out of the button like a menu, 150 ms; levels slide 240 ms; as tall as its content */
+.fp { position: fixed; z-index: 40; width: 400px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop); overflow: hidden;
+  opacity: 0; transform: scale(.97); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.fp.in { opacity: 1; transform: none; }
+.fp-h { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px 12px; flex: none; }
+.fp-back { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; margin-left: -4px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 18px; cursor: pointer; transition: transform 120ms var(--ease-out); }
+.fp-back[hidden] { display: none; }
+.fp-t { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-act { flex: none; display: flex; gap: 6px; }
+.fp-add, .fp-sort { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 15px; background: var(--hover); color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; transition: transform 120ms var(--ease-out); }
+.fp-chk { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: transform 120ms var(--ease-out); }
+:is(.fp-back, .fp-add, .fp-sort, .fp-chk):is(:active, .pressed) { transform: scale(.94); }
+.fp-f { padding: 0 10px 8px; flex: none; }
+.fp-f input { width: 100%; box-sizing: border-box; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; outline: none; }
+.fp-f input:focus { border-color: color-mix(in srgb, var(--text) 40%, var(--line)); }
+.fp-vp { position: relative; flex: none; overflow: hidden; transition: height 240ms var(--ease-out); }
+.fp-pg { position: absolute; left: 0; right: 0; top: 0; max-height: 100%; overflow-y: auto; --sf-in: 6px; padding: 0 var(--sf-in) 8px; background: var(--bg); transition: transform 240ms var(--ease-out), opacity 240ms var(--ease-out); }
+.fp-pg.r { transform: translateX(100%); } .fp-pg.l { transform: translateX(-28%); opacity: 0; }
+/* going in is going back mirrored: the new level fades in from a little to the right, the old one slides out to the left */
+.fp-pg.r2 { transform: translateX(28%); opacity: 0; } .fp-pg.l2 { transform: translateX(-100%); }
+.fp-place, .fp-row { display: block; width: 100%; border: 0; border-radius: calc(var(--sf-r) - var(--sf-in)); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease, transform 120ms var(--ease-out); }
+.fp-place { padding: 10px 12px; }
+.fp-place b { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 600; } .fp-place b span { font-weight: 400; font-size: 12px; color: var(--muted); } .fp-place b i { margin-left: auto; font-style: normal; color: var(--muted); }
+.fp-place em { display: block; margin-top: 3px; font-style: normal; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 12px; font-size: 14px; }
+.fp-row > .fp-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-row > .fp-s { flex: none; color: var(--muted); font-size: 12px; } .fp-row > .fp-c { flex: none; color: var(--muted); font-size: 13px; }
+:is(.fp-place, .fp-row):is(.on, :focus-visible) { background: var(--hover); outline: none; }
+:is(.fp-place, .fp-row):focus-visible { outline: 2px solid var(--go-line); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { :is(.fp-place, .fp-row):hover { background: var(--hover); } }
+:is(.fp-place, .fp-row):is(:active, .pressed) { transform: scale(.985); }
+.fp-empty { padding: 16px 12px; color: var(--muted); font-size: 13px; text-align: center; }
+.fp-hd { padding: 10px 12px 4px; font-size: 12px; color: var(--muted); }
+.fp-row + .fp-place { margin-top: 8px; }
+.fp .hint { margin: 0; padding: 2px 12px 8px; font-size: 12px; color: var(--muted); }
+.fp-row > .fp-s { flex: none; white-space: nowrap; }   /* counts and labels are never cut; the name beside them gives way (break-ui) */
+/* the four places in your order: while one is dragged the others make room, and let go it settles (folders.js); keys move them the same way */
+.fp-pg.fp-sorting > .fp-place { transition: background-color 150ms ease, transform 200ms var(--ease-out); }
+.fp-place[data-place] { touch-action: none; user-select: none; -webkit-user-select: none; }
+.fp-pg.fp-sorting > .fp-place.fp-drag { position: relative; z-index: 1; transition: background-color 150ms ease; background: var(--hover); cursor: grabbing; }
+
+/* 「搬到哪裡？」 (app.js pickFolder, 2026-12-10): a box to type in (surface.css's frame) with the folders under its field; the chosen
+   row in the app's selection colours, not the browser's; the box shows the keyboard the way a dialog's text field does */
+.mv-pick { border: 1px solid var(--sf-line); border-radius: var(--sf-r); background-color: var(--sf-bg); overflow: hidden; }
+.mv-pick:focus-within { border-color: var(--edge); box-shadow: var(--ring); }
+.mv-find { display: block; width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid var(--line-faint, var(--line)); border-radius: 0; padding: 8px 14px; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+.mv-find:is(:focus, :focus-visible) { outline: none; }
+.mv-find::placeholder { color: var(--muted); }
+.mv-list { --sf-in: 4px; padding: var(--sf-in); max-height: 260px; overflow-y: auto; cursor: default; }
+.mv-opt { display: flex; align-items: baseline; gap: 8px; padding: 5px 10px; border-radius: calc(var(--sf-r) - var(--sf-in)); font-size: 14px; line-height: 1.45; user-select: none; }
+.mv-opt + .mv-opt { margin-top: 1px; }
+.mv-lab { min-width: 0; overflow-wrap: anywhere; }   /* a deep folder wraps: its own name is at the end of the path (break-ui, 2026-12-10) */
+.mv-here { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); }
+@media (hover: hover) and (pointer: fine) { .mv-opt:hover:not([aria-selected="true"]) { background-color: var(--hover); } }
+.mv-opt[aria-selected="true"] { background-color: var(--sel); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.modal .mv-none { margin: 0; padding: 10px 14px; font-size: 13px; color: var(--muted); }

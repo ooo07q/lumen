@@ -1,0 +1,57 @@
+/* the top line (topbar.js): the capsule and the note tabs on one line, each placed by topbar.js */
+body.nx .top { left: 16px; transform: none; }
+body.nx.nx-top-ready .top, body.nx.nx-top-ready #nx-row { transition: left 200ms var(--ease-out), top 200ms var(--ease-out), width 200ms var(--ease-out), max-width 200ms var(--ease-out); }
+body.nx.sp-drag .top, body.nx.sp-drag #nx-row { transition: none; }   /* the line between the panes in hand: the capsule follows it directly */
+body.nx .nx-l { display: flex; align-items: center; gap: 2px; }
+#nx-row { position: absolute; top: 10px; left: 0; z-index: 12; height: 48px; display: flex; align-items: center; gap: 4px; }
+body.nx #nx-row #tabbar { position: static; height: auto; flex: 0 1 auto; min-width: 0; padding: 2px; margin: -2px; border: 0; background: none; align-items: center; gap: 4px; overflow-x: auto; }
+/* more tabs than room: the row scrolls sideways (wheel too), the open tab is brought into view, a faded edge says there is more (2026-12-08, break-ui) */
+body.nx #nx-row #tabbar.tb-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
+body.nx #nx-row #tabbar.tb-r { -webkit-mask-image: linear-gradient(to left, transparent, #000 24px); mask-image: linear-gradient(to left, transparent, #000 24px); }
+body.nx #nx-row #tabbar.tb-l.tb-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+body.nx #nx-row #tabbar:not([hidden]) { display: flex; }   /* on Lumen AI too: the tabs are the way back to a note */
+body.nx #nx-row .tab { box-sizing: border-box; flex: none; min-width: 0; max-width: none; height: 32px; border-radius: 999px; padding: 4px 6px 4px 12px; border: 1px solid var(--line); box-shadow: none;
+  background: color-mix(in srgb, var(--panel) 86%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  transition: width 200ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease; }
+body.nx #nx-row .tab .tab-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.nx #nx-row .tab .tab-x { flex: none; }
+body.nx #nx-row .tab.on { color: var(--text); border-color: var(--go-line); }   /* the open tab's ring takes the theme's own colour (2026-12-07), not the text colour; --go-line keeps it 3:1 on the page (2026-12-10) */
+body.nx.proto-home:not(.nx-split) #nx-row .tab.on { color: var(--muted); border-color: var(--line); font-weight: inherit; }   /* on Lumen AI no tab is the one you are in */
+/* making room while one is in hand, and sliding after a change (tabs.js) */
+body.nx #nx-row #tabbar.tb-sort .tab, body.nx #nx-row .tab.tb-move { transition: width 200ms var(--ease-out), transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease; }
+body.nx #nx-row #tabbar.tb-snap .tab { transition: none; }
+/* a tab that was not there before arrives: opacity + scale .97, 150ms --ease-out, like Lumen's menus and panels */
+body.nx #nx-row .tab.nx-new { animation: nx-tab-in 150ms var(--ease-out); } @keyframes nx-tab-in { from { opacity: 0; transform: scale(.97); } }
+/* the one in hand is a pill too */
+body.nx .tb-hand::before, body.nx .tb-hand > .tab { border-radius: 999px; }
+body.nx .tb-hand > .tab { height: 100%; padding: 4px 6px 4px 12px; border: 1px solid var(--text); }
+body.nx .tb-hand > .tab .tab-title { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* + */
+.nx-add { flex: none; width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 86%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .nx-add:hover { color: var(--text); background-color: var(--hover); } }
+.nx-add:active, .nx-add.pressed { transform: scale(.96); }
+.nx-chat { display: inline-flex; align-items: center; justify-content: center; }
+.nx-chat[data-t]::before { width: 17px; height: 17px; margin: 0; opacity: 1; }   /* the bubble alone, no words */
+/* split top/bottom with the note below: the tabs sit at the top of the note, so the note starts under them */
+body.nx.nx-row-low .cols > .center:not(#home-pane) { padding-top: 52px; }
+/* a window too narrow for a tab beside the capsule: the tabs have a line of their own under it, and everything starts under both (topbar.js) */
+body.nx.nx-row-two .cols { padding-top: 112px; }
+/* split top/bottom with Lumen below: the capsule stands at the top of Lumen, so Lumen starts under it (2026-12-09) */
+body.nx.nx-cap-low #home-pane { padding-top: 58px; }
+@media (prefers-reduced-transparency: reduce) { body.nx #nx-row .tab, .nx-add { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+/* the clear × in the search box takes the theme's colour, not the system blue (2026-12-08) */
+#search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; cursor: pointer; background: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M3.5 3.5l7 7M10.5 3.5l-7 7'/%3E%3C/svg%3E") center / 14px no-repeat; }
+#search::-webkit-search-cancel-button:hover { background: var(--text); }
+
+/* ‹ › beside home (topbar.js): the capsule's icon look; nowhere to go = the dimmed disabled button of style.css, with no hover tint */
+@media (hover: hover) and (pointer: fine) { .nx .nx-ic:disabled:hover { color: var(--muted); background-color: transparent; } }
+.nx .nx-ic:disabled { opacity: .5; cursor: default; }   /* nowhere to go: clearly fainter than the live buttons (2026-12-12, the user: the difference must show, .5; .6 sat too close to --muted) */
+/* 上一頁 下一頁 stay in the capsule when there is nowhere to go: faint, no hover tint, a press does nothing (2026-12-12, the user; before 12-12 they were hidden with their place kept) */
+/* 「Lumen」 (the knowledge bases' menu) stays at every width and in every layout (2026-12-10, the user): a narrow capsule (topbar.js nx-tight) shortens the search box's hint instead, down to the magnifier alone */
+body.nx .top #nx-logo { display: block; flex: none; }
+body.nx-tight header.top:has(#search:focus) .nx-r { display: none; }   /* while you type in a narrow capsule the box takes its whole width; the buttons come back when you leave it */
+/* ...but keeps clear of the capsule's round end: its right edge stands as far in as 「Lumen」 does on the left (16px padding less the name's 4px), not 6px from the curve (2026-12-12, the user: the box touched the edge) */
+body.nx-tight header.top:has(#search:focus) #search-form { margin-right: 6px; }

@@ -1,0 +1,86 @@
+/* One look for everything with a frame (2026-12-04, the user's choice): the top capsule's surface.
+   A 1px --line frame on a see-through panel. Things that float (cards, menus, panels) also blur what is behind them
+   and cast the capsule's shadow; things that sit on a surface (buttons, chips, boxes to type in) take the frame and the
+   panel only, like the 資料夾 pill inside the capsule. Buttons and chips are pills; big boxes keep 16px corners.
+   Loaded last; colours still come from the same tokens, so the colour work later changes this in one place. */
+:root {
+  --sf-bg: color-mix(in srgb, var(--panel) 86%, transparent);
+  --sf-line: var(--line);
+  --sf-blur: blur(14px) saturate(1.3);
+  --sf-shadow: 0 6px 24px rgba(0, 0, 0, .18), 0 1px 3px rgba(0, 0, 0, .08);
+  --sf-r: 16px;   /* the corner of every floating frame */
+}
+/* corners inside a frame (the user, 2026-12-12): a tint inside a rounded frame (a row or option under the pointer, chosen, the
+   keyboard's, pressed) follows the frame's corner: its radius is calc(var(--sf-r) - var(--sf-in)), the frame's corner less the
+   gap between them. A frame or list sets --sf-in with its padding (and --sf-r when its corner is not 16px), so a frame that
+   changes keeps its rows right. Every row in the frame takes it, the ones away from the corners too */
+
+/* ---- on a surface: buttons (not the text-only ones), chips, map pills */
+button:where(:not(.ghost, .tab-x, .chat-open, .chat-del)) { border-radius: 999px; border-color: var(--sf-line); background-color: var(--sf-bg); }
+:is(.ag .ai-q, .ph-chip, .k-nb, .chip.ctx-sug, .rtabs button, #ai-model, #ai-effort, #lhead-act) { border: 1px solid var(--sf-line); border-radius: 999px; background-color: var(--sf-bg); }
+/* only the pills that had a frame; plain names and the grey notes stay text. :where keeps this as light as .km-b itself, so the
+   map's own states still win: 你在這裡 (.now) stays dark with light letters, .sel, .step, .hit, .via, .dot keep their look
+   (2026-12-04: without it the 你在這裡 pill turned light on light and could not be read) */
+:where(.km-n:not(.lead, .quiet, .say)) .km-b { background-color: var(--sf-bg); border-color: transparent; }
+/* the pills you can walk to (a topic, the suggested next one) had a ring in the text colour: a white ring in dark, a black one in
+   light, louder than anything else on the map (2026-12-06). They now take the map card's material at pill size: solid panel,
+   the same 1px frame, a small shadow. Being a step still shows in the weight of the name. Search hits and the selected or
+   current pill keep their own look. 2026-12-07: the 1px frame went too, it read as a coloured ring on every palette; the
+   panel and the shadow alone set the pill off the map. 2026-12-11 (圈點): the suggested next page (.lead) is lifted too, no
+   longer filled; a fill is for 你在這裡 alone */
+.km-n:is(.step, .next1, .lead):not(.now, .sel, .hit) .km-b { border: 1px solid transparent; background-color: var(--panel); box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 2px 8px rgba(0, 0, 0, .09); }
+@media (hover: hover) and (pointer: fine) { .km-n:is(.step, .next1, .lead):not(.now, .sel, .hit) > .km-b:hover { border-color: transparent; background-color: color-mix(in srgb, var(--text) 7%, var(--panel)); } }
+
+/* ---- boxes to type in */
+:is(#ai-input, .dialog-input, .title-input, .filter, .k-find input, .fp-f input, .cn-acts input, .cn-detail input, .ag-note) { border: 1px solid var(--sf-line); border-radius: 16px; background-color: var(--sf-bg); }
+
+/* ---- what floats: the capsule's frame, blur and shadow */
+:is(.menu, .quick, .fp, #nx-pop, #nx-tip, .modal, .nt-bar .nt-pop, .browser, .vault-list, .cn-card, .pal, .ask-box, .card, .prop-card) {
+  border: 1px solid var(--sf-line); border-radius: var(--sf-r); background-color: var(--sf-bg);
+  -webkit-backdrop-filter: var(--sf-blur); backdrop-filter: var(--sf-blur); box-shadow: var(--sf-shadow);
+}
+
+/* a dialog over the dimmed window is solid: the dimming showed through its 14% and took the muted words under 4.5:1 in ten
+   light themes (2026-12-10) */
+#modal > .modal { background-color: var(--panel); }   /* an id: the list above holds #nx-pop, so it weighs as one */
+
+@media (prefers-reduced-transparency: reduce) {
+  :root { --sf-bg: var(--panel); }
+  :is(.menu, .quick, .fp, #nx-pop, #nx-tip, .modal, .nt-bar .nt-pop, .browser, .vault-list, .cn-card, .pal, .ask-box, .card, .prop-card) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---- the box to ask (2026-12-04): no square panel behind it. The box, the background line and the model line are one
+   floating card, like the capsule at the top: rounded, see-through, blurred, with its shadow, set in from the edges.
+   Typing happens inside it with no second frame; a press moves the whole card (scale .98, like the search box). */
+.ai-composer { --sf-r: 20px; --sf-in: 12px; margin: 0 12px 12px; padding: 8px var(--sf-in) 8px; border: 1px solid var(--sf-line); border-top: 1px solid var(--sf-line); border-radius: var(--sf-r);
+  background: var(--sf-bg); -webkit-backdrop-filter: var(--sf-blur); backdrop-filter: var(--sf-blur); box-shadow: var(--sf-shadow);
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms ease; }
+.ai-composer:focus-within { border-color: var(--edge); }
+.ai-composer:has(#ai-input.pressed) { transform: scale(0.98); }
+.ai-composer #ai-input, .ai-composer #ai-input:focus, .ai-composer #ai-input.pressed { border-color: transparent; background: transparent; box-shadow: none; transform: none; padding-left: 0; padding-right: 0; }
+@media (prefers-reduced-transparency: reduce) { .ai-composer { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.ai-composer .ai-opt { border-radius: calc(var(--sf-r) - var(--sf-in)); }   /* 回答方式 at the bottom left: the card's corner less its 12px */
+.ai-composer #ai-ctx:empty { display: none; }   /* no background: the one line lives in the box itself */
+/* the map's lines run behind the cards and names (2026-12-04, the user saw a line cross the card and the grey names):
+   cards that stand on the map stay solid; the grey names get the page's own colour under the letters */
+.km-core, .k-core, .m-card { border: 1px solid var(--sf-line); border-radius: 16px; background-color: var(--panel); box-shadow: var(--sf-shadow); }   /* solid: no blur, the lines stay behind */
+.km-n.quiet .km-b, .km-n.say .km-b { background-color: var(--bg); }
+/* 你在這裡 keeps its dark fill under the pointer: the plain-pill hover (km.css) turned it pale while the words stayed light, so
+   they all but vanished (2026-12-08); it only deepens a little instead */
+@media (hover: hover) and (pointer: fine) {
+  .km-n.now:not(.sel, .lead) > .km-b:hover { background-color: color-mix(in srgb, var(--text) 86%, var(--bg)); border-color: color-mix(in srgb, var(--text) 86%, var(--bg)); color: var(--bg); }
+}
+/* the suggested next page in dark (2026-12-12, the user chose 選項乙 of prototypes/marks-check): a shadow does not show on a
+   dark map, so the lifted pill's own surface is a little lighter (12% toward the text); its hover goes lighter still (18%),
+   never darker. Light keeps the lift alone */
+:root[data-theme="dark"] .km-n.lead:not(.now, .sel, .hit) > .km-b { background-color: color-mix(in srgb, var(--text) 12%, var(--panel)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .km-n.lead:not(.now, .sel, .hit) > .km-b { background-color: color-mix(in srgb, var(--text) 12%, var(--panel)); } }
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="dark"] .km-n.lead:not(.now, .sel, .hit) > .km-b:hover { background-color: color-mix(in srgb, var(--text) 18%, var(--panel)); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .km-n.lead:not(.now, .sel, .hit) > .km-b:hover { background-color: color-mix(in srgb, var(--text) 18%, var(--panel)); }
+}
+
+/* a card inside the 連接 AI dialog sits inside a 16px frame: a little less round than it (the user, 2026-12-12) */
+body .cn .cn-card { border-radius: calc(var(--sf-r, 16px) - 4px); }

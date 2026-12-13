@@ -1,0 +1,63 @@
+/* 加入網頁或檔案 (addsrc.js). A small panel that grows out of what opened it (the ＋ in 資料夾, the search box), 150 ms
+   opacity plus scale .97 like every menu, 120 ms out; the row under the search box when it holds a link; the frame
+   while files are dragged over the window; the ticks in 還沒整理. Surfaces take surface.css's tokens. */
+.as-pop { position: fixed; z-index: 45; width: 440px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 12px;
+  display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--sf-line); border-radius: 16px;
+  background: var(--sf-bg); -webkit-backdrop-filter: var(--sf-blur); backdrop-filter: var(--sf-blur); box-shadow: var(--sf-shadow);
+  opacity: 0; transform: scale(.97); transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out); }
+.as-pop.in { opacity: 1; transform: none; transition-duration: 150ms; }
+.as-pop h3 { margin: 0; padding: 0 2px; font-size: 15px; font-weight: 600; }
+.as-pop input, .as-pop textarea { width: 100%; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--sf-line); border-radius: 16px;
+  background: var(--sf-bg); color: var(--text); font: inherit; font-size: 14px; outline: none; }
+.as-pop input { height: 36px; }
+.as-pop textarea { min-height: 150px; max-height: 40vh; padding: 10px 12px; resize: vertical; font-family: var(--serif); line-height: 1.6; }
+.as-pop :is(input, textarea):focus { border-color: color-mix(in srgb, var(--text) 40%, var(--line)); }
+.as-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.as-row .muted, .as-pop .muted { color: var(--muted); font-size: 12px; }
+.as-acts { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.as-pop button { transition: transform 120ms var(--ease-out); }
+.as-pop button:is(:active, .pressed) { transform: scale(.97); }
+.as-msg { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; font-size: 13px; line-height: 1.5; }
+.as-msg.err { color: var(--warn); }
+.as-msg[hidden], .as-acts:empty { display: none; }
+.as-msg .spin { margin-top: 3px; flex: none; }
+
+/* the row under the search box: what Enter will do with the link you typed */
+.as-hint { position: fixed; z-index: 41; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); box-sizing: border-box;
+  padding: 7px 8px 7px 14px; border: 1px solid var(--sf-line); border-radius: 999px; background: var(--sf-bg);
+  -webkit-backdrop-filter: var(--sf-blur); backdrop-filter: var(--sf-blur); box-shadow: var(--sf-shadow); color: var(--text);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer; transform-origin: 40px 0;
+  opacity: 0; transform: scale(.97); transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out); }
+.as-hint.in { opacity: 1; transform: none; transition-duration: 150ms; }
+.as-hint:is(:active, .pressed) { transform: scale(.97); }
+.as-hint b { font-weight: 600; white-space: nowrap; }
+.as-hint small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.as-hint kbd { flex: none; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: inherit; font-size: 11px; }
+
+/* files over the window: a frame round it and one line; nothing happens until you let go */
+.as-drop { position: fixed; inset: 10px; z-index: 60; display: grid; place-items: center; pointer-events: none;
+  border: 2px solid var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--accent) 6%, transparent);
+  opacity: 0; transition: opacity 150ms var(--ease-out); }
+.as-drop.in { opacity: 1; }
+.as-drop span { padding: 8px 16px; border: 1px solid var(--sf-line); border-radius: 999px; background: var(--panel); box-shadow: var(--sf-shadow); font-size: 14px; }
+
+/* 還沒整理 in the 資料夾 panel: tick several, organise them one after another */
+.fp-row > .as-ck { position: relative; flex: none; display: grid; place-items: center; width: 27px; height: 27px; margin-left: -4px; box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--text) 35%, var(--line)); border-radius: 7px; background: var(--panel); transition: background-color 120ms ease, border-color 120ms ease, transform 120ms var(--ease-out); }
+.fp-row > .as-ck[aria-checked="true"] { border-color: var(--accent); background: var(--accent); }
+.fp-row > .as-ck[aria-checked="true"]::after { content: ""; width: 13px; height: 7px; margin-top: -3px; border: solid var(--panel); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); }
+.fp-row > .as-ck:active { transform: scale(.9); }
+/* the box is small; what takes the click is the whole left end of the row, top to bottom, up to the name */
+.fp-row > .as-ck::before { content: ""; position: absolute; top: -15px; bottom: -15px; left: -21px; right: -15px; }   /* 1.5× again (2026-12-08, the user) */
+.fp-row:has(> .as-ck) { padding-left: 14px; gap: 14px; }
+.fp-row.as-q > .fp-s { color: var(--accent); }
+.as-bar { position: sticky; bottom: -8px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 6px -6px -8px; padding: 8px 12px 10px;
+  border-top: 1px solid var(--line-faint, var(--line)); background: var(--bg); }
+.as-bar .muted { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; }
+.as-bar button { flex: none; font-size: 13px; padding: 4px 12px; transition: transform 120ms var(--ease-out); }
+.as-bar button:is(:active, .pressed) { transform: scale(.97); }
+
+/* ![](a YouTube link) in a note (md.js ytEmbed): the player, 16:9, the width of the text, rounded like the note's images */
+.yt-embed { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; margin: 0 0 .6em; overflow: hidden; border-radius: 6px; background: #000; }   /* fixed: a video's black frame */
+.yt-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.wys .atom.img .yt-embed { max-width: 640px; }
