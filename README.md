@@ -23,7 +23,7 @@ Lumen 是在自己電腦上用的筆記 app。你在一個資料夾裡寫筆記�
 需要 macOS 和 Python 3（系統內建的就可以），不用另外安裝套件。
 
 ```
-git clone https://github.com/ooo07q/lumen.git ~/Lumen
+git clone https://github.com/ooo07q/lumen-app.git ~/Lumen
 python3 ~/Lumen/server.py --open
 ```
 

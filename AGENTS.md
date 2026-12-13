@@ -57,6 +57,18 @@ UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills
   `skills-catalog.md` where each skill comes from.
 - Chinese interface text: Taiwan wording with the de-AI rules of the `style` skill, when it is installed.
 
+### Issue tracker
+
+GitHub Issues on ooo07q/lumen-app (public), through `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the root, created when first needed. See `docs/agents/domain.md`.
+
 ## Working with the user
 
 - A question about something the user will see comes with a demo they can try; a question about how well a method works
