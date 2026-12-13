@@ -3,6 +3,7 @@ name: CI
 
 on:
   push:
+    branches: [main]                   # branches get their run from the pull request
   pull_request:
 
 permissions:
@@ -42,5 +43,5 @@ jobs:
       - name: Build Lumen.app
         working-directory: src-tauri
         run: cargo tauri build
-      - name: Launcher test (empty vault, fresh app data)
+      - name: Launcher test (empty vault, fresh app data; closes with SIGTERM, the app's window-close path)
         run: python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos/Lumen.app

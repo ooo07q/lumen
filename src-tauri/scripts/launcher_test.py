@@ -147,7 +147,7 @@ def main():
     with open(os.path.join(data, "settings.json"), "w") as f:
         json.dump({"vaults": [{"path": vault, "opened": time.time()}]}, f)
     env = dict(os.environ, LUMEN_APP_DIR=data)
-    print("app data: " + data)
+    print("app data: " + data)                      # launcher_selftest.py reads this line
 
     p, port = open_app(env, FIRST_START)
     print("ok  1. the server answers on the saved port %d" % port)

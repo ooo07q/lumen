@@ -50,18 +50,19 @@ child.wait()
 
 
 def fake_app(root, mode):
-    exe = os.path.join(root, mode, "Lumen.app", "Contents", "MacOS", "Lumen")
+    app = os.path.join(root, mode, "Lumen.app")
+    exe = os.path.join(app, "Contents", "MacOS", "Lumen")
     os.makedirs(os.path.dirname(exe))
     with open(exe, "w") as f:
         f.write(FAKE % {"python": sys.executable, "mode": mode})
     os.chmod(exe, 0o755)
-    return os.path.dirname(os.path.dirname(os.path.dirname(exe)))
+    return app
 
 
 def run(app):
     env = dict(os.environ, LAUNCHER_FIRST_START="20", LAUNCHER_START="20")
     r = subprocess.run([sys.executable, LAUNCHER, app, "--keep"], env=env, capture_output=True, text=True, timeout=300)
-    m = re.search(r"^app data: (.+)$", r.stdout, re.M)
+    m = re.search(r"^app data: (.+)$", r.stdout, re.M)       # printed by launcher_test.py
     if m:                                       # a broken fake can leave its child behind; stop it here
         try:
             for pid in open(os.path.join(m.group(1), "child.pid")).read().split():
