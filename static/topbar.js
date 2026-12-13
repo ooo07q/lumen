@@ -10,8 +10,8 @@
   $("#nx-home").addEventListener("click", () => { if (!NX.atMap()) NX.showPlace("wiki"); setTimeout(() => NX.kmHome && NX.kmHome(), 60); place(); });
   // ---- 上一頁 下一頁 beside it (the user, 2026-12-03 and 12-09): a press is ⌘[ ⌘] (app.js NAV.go), slide and all; in split view only the half
   // last used moves, so each button dims when that half has nowhere to go (NAV.target, as the keys decide). They stay at every width (2026-12-10): the search box's hint gets shorter instead
-  const nb = (id, d, tip, name) => '<button type="button" class="nx-ic" id="' + id + '" title="' + T(tip) + '" aria-label="' + T(name) + '" aria-keyshortcuts="Meta+' + (d < 0 ? "[" : "]") + '" aria-disabled="true" disabled><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="' + (d < 0 ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5") + '"/></svg></button>';
-  $("#nx-home").insertAdjacentHTML("afterend", nb("nx-back", -1, "上一頁 ⌘[", "上一頁") + nb("nx-fwd", 1, "下一頁 ⌘]", "下一頁"));
+  const nb = (id, d, keys, name) => '<button type="button" class="nx-ic" id="' + id + '" title="' + T(name) + " " + KEY(keys) + '" aria-label="' + T(name) + '" aria-keyshortcuts="' + KEY_ARIA(keys) + '" aria-disabled="true" disabled><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="' + (d < 0 ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5") + '"/></svg></button>';
+  $("#nx-home").insertAdjacentHTML("afterend", nb("nx-back", -1, "Mod+[", "上一頁") + nb("nx-fwd", 1, "Mod+]", "下一頁"));
   const nav = [[$("#nx-back"), -1], [$("#nx-fwd"), 1]];
   nav.forEach(([b, d]) => b.addEventListener("click", () => NAV.go(d)));
   let navT = 0;
@@ -97,7 +97,7 @@
     cap.style.top = ct === 10 ? "" : Math.round(ct) + "px"; cap.style.left = Math.round(cl) + "px"; cap.style.width = Math.round(cw) + "px"; row.style.left = Math.round(rl) + "px"; row.style.top = Math.round(rt) + "px";
   }
   // ---- the box's hint: the whole sentence when it fits, a short one when the capsule is narrow (2026-12-08, break-ui); a place's own hint (資料夾) is left alone; with no room even for 搜尋, only the magnifier. Its room is the box's width less its sides (an input's clientWidth had them taken off already, 2026-12-10: the words went too soon)
-  const sb = $("#search"), PH = [T("搜尋頁面、筆記，或按 ⌘ + Enter 問 AI"), T("搜尋頁面或問 AI"), T("搜尋")], ctx = document.createElement("canvas").getContext("2d");
+  const sb = $("#search"), PH = [KL("搜尋頁面、筆記，或按 {0} 問 AI", KEY("Mod+Enter")), T("搜尋頁面或問 AI"), T("搜尋")], ctx = document.createElement("canvas").getContext("2d");
   const hint = () => { if (sb.placeholder && !PH.includes(sb.placeholder)) return; const st = getComputedStyle(sb); ctx.font = st.font; const room = sb.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) - parseFloat(st.borderLeftWidth) - parseFloat(st.borderRightWidth) - 4, p = PH.find(x => ctx.measureText(x).width <= room) || ""; if (sb.placeholder !== p) sb.placeholder = p; };
   new ResizeObserver(hint).observe(sb);
   let seen = null;

@@ -100,9 +100,10 @@ def skipped():
         return {}
 
 
-def remember_skip(rel_pdf, reason):
+def remember_skip(rel_pdf, reason, no_ocr=False):
+    """no_ocr: a scan, and this computer can't read scans (no Apple Vision, as on Windows); server.py tells the user so."""
     d = skipped()
-    d[rel_pdf] = {"reason": reason, "mtime": os.path.getmtime(os.path.join(VAULT, rel_pdf))}
+    d[rel_pdf] = dict({"reason": reason, "mtime": os.path.getmtime(os.path.join(VAULT, rel_pdf))}, **({"no_ocr": True} if no_ocr else {}))
     with open(SKIPPED, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
 
@@ -661,7 +662,7 @@ def process(pdf, dry, out_dir, force_ocr=False):
             why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr else "; OCR unavailable")
             if ocr and key:                 # OCR missing for now: not kept, so it is tried again once there
                 cache_put(key, [], None, None, why, None)
-            return write_notes(pdf, rel_pdf, doc, dry, out_dir, [], None, None, why, None, None)
+            return write_notes(pdf, rel_pdf, doc, dry, out_dir, [], None, None, why, None, None, no_ocr=not ocr)
         pages, langs = ocr
         tmp = None
     found = online(doc)
@@ -670,14 +671,14 @@ def process(pdf, dry, out_dir, force_ocr=False):
     return write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, None, found, None)
 
 
-def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, cached):
+def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, cached, no_ocr=False):
     """The notes from what reading the PDF found (pages, pictures in tmp, OCR's (pages, languages)); `skip`: why it
     can't be converted. meta: what online() found, else None (then it is read from the PDF itself, which is quick)."""
     if skip:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
         if not dry and not out_dir and os.path.abspath(os.path.join(VAULT, rel_pdf)).startswith(RAW + os.sep):
-            remember_skip(rel_pdf, skip)
+            remember_skip(rel_pdf, skip, no_ocr)
         return f"skip  {os.path.basename(pdf)}: {skip}; not converted"
     if ocr:
         langs = ocr[1]

@@ -51,7 +51,7 @@
     for (const g of ["fmt", "list", "ins"]) { const b = wys.querySelector('button[data-t="' + GROUPS[g][0][0] + '"]'); if (b) b.insertAdjacentHTML("beforebegin", dd(g, esT(GROUPS[g][1]))); }
     wys.insertAdjacentHTML("afterbegin", dd("all", "Aa", "全部工具"));
   }
-  const tl = t => { const b = q('.nt-bar .wys-bar button[data-t="' + t + '"]'); if (!b) return null; const m = /^(.*?)\s+([⇧⌥⌃⌘]+\S+)$/.exec(b.title) || [0, b.title, ""]; return { label: m[1], kbd: m[2], icon: b.innerHTML, b }; };
+  const tl = t => { const b = q('.nt-bar .wys-bar button[data-t="' + t + '"]'); if (!b) return null; return { label: b.dataset.label || b.title, kbd: b.dataset.kbd || "", icon: b.innerHTML, b }; };
   const head = h => ({ head: T(h) });
   function groupItems(g, w) {
     const of = k => GROUPS[k][0].map(tl).filter(Boolean), with2 = w.classList.contains("fit2");
