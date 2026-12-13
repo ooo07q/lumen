@@ -20,9 +20,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LAUNCHER = os.path.join(HERE, "launcher_test.py")
 
 FAKE = r'''#!%(python)s
-import os, random, signal, socket, subprocess, sys
+import os, random, signal, socket, subprocess, sys, time
 MODE = %(mode)r
 data = os.environ["LUMEN_APP_DIR"]
+log = open(os.path.join(data, "server.log"), "a", buffering=1)
+def say(what):                      # the fake's steps, printed by the self-test when a case goes wrong
+    log.write("%%.1f fake %%d: %%s\n" %% (time.time(), os.getpid(), what))
+say("started (%%s)" %% sys.version.split()[0])
 os.makedirs(os.path.join(data, "python"), exist_ok=True)
 path = os.path.join(data, "port")
 try:
@@ -34,13 +38,14 @@ except OSError:                     # like the app: a free port below the epheme
             if s.connect_ex(("127.0.0.1", port)) != 0:
                 break
     open(path, "w").write(str(port))
-log = open(os.path.join(data, "server.log"), "a")
+say("port %%d" %% port)
 if MODE == "no-server":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], stderr=log)
 else:
-    child = subprocess.Popen([sys.executable, "-m", "http.server", "--bind", "127.0.0.1", str(port)],
-                             cwd=data, stdout=subprocess.DEVNULL, stderr=log)
+    child = subprocess.Popen([sys.executable, "-u", "-m", "http.server", "--bind", "127.0.0.1", str(port)],
+                             cwd=data, stdout=log, stderr=log)
 open(os.path.join(data, "child.pid"), "a").write("%%d\n" %% child.pid)
+say("child %%d started" %% child.pid)
 
 def stop(*_):
     if MODE == "stays":
@@ -48,7 +53,7 @@ def stop(*_):
     child.terminate()               # the main thread's wait() below returns once the child is gone
 
 signal.signal(signal.SIGTERM, stop)
-child.wait()
+say("child exited with %%s" %% child.wait())
 '''
 
 
