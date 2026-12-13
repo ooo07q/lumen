@@ -3707,7 +3707,7 @@ def _clip(body, jid):
             if html2md.stopped(jid):
                 raise html2md.Stopped()
             return 200, {"path": clip_save(title, text), "title": title, "video": True, "transcript": has,
-                         "ai": bool(claude_bin()) and not connect.is_off("claude")}
+                         "ai": bool(connect.claude_bin()) and not connect.is_off("claude")}
         r = clip.page(url, connect._ssl(), job=jid)
     except clip.Refused as e:
         return 400, {"error": str(e), "problem": e.code, "url": clip.clean(url)}
@@ -3773,7 +3773,7 @@ def api_clip_summary(body):
         return 400, {"error": "只能整理你自己的筆記"}
     if is_private(rel):
         return 400, {"error": "這篇筆記不提供給 AI"}
-    exe = claude_bin()
+    exe = connect.claude_bin()
     if not exe or connect.is_off("claude"):
         return 200, {"off": True}
     full = os.path.join(VAULT, rel)
@@ -4070,16 +4070,6 @@ AI_TOTAL_MAX = 60000        # characters of all pages
 AI_NOTE_MAX = 20000         # characters of the open note (and of each file picked with @)
 AI_ATTACH_MAX = 8           # files picked with @ in the chat box
 AI_JOBS = {}
-
-
-def claude_bin():
-    import shutil
-    for c in connect.exe_places((shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"),
-                                 "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
-                                 os.path.expanduser("~/.claude/local/claude"))):
-        if c and os.path.isfile(c) and os.access(c, os.X_OK):
-            return c
-    return None
 
 
 def body_of(text):
@@ -5010,7 +5000,7 @@ def api_ai_ask(body):
     if not q:
         return 400, {"error": "沒有問題"}
     provider = "chatgpt" if body.get("provider") == "chatgpt" else "claude"
-    exe = claude_bin()
+    exe = connect.claude_bin()
     if provider == "claude" and (not exe or connect.is_off("claude")):
         return 400, {"error": "還沒連接 Claude Code：到「連接 AI」按「連接 Claude Code」。", "connect": True}
     if provider == "chatgpt" and not connect.gpt_status()["connected"]:
@@ -6357,7 +6347,7 @@ def api_agent_start(body):
     if READ_ONLY:
         return 403, {"error": RO_ERR}
     provider = "chatgpt" if body.get("provider") == "chatgpt" else "claude"
-    exe = claude_bin() if provider == "claude" else None
+    exe = connect.claude_bin() if provider == "claude" else None
     if provider == "claude" and (not exe or connect.is_off("claude")):
         return 400, {"error": "還沒連接 Claude Code：到「連接 AI」按「連接 Claude Code」。", "connect": True}
     if provider == "chatgpt" and not connect.gpt_status()["connected"]:
@@ -7111,7 +7101,8 @@ def guide_state():
     limit = next((e["resets"] for e in reversed(errs) if e["provider"] == "claude" and "用量到上限" in e["why"]), None)
     share = journal_share() if VAULT else {}
     closed = [r for r in private_state() if r.get("on")] if VAULT else []
-    return {"claude": bool(claude_bin()) and not connect.is_off("claude"), "chatgpt": bool(connect.gpt_status()["connected"]),
+    return {"claude": bool(connect.claude_bin()) and not connect.is_off("claude"),
+            "chatgpt": bool(connect.gpt_status()["connected"]),
             "jev": has_jev(), "limit": limit if limit and limit > now else None, "limit_seen": bool(limit),
             "journal": {k: bool(share.get(k)) for k in ("jev", "claude", "chatgpt")}, "closed": len(closed),
             "read_only": bool(READ_ONLY), "errors": errs[-5:]}
@@ -7172,7 +7163,7 @@ def api_guide_ask(body):
     if not q or not m:
         return 400, {"error": "沒有問題"}
     provider = "chatgpt" if body.get("provider") == "chatgpt" else "claude"
-    exe = claude_bin()
+    exe = connect.claude_bin()
     if provider == "claude" and (not exe or connect.is_off("claude")):
         return 400, {"error": "還沒連接 Claude Code：到「連接 AI」按「連接 Claude Code」。", "connect": True}
     if provider == "chatgpt" and not connect.gpt_status()["connected"]:
