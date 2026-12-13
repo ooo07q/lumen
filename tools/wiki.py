@@ -556,6 +556,15 @@ def pdf_links():
     return out
 
 
+def no_ocr_pdfs(failed):
+    """Of the PDFs waiting_pdfs() could not convert, the scans this computer can't read (pdf2raw.py remember_skip)."""
+    try:
+        skipped = json.load(open(PDF2RAW_SKIPPED, encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [rel for rel, _ in failed if (skipped.get(rel) or {}).get("no_ocr")]
+
+
 def waiting_pdfs():
     """PDFs under raw/assets/ that no raw note points to (frontmatter `pdf:`), split into
     (to convert, could not convert)."""

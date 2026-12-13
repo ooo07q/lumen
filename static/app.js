@@ -364,7 +364,7 @@ function resultsHtml(r, filter, tabbed) {
     rows(pages.map(x => { const h = row(x.path, x.title, '<span class="r-kind">' + esc(TYPE_ZH[x.type] || "") + "</span>"); return r.mode === "jev" && x.score < .8 ? h.replace('<div class="row', '<div class="row unsure' + (jevTier(x.score) === 2 ? " unsure2" : "")) : h; }));
   if (notes.length) html += '<div class="group sticky">' + esc(T("你的筆記")) + " · " + nf(notes.length) + '<span class="r-how">' + esc(T("內文含關鍵字")) + "</span></div>" +
     rows(notes.map(x => row(x.path, x.title, inJournal(x.path) ? '<span class="r-kind">' + esc(T("日記")) + "</span>" : "")));
-  if (!pages.length && !notes.length) html += '<div class="hint">' + esc(filter ? T("沒有符合篩選的結果。") : T("「{q}」沒有找到。換個說法，或按 ⌘ + Enter 問 AI。").replace("{q}", r.q)) + "</div>";
+  if (!pages.length && !notes.length) html += '<div class="hint">' + esc(filter ? T("沒有符合篩選的結果。") : T("「{q}」沒有找到。換個說法，或按 {key} 問 AI。").replace("{q}", r.q).replace("{key}", KEY("Mod+Enter"))) + "</div>";
   return html;
 }
 
@@ -413,7 +413,10 @@ async function renderQueue(el, filter) {
         (q.pdfs.error ? T('<br><span class="cn-err">上次安裝失敗：') + esc(q.pdfs.error) + "</span>" : "") +
         T(' <button class="primary" data-pdf-setup>轉成筆記</button>')
       : KL("有 {0} 個 PDF 等著轉成筆記。", q.pdfs.waiting)) + "</div>" : "") +
-    (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) + "</div>" : "");
+    (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) +
+      "</div>" : "") +
+    // Windows can't read scans (server.py api_queue): said once, before converting and after a scan failed
+    (q.pdfs && !q.pdfs.scan_ocr && (q.pdfs.waiting || q.pdfs.no_ocr) ? '<div class="hint">' + esc(T("Windows 版不能讀出掃描 PDF 裡的文字。")) + "</div>" : "");
   if (q.ranking || (q.pdfs && (q.pdfs.converting || q.pdfs.setup === "installing"))) setTimeout(() => { if (S.sideTab === "raw" && S.rawMode === "todo") { queueData = null; renderTree(); } }, 8000);
   let last = null;
   for (const u of units.filter(u => !filter || u.unit.toLowerCase().includes(filter))) {
@@ -2184,7 +2187,7 @@ function renderQuick(keepSel) {
   if (wiki.length) html += '<div class="qg">' + (useJev ? T("相關內容") : T("知識庫")) + "</div>" + wiki.map(row).join("");
   if (notes.length) html += T('<div class="qg">筆記</div>') + notes.map(row).join("");
   if (!hits.length) html += T('<div class="qg">標題和別名裡沒有「') + esc(raw) + T("」</div>");
-  const aiRow = T('<div class="qi ai-row" data-ai="1"><span class="qt">問 AI：「') + esc(raw) + T('」</span><span class="muted">⌘↵</span></div>');
+  const aiRow = T('<div class="qi ai-row" data-ai="1"><span class="qt">問 AI：「') + esc(raw) + T("」") + '</span><span class="muted">' + KEY("Mod+Enter") + "</span></div>";
   const asking = questionLike(raw);
   if (asking) html = aiRow + html; else html += aiRow;
   html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("列出 Jev 找到的頁面") : jevUsable() ? T("用 Jev 搜尋和「") + esc(raw) + T("」相關的頁面") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
@@ -2484,6 +2487,7 @@ function toggleSide(side) {
 }
 $("#toggle-left").onclick = () => toggleSide("left");
 $("#toggle-right").onclick = () => toggleSide("right");
+$("#toggle-left").title = KL("顯示／隱藏左欄（{0}）", KEY("Mod+\\")); $("#toggle-right").title = KL("顯示／隱藏右欄（{0}）", KEY("Mod+Shift+\\"));
 function syncToggles() {
   $("#toggle-left").classList.toggle("on", !L.leftOff); $("#toggle-right").classList.toggle("on", !rightHidden());
   $("#toggle-left").setAttribute("aria-pressed", String(!L.leftOff)); $("#toggle-right").setAttribute("aria-pressed", String(!rightHidden()));

@@ -14,6 +14,8 @@
 7. Colours from theme tokens: no fixed #hex in static/*.css outside a --token: declaration, a var(…, #fallback) or a
    line marked /* fixed: why */; no prefers-reduced-motion (Lumen never honours it, the user 2026-12-09).
 8. The whole folder is 資料夾 / folder / フォルダ / 폴더: no vault, 保管庫, ノート庫, 보관함, 筆記庫 in static/i18n-*.js.
+9. Shortcut labels come from static/keys.js (⌘ on a Mac, Ctrl elsewhere; ticket #9): no ⌘ ⌥ ⇧ ⌃ in the code of static/*.js
+   (comments aside), static/index.html or the i18n tables, and tools/keys_test.js passes (needs node).
 (Four languages: tools/i18n_check.py.)  With --self-test: plants a violation of each kind and must catch it.
 """
 import io, os, re, sys, tokenize
@@ -154,9 +156,29 @@ def main():
     files += [(f, open(os.path.join(ROOT, f), encoding="utf-8").read()) for f in PY]
     files += [("static/" + f, open(os.path.join(ROOT, "static", f), encoding="utf-8").read()) for f in sorted(os.listdir(os.path.join(ROOT, "static")))
               if f.endswith(".css") or re.match(r"i18n-\w+\.js$", f)]
-    out = run(files)
+    out = run(files) + keys_check()
     print("\n".join(out + ["%d found in %d files" % (len(out), len(files))]))
     return 1 if out else 0
+
+
+def keys_check():
+    """Rule 9: key glyphs only in keys.js (and the usage guide's data, rewritten when shown), and keys.js's own test."""
+    import subprocess
+    out, st = [], os.path.join(ROOT, "static")
+    for f in sorted(os.listdir(st)):
+        if f == "keys.js" or not (f.endswith(".js") or f == "index.html"):
+            continue
+        for i, line in enumerate(open(os.path.join(st, f), encoding="utf-8"), 1):
+            code = line if f.startswith("i18n") or f.endswith(".html") else re.split(r"(?<![:\\])//", line)[0]
+            if re.search("[⌘⌥⇧⌃]", code):
+                out.append("static/%s:%d: a key written by hand: use KEY() from keys.js" % (f, i))
+    try:
+        r = subprocess.run(["node", os.path.join(ROOT, "tools", "keys_test.js")], capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            out.append("tools/keys_test.js failed: " + (r.stderr or r.stdout).strip()[-300:])
+    except FileNotFoundError:
+        out.append("tools/keys_test.js: node is not installed")
+    return out
 
 
 if __name__ == "__main__":

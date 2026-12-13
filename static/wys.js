@@ -657,15 +657,16 @@ const Wys = (() => {
   }
 
   // ---------- toolbar
-  const TOOLS = [["b", "<b>B</b>", "粗體 ⌘B"], ["i", "<i>I</i>", "斜體 ⌘I"], ["u", "<u>U</u>", "底線 ⌘U"], ["s", "<s>S</s>", "刪除線 ⇧⌘X"], null,
-    ["ul", "•", "項目清單"], ["dash", "–", "虛線清單"], ["ol", "1.", "編號清單"], ["check", "◯", "核取清單 ⇧⌘L"], null,
+  const TOOLS = [["b", "<b>B</b>", "粗體", "Mod+B"], ["i", "<i>I</i>", "斜體", "Mod+I"], ["u", "<u>U</u>", "底線", "Mod+U"], ["s", "<s>S</s>", "刪除線", "Mod+Shift+X"], null,
+    ["ul", "•", "項目清單"], ["dash", "–", "虛線清單"], ["ol", "1.", "編號清單"], ["check", "◯", "核取清單", "Mod+Shift+L"], null,
     ["table", "▦", "插入表格，在表格裡再按一次會多一欄"], ["attach", "📎", "圖片或附件"], null, ["outdent", "⇤", "減少縮排"], ["indent", "⇥", "增加縮排"]];   // properties: edited in the app's side card
   function bar(ed, onAttach) {
     const el = document.createElement("div");
     el.className = "wys-bar";
     el.innerHTML = '<select data-t="style" title="' + esc(T("文字樣式")) + '"><option value="">' + esc(T("樣式")) + '</option><option value="h1">' + esc(T("標題")) +
       '</option><option value="h2">' + esc(T("副標題")) + '</option><option value="h3">' + esc(T("小標題")) + '</option><option value="p">' + esc(T("內文")) + "</option></select>" +
-      TOOLS.map(t => !t ? '<span class="sep"></span>' : '<button type="button" data-t="' + t[0] + '" title="' + esc(T(t[2])) + '">' + T(t[1]) + "</button>").join("");
+      TOOLS.map(t => { if (!t) return '<span class="sep"></span>'; const label = T(t[2]), kbd = t[3] ? KEY(t[3]) : "";
+        return '<button type="button" data-t="' + t[0] + '" title="' + esc(kbd ? label + " " + kbd : label) + '" data-label="' + esc(label) + '" data-kbd="' + esc(kbd) + '">' + T(t[1]) + "</button>"; }).join("");   // label and key apart for note.js's menus
     el.addEventListener("mousedown", e => { if (e.target.closest("button")) e.preventDefault(); });
     el.addEventListener("click", e => {
       const b = e.target.closest("button");

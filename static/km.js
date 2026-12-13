@@ -438,7 +438,7 @@
     const bg = d && K.shown && K.shown.path && !core.classList.contains("home") ? K.shown : !K.home && K.cur && K.cur.path ? K.cur : null;
     NX.askCtx = bg ? { path: bg.path, title: bg.title, private: false } : null; leaveBox(d && K.shown); askAI(s); draw(); };
   const fill = s => { input.value = s; input.focus(); typed(); };
-  function emptyTyped() { const p = document.querySelector(".km-empty .km-core p"); if (p) p.textContent = draft() ? T0("知識庫還沒有頁面可以搜尋，按 ⌘ + Enter 問 AI。") : T0("知識庫還沒有頁面，先用 AI 整理一篇筆記。"); }
+  function emptyTyped() { const p = document.querySelector(".km-empty .km-core p"); if (p) p.textContent = draft() ? L("知識庫還沒有頁面可以搜尋，按 {0} 問 AI。", KEY("Mod+Enter")) : T0("知識庫還沒有頁面，先用 AI 整理一篇筆記。"); }
   async function act(p, tab) {
     if (p.gd) return NX.guide.act("pass", p.gd);   // a passage of the guide opens there, as a note's name opens the note
     if (p.fn) { p.fn(); return draw(); } if (p.act === "fill") return fill(p.arg); if (p.act === "chats") { NX.chat(); return showChats(); } if (p.act === "chat") { NX.chat(); return openChat(p.arg); }
