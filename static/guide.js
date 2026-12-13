@@ -22,14 +22,14 @@
   const onMap = () => !!(window.NX && NX.atMap && NX.atMap());
   const TITLE = () => T("使用說明");
 
-  // ---------- the words of the manual: [c:key] a control (指給你看), [p:id] another page
+  // ---------- the words of the manual: [c:key] a control (指給你看), [p:id] another page; its keys as this system writes them (keys.js)
   const cname = k => (G.m && G.m.controls[k]) || k, ptitle = id => (G.m && G.m.page[id] ? G.m.page[id].t : id);
   const chip = k => '<button type="button" class="gd-c" data-gc="' + esc(k) + '" title="' + esc(KL("指給你看「{0}」在哪裡", cname(k))) + '">' + esc(cname(k)) + "</button>";
   const plink = (id, hit) => '<button type="button" class="ph-link gd-p" data-gp="' + esc(id) + '"' + (hit ? ' data-hit="' + esc(hit) + '"' : "") + ">" + esc(ptitle(id)) + "</button>";
-  const inline = s => esc(s).replace(/\[c:(\w+)\]/g, (m, k) => G.m && G.m.controls[k] ? chip(k) : "").replace(/\[p:([\w-]+)\]/g, (m, id) => G.m && G.m.page[id] ? plink(id) : "")
+  const inline = s => esc(keysIn(s)).replace(/\[c:(\w+)\]/g, (m, k) => G.m && G.m.controls[k] ? chip(k) : "").replace(/\[p:([\w-]+)\]/g, (m, id) => G.m && G.m.page[id] ? plink(id) : "")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
   const Q = { en: ["“", "”"], ko: ["‘", "’"] }[LANG] || ["「", "」"];      // a name in running text, as each language quotes it
-  const plain = s => String(s).replace(/\[c:(\w+)\]/g, (m, k) => Q[0] + cname(k) + Q[1]).replace(/\[p:([\w-]+)\]/g, (m, id) => Q[0] + ptitle(id) + Q[1]);
+  const plain = s => keysIn(String(s)).replace(/\[c:(\w+)\]/g, (m, k) => Q[0] + cname(k) + Q[1]).replace(/\[p:([\w-]+)\]/g, (m, id) => Q[0] + ptitle(id) + Q[1]);
 
   // ================================================================== 1 the search box
   // The guide is found the way a Lumen page is (2026-12-12, the user: 「不要有下拉選單」, the same in every layout): wherever the map
@@ -252,6 +252,7 @@
   }
   // an answer from the guide in the conversation: [c:key] a control (指給你看), [p:id] a page of the guide, as in the guide itself
   function marks(html) {
+    html = keysIn(html);                // the manual is written with a Mac's keys: Ctrl on Windows (keys.js)
     if (!G.m) { manual().then(() => window.renderAI && $("#ai-conv") && renderAI()).catch(() => {}); return html.replace(/\[c:(\w+)\]/g, "$1").replace(/\[p:([\w-]+)\]/g, ""); }
     return html.replace(/\[c:(\w+)\]/g, (m, k) => G.m.controls[k] ? chip(k) : "").replace(/\[p:([\w-]+)\]/g, (m, id) => G.m.page[id] ? plink(id) : "");
   }

@@ -179,7 +179,7 @@
     const paste = { label: T("改成貼上文字"), primary: true, fn: () => textForm({ hint: T("在瀏覽器打開這個網頁，全選、複製，貼到輸入框；網址會記在筆記裡。"), title: r.title || "", source: url }, from) };
     const keep = { label: T("先儲存讀取到的部分"), fn: () => clip(url, from, true, true) };
     const retry = { label: T("再試一次"), primary: true, fn: () => clip(url, from, true) };
-    const pdf = { label: T("儲存成 PDF 再拖進來"), fn: () => { window.open(url, "_blank", "noopener"); msg(T("在瀏覽器按 ⌘P，選「儲存為 PDF」，再把 PDF 拖進這個視窗。")); } };
+    const pdf = { label: T("儲存成 PDF 再拖進來"), fn: () => { window.open(url, "_blank", "noopener"); msg(KL("在瀏覽器按 {0}，選「儲存為 PDF」，再把 PDF 拖進這個視窗。", KEY("Mod+P"))); } };
     const acts = { login: [browse, paste], paywall: r.partial ? [keep, paste] : [browse, paste], blocked: [browse, pdf, paste], script: [pdf, paste],
       thin: r.partial ? [keep, paste] : [pdf, paste], timeout: [browse, retry], offline: [retry], server: [browse, retry], gone: [browse], region: [browse],
       big: [browse], file: [browse], http: [browse, paste] }[code];
