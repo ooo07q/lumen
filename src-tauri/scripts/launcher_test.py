@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Launcher test for the packaged app (spec #2, seam 2). Stdlib only.
+
+  python3 src-tauri/scripts/launcher_test.py path/to/Lumen.app [--click-close] [--keep]
+
+It opens the app with a fresh app data folder and an empty vault, then checks from outside:
+  1. the server answers on the port the app saved in its data folder;
+  2. after the app is opened again, it uses the same port;
+  3. after the window is closed, no server or child process is left and the port is free.
+The first run downloads Python into the fresh data folder, so it needs the network.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+APP = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__)
+EXE = os.path.join(APP, "Contents", "MacOS", "Lumen")
+FIRST_START = 600                       # seconds: the first launch downloads Python
+START = 60
+
+
+RUNNING = []                            # the app opened last, quit if a check fails
+
+
+def fail(msg):
+    print("FAIL: " + msg)
+    for p in RUNNING:
+        if p.poll() is None:
+            p.terminate()                   # the app stops its server on SIGTERM
+            try:
+                p.wait(20)
+            except subprocess.TimeoutExpired:
+                p.kill()
+    sys.exit(1)
+
+
+def wait(cond, secs, what):
+    end = time.time() + secs
+    while time.time() < end:
+        v = cond()
+        if v:
+            return v
+        time.sleep(0.5)
+    fail("timed out waiting for " + what)
+
+
+def saved_port(data):
+    try:
+        return int(open(os.path.join(data, "port")).read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def answers(port):
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/" % port, timeout=2) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def listening(port):
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def descendants(pid):
+    """Every process below pid, read from ps (pid, ppid pairs)."""
+    rows = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True).stdout.split("\n")
+    kids = {}
+    for r in rows:
+        if r.strip():
+            p, pp = map(int, r.split())
+            kids.setdefault(pp, []).append(p)
+    out, todo = [], [pid]
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            out.append(k)
+            todo.append(k)
+    return out
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def front_app():
+    """The bundle id of the app in front (lsappinfo needs no permission)."""
+    asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout
+    return out.split('="')[-1].strip().strip('"') if '="' in out else None
+
+
+def give_focus_back(before):
+    """Lumen comes to the front when it opens; hand the front back to the app that had it."""
+    end = time.time() + 15
+    while time.time() < end:
+        now = front_app()
+        if now == "io.github.ooo07q.lumen" and before and before != now:
+            subprocess.run(["open", "-b", before])
+            return
+        time.sleep(0.1)
+
+
+def open_app(env, secs):
+    before = front_app()
+    p = subprocess.Popen([EXE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    RUNNING[:] = [p]
+    if "--click-close" not in sys.argv:
+        give_focus_back(before)
+    port = wait(lambda: saved_port(env["LUMEN_APP_DIR"]), secs, "the saved port")
+    wait(lambda: answers(port), secs, "the server on port %d" % port)
+    return p, port
+
+
+def close_window(p):
+    """With --click-close, click the window's close button (needs Accessibility for the terminal); else send
+    SIGTERM, which the app treats the same way. Returns True when the button was clicked."""
+    if "--click-close" in sys.argv:
+        r = subprocess.run(["osascript", "-e", 'tell application "System Events" to tell (first process whose unix id '
+                            'is %d) to click (first button of window 1 whose subrole is "AXCloseButton")' % p.pid],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return True
+        print("  (could not click the close button, sending SIGTERM: %s)" % r.stderr.strip())
+    p.terminate()
+    return False
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="lumen-launcher-")
+    data, vault = os.path.join(tmp, "data"), os.path.join(tmp, "vault")
+    os.makedirs(data)
+    os.makedirs(vault)
+    with open(os.path.join(data, "settings.json"), "w") as f:
+        json.dump({"vaults": [{"path": vault, "opened": time.time()}]}, f)
+    env = dict(os.environ, LUMEN_APP_DIR=data)
+    print("app data: " + data)
+
+    p, port = open_app(env, FIRST_START)
+    print("ok  1. the server answers on the saved port %d" % port)
+    if not os.path.isdir(os.path.join(data, "python")):
+        fail("Python was not downloaded into the app data folder")
+    print("ok     Python is in the app data folder")
+    kids = descendants(p.pid)
+    if not kids:
+        fail("no server process under the app")
+    close_window(p)
+    wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
+    wait(lambda: not any(alive(k) for k in kids), 10, "the server and its children to stop")
+    if listening(port):
+        fail("port %d still answers after the app quit" % port)
+
+    p, port2 = open_app(env, START)
+    if port2 != port:
+        fail("the second launch used port %d, not the saved %d" % (port2, port))
+    print("ok  2. the second launch uses the same port %d" % port2)
+    kids = descendants(p.pid)
+    clicked = close_window(p)
+    wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
+    left = [k for k in kids if alive(k)]
+    if left:
+        fail("still running after the window closed: %s" % left)
+    if listening(port):
+        fail("port %d still answers after the window closed" % port)
+    print("ok  3. %s: no server or child process left, port free" % ("window closed" if clicked else "SIGTERM"))
+    if "--keep" not in sys.argv:
+        subprocess.run(["mv", tmp, os.path.expanduser("~/.Trash/")], check=False)
+    print("PASS")
+
+
+if __name__ == "__main__":
+    main()

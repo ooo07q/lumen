@@ -7,3 +7,7 @@ __pycache__/
 static/prototypes/
 .obsidian/
 *.base
+/src-tauri/target/
+/src-tauri/staged/
+/src-tauri/binaries/
+/src-tauri/gen/
