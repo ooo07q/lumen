@@ -2,7 +2,7 @@
 """Jev (TypeSafe) judgments for ingest, lint and query.
 
 Jev answers fixed questions about one item at a time (a raw note, a mention, a new term, a phrase,
-an image, an alias, an essay); the rules in this file turn the answers into a decision. A clear
+an image, an alias); the rules in this file turn the answers into a decision. A clear
 answer (probability >= 0.8, or <= 0.2) decides; the band between is printed as "check", for Claude
 to read the text and decide. Jev is paid per input token (~$0.04 per million), so calls are cheap.
 
@@ -10,7 +10,7 @@ to read the text and decide. Jev is paid per input token (~$0.04 per million), s
                                            -> tools/triage.json
   python3 tools/jev.py prep FILE           ingest step 2 in one run: map, images, hits, terms, phrases, skim
   python3 tools/jev.py check-source TITLE  a source page against its raw note (missing main points, unbacked
-                                           bullets), then which essays in raw/essays/ draw on it
+                                           bullets)
   python3 tools/jev.py lint [--all]        lint's Jev checks in one run: aliases, links (applied), contradictions,
                                            not_aliases phrases across raw/
   python3 tools/jev.py hits FILE           check outline --hits matches against their context
@@ -19,7 +19,6 @@ to read the text and decide. Jev is paid per input token (~$0.04 per million), s
   python3 tools/jev.py images FILE         undecided web images: download or keep the URL (-> --skip list)
   python3 tools/jev.py aliases [PAGE ...] [--all]  aliases against CLAUDE.md §2 (default: every entity and
                                            concept); asks only new or changed ones (tools/aliases.json)
-  python3 tools/jev.py essays SOURCE       which essays in raw/essays/ draw on, or are confirmed by, a source page
   python3 tools/jev.py skim FILE [--lines A-B]  outline --skim with Jev picking the central paragraphs and sentences
   python3 tools/jev.py contradictions     source pages that link the same topic and conflict about it (new or
                                            changed pairs; answers kept in tools/contradictions.json)
@@ -55,7 +54,6 @@ API_URL = "https://api.typesafe.ai/v1/systemone"
 MODEL = "jev-latest"
 KEY_FILE = os.path.expanduser("~/.config/typesafe/api_key")
 TRIAGE = os.path.join(wiki.DATA, "triage.json")
-ESSAYS = os.path.join(wiki.RAW, "essays")
 ALIASES = os.path.join(wiki.DATA, "aliases.json")
 ALIASES_USE = os.path.join(wiki.DATA, "aliases_use.json")
 YES, NO = 0.8, 0.2          # clear yes / clear no; between = "check" (conservative: more items go to "check")
@@ -186,9 +184,8 @@ def contexts(text, rx, n=3):
 
 
 def name_rx(t, case_sensitive=False):
-    """A wiki name in folded text: Chinese as is, Latin as a whole word across line breaks."""
-    core = re.escape(t) if wiki.CJK_RUN.search(t) else \
-        r"(?<![\w])" + re.escape(t).replace(r"\ ", r"[\s+]+") + r"(?![\w])"
+    """A wiki name in folded text: Chinese as is, Japanese and Korean by wiki.name_edges, Latin as a whole word across line breaks."""
+    core = wiki.name_core(t)
     return re.compile(core if case_sensitive else "(?i:" + core + ")")
 
 
@@ -255,30 +252,10 @@ def triage_units(pages):
     for r in wiki.raw_files():
         if r.endswith(".md") and os.path.normpath(r) not in done:
             unit = wiki.unit_of(r)
-            full = os.path.abspath(os.path.join(wiki.VAULT, r))
-            if private(r) or full.startswith(ESSAYS + os.sep):   # essays aren't sources to ingest; the journal never goes to Jev
+            if private(r):   # the journal never goes to Jev
                 continue
             units[unit].append(r)
     return units
-
-
-def essay_sources():
-    """{raw note or book folder: [essays whose `source:` lists it]}, from raw/essays/ (subfolders too)."""
-    cited = defaultdict(list)
-    for r, ds, fs in os.walk(ESSAYS):
-        for f in fs:
-            if not f.endswith(".md") or f.startswith("."):
-                continue
-            fm, _, _ = wiki.parse_frontmatter(open(os.path.join(r, f), encoding="utf-8").read())
-            for v in fm.get("source") or []:
-                m = re.match(r"\[\[(raw/[^\]|#]+)", str(v).strip())
-                if not m:
-                    continue                    # a URL: no raw note to point at
-                rel = os.path.normpath(m.group(1))
-                if not rel.endswith(".md") and os.path.isfile(os.path.join(wiki.VAULT, rel + ".md")):
-                    rel += ".md"
-                cited[rel].append(f[:-3])
-    return cited
 
 
 def triage_state(unit, files, pages):
@@ -374,27 +351,12 @@ def cmd_triage(args):
             del old[u]
     with open(TRIAGE, "w", encoding="utf-8") as f:
         json.dump(old, f, ensure_ascii=False, indent=1, sort_keys=True)
-    # a note one of the human's essays draws on ranks higher (+3): until it is ingested, the essay's
-    # wiki pages can cite only the essay, not the speakers or authors themselves
-    by_unit = defaultdict(set)
-    for rel, essays in essay_sources().items():
-        for u, fs in units.items():
-            if rel == u or rel in fs:
-                by_unit[u].update(essays)
-    for u, v in old.items():                   # saved, so `wiki.py status` ranks the same way
-        if u in by_unit:
-            v["essays"] = sorted(by_unit[u])
-        else:
-            v.pop("essays", None)
-    with open(TRIAGE, "w", encoding="utf-8") as f:
-        json.dump(old, f, ensure_ascii=False, indent=1, sort_keys=True)
-    prio = lambda u, v: v["priority"] + (3 if v.get("essays") and v["priority"] else 0)
+    prio = lambda u, v: v["priority"]
     rows = sorted(old.items(), key=lambda x: (x[1]["decision"] not in ("ingest", "continue a work"), -prio(*x), x[0]))
     print("\n%-18s %4s %3s %3s  %s" % ("decision", "prio", "rel", "sub", "unit"))
     for u, v in rows:
         print("%-18s %4d %3d %3d  %s%s%s" % (v["decision"], prio(u, v), v["relevance"],
-              v["substance"], u, "  (%d notes)" % v["files"] if v["files"] > 1 else "",
-              "  ← essay " + "、".join("〈%s〉" % e for e in sorted(by_unit[u])) if u in by_unit else ""))
+              v["substance"], u, "  (%d notes)" % v["files"] if v["files"] > 1 else ""))
     print("\n" + ", ".join("%s %d" % kv for kv in Counter(v["decision"] for v in old.values()).most_common()))
 
 
@@ -851,53 +813,6 @@ def cmd_aliases(args):
         print("\nentity Chinese names found in no note (remove unless it is the subject's own name):")
         for name, al in unsourced:
             print("  %-34s %s" % (name[:34], al))
-
-
-# ------------------------------------------------------------- essays
-
-ESSAY_Q = {
-    "draws_on": N("Does the essay in `essay` use the work described in `source`: quote it, retell its argument, "
-                  "facts or stories, or build on its author's ideas from this work?",
-                  "The essay uses this work, named or not: its examples, figures, quotations or line of argument "
-                  "appear in the essay.",
-                  "The essay doesn't use this work; at most it shares a topic or names the author for something else."),
-    "confirms": N("Does `source` back a specific claim the essay makes, even if the essay doesn't cite it?",
-                  "A particular fact, figure, event or argument stated in `essay` is reported or argued for in "
-                  "`source`.",
-                  "Nothing specific in the essay is backed by the source; they share a topic at most."),
-}
-
-
-def cmd_essays(args):
-    src = next((p for p in wiki.load_pages() if p.type == "source" and p.name.lower() == args.source.lower()), None)
-    if not src:
-        sys.exit("jev: no source page titled %r" % args.source)
-    sp = str(src.fm.get("source_path", "")).strip()
-    brief = re.split(r"\n## (?:Notable|Connections)", src.body)[0]
-    source = {"title": src.name, "author": str(src.fm.get("author", "")), "summary": str(src.fm.get("summary", "")),
-              "notes": re.sub(r"\s+", " ", brief)[:6000]}
-    essays = []
-    found = sorted(os.path.relpath(os.path.join(r, f), ESSAYS) for r, ds, fs in os.walk(ESSAYS)
-                   for f in fs if f.endswith(".md") and not f.startswith("."))   # subfolders too (raw/essays/<subfolder>/)
-    for fn in found:
-        if fn.endswith(".md"):
-            text = read(os.path.join(ESSAYS, fn))
-            fm, _, _ = wiki.parse_frontmatter(text)
-            listed = " ".join(map(str, fm.get("source") or []))
-            if sp and os.path.splitext(sp)[0] in listed and not args.all:
-                continue                    # already linked
-            essays.append((os.path.basename(fn)[:-3], flat(text)[:20000]))
-    res = ask_all(essays, lambda e: ({"source": source, "essay": {"title": e[0], "text": e[1]}}, ESSAY_Q))
-    print("%s: %d essays checked%s\n" % (src.name, len(essays), "" if args.all else " (already linked ones skipped)"))
-    for (title, _), a in sorted(res, key=lambda x: -(max(noul(x[1], "draws_on"), noul(x[1], "confirms")) if x[1] else 0)):
-        if not a:
-            continue
-        d, c = noul(a, "draws_on"), noul(a, "confirms")
-        # draws_on separates cleanly (~0.95 vs ~0.1); confirms runs high on shared topics, so it only flags
-        verdict = "add to source:" if d >= YES else "check" if max(d, c) > NO else None
-        if verdict:
-            print("  %-15s draws_on %.2f  confirms %.2f  %s" % (verdict, d, c, title))
-    print("\n(\"check\": add only if you find the essay's sentence the source backs; \"add\": confirm the part it draws on)")
 
 
 # -------------------------------------------------------------- links
@@ -1674,27 +1589,6 @@ def cmd_check_source(args):
         for b, a in unsure:
             on = " (on [[%s]])" % where[b] if b in where else ""
             print("  %.2f%s  %s" % (noul(a, "supported"), on, b[:160]))
-    if not os.path.abspath(full).startswith(ESSAYS + os.sep):     # an essay is not a source of other essays
-        section("essays that draw on this source (Ingest step 5)", cmd_essays, argparse.Namespace(source=p.name, all=False))
-        return
-    todo = essay_pending(sp, list(pages.values()))
-    print("\nthis essay's sources not ingested yet (ingest them next, so pages can cite them directly):")
-    print("\n".join("  " + t for t in todo) if todo else "  none")
-
-
-def essay_pending(rel, pages=None):
-    """The raw notes an essay's `source:` lists that no source page covers yet."""
-    done = wiki.processed_paths(pages or wiki.load_pages())
-    fm, _, _ = wiki.parse_frontmatter(read(rel))
-    todo = []
-    for v in fm.get("source") or []:
-        m = re.match(r"\[\[(raw/[^\]|#]+)", str(v).strip())
-        if m:
-            r = os.path.normpath(m.group(1))
-            r = r + ".md" if os.path.isfile(os.path.join(wiki.VAULT, r + ".md")) else r
-            if r not in done:
-                todo.append(r)
-    return todo
 
 
 # ---------------------------------------------------------- prep, lint
@@ -1759,12 +1653,6 @@ def cmd_prep(args):
     rel = os.path.relpath(path, wiki.VAULT)
     total = wiki.est_tokens(read(path))
     ns = argparse.Namespace
-    if os.path.abspath(path).startswith(ESSAYS + os.sep):
-        todo = essay_pending(rel)
-        if todo:                                # Ingest step 1: these first, then the essay
-            print("!! an essay whose sources aren't ingested yet: ingest these first, then the essay,\n"
-                  "   so its pages can cite the sources themselves, not only the essay:")
-            print("\n".join("   " + t for t in todo))
     part = getattr(args, "lines", None)                  # one part of a long note (a chapter): map and skim of it
     items = [("map (wiki.py outline)", wiki.cmd_outline, ns(file=rel, hits=False, skim=False, lines=part))]
     if wiki.scan_images(read(path)):
@@ -1920,9 +1808,6 @@ def main():
     al.add_argument("pages", nargs="*")
     al.add_argument("--all", action="store_true", help="list every flagged alias, not only new or changed ones")
     al.add_argument("--redo", action="store_true", help="ask again about every alias")
-    e = sub.add_parser("essays")
-    e.add_argument("source", help="title of a source page")
-    e.add_argument("--all", action="store_true", help="also essays that already link it (to test the questions)")
     sk = sub.add_parser("skim")
     sk.add_argument("file")
     sk.add_argument("--lines", help="A-B: only these lines")
@@ -1950,7 +1835,7 @@ def main():
     qu.add_argument("--bm25", type=int, default=5, help="BM25 results for the question's keywords (0: none)")
     args = ap.parse_args()
     cmds = {"triage": cmd_triage, "hits": cmd_hits, "terms": cmd_terms, "phrases": cmd_phrases,
-            "images": cmd_images, "aliases": cmd_aliases, "essays": cmd_essays, "query": cmd_query,
+            "images": cmd_images, "aliases": cmd_aliases, "query": cmd_query,
             "links": cmd_links, "contradictions": cmd_contradictions, "skim": cmd_skim,
             "check-source": cmd_check_source, "prep": cmd_prep, "lint": cmd_lint}
     if args.cmd not in cmds:
