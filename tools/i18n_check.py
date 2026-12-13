@@ -14,6 +14,30 @@ for r in re.findall(r'\[((?:"(?:[^"\\]|\\.)*",\s*){3}"(?:[^"\\]|\\.)*")\]', read
 STR = r'("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')'
 val = lambda lit: json.loads(lit) if lit[0] == '"' else json.loads('"' + lit[1:-1].replace("\\'", "'").replace('"', '\\"') + '"')
 want = {}
+def first_arg(t, i):
+    """The first argument of a call whose text starts at i: up to the first comma or closing bracket at its own depth."""
+    d, j = 0, i
+    while j < len(t):
+        c = t[j]
+        if c in "\"'`":
+            q, j = c, j + 1
+            while j < len(t) and t[j] != q:
+                j += 2 if t[j] == "\\" else 1
+        elif c in "([{":
+            d += 1
+        elif c in ")]}":
+            if not d:
+                break
+            d -= 1
+        elif c == "," and not d:
+            break
+        j += 1
+    return t[i:j]
+def choices(arg):
+    """The string literals that are answers of a ternary at the argument's own depth (right after ? or :)."""
+    if "?" not in arg:
+        return []
+    return [val(m.group(1)) for m in re.finditer(r"[?:]\s*" + STR + r"\s*(?=[:),]|$)", arg)]
 files = sorted(f for f in os.listdir(HERE) if f.endswith(".js") and not f.startswith("i18n"))
 for f in files:
     t = read(f)
@@ -21,6 +45,11 @@ for f in files:
         s = val(m.group(1))
         if re.search("[一-鿿]", s):
             want.setdefault(s, f)
+    # a choice inside the call, T(a ? "…" : "…"): each answer of the ternary is a string to translate too
+    for m in re.finditer(r"(?<![\w$.])(?:T|KL|L|TT|T0)\((?=[^\"'])", t):
+        for s in choices(first_arg(t, m.end())):
+            if re.search("[一-鿿]", s):
+                want.setdefault(s, f)
 html = read("index.html")
 for s in re.findall(r'(?:title|placeholder|aria-label)="([^"]*[一-鿿][^"]*)"', html) + [t.strip() for t in re.findall(r">([^<>]*[一-鿿][^<>]*)<", html)]:
     want.setdefault(s, "index.html")
