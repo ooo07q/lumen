@@ -11,7 +11,8 @@
     python3 tools/wiki.py outline FILE      reading mode + map of a PDF-converted note (--hits: wiki topics, new terms; --skim)
     python3 tools/wiki.py phrases [FILE]    page names mostly used inside one phrase (candidates for not_aliases)
     python3 tools/wiki.py cite FILE --source "Title"   add a source's facts to existing pages (blocks headed '=== Page | Section')
-    python3 tools/wiki.py essay-source ESSAY --source "Title"   an essay draws on a source: its source: list and wiki page
+    python3 tools/wiki.py tidy-sources [PAGE…|--all] [--dry-run]   one '- [[Title]]' per line in each page's ## Sources
+    python3 tools/wiki.py sync-sources [PAGE…|--all] [--dry-run]   sources: and ## Sources list the same source pages
 """
 import argparse
 import json
@@ -50,27 +51,12 @@ def write_whole(path, text):
     os.replace(tmp, path)
 
 
-def _journal():
-    """The daily-notes folder (Obsidian's setting, else <notes>/journal/). Never sent to Jev."""
-    try:
-        folder = json.load(open(os.path.join(VAULT, ".obsidian", "daily-notes.json"), encoding="utf-8")).get("folder")
-    except (OSError, ValueError, AttributeError):
-        folder = None
-    if folder and folder.strip("/ "):
-        return os.path.normpath(os.path.join(VAULT, folder.strip("/ ")))
-    return os.path.join(RAW, "journal")
-
-
-JOURNAL = _journal()
-JOURNAL_REL = os.path.relpath(JOURNAL, VAULT)
-
-
 def in_journal(rel):
-    """In the daily-notes folder: the only place the journal page's switches (Jev / Claude / ChatGPT) are about."""
+    """In the journal folder: the only place the journal page's switches (Jev / Claude / ChatGPT) are about."""
     return os.path.normpath(rel).startswith(JOURNAL_REL + os.sep)
 
 
-# ---- What is never sent to an AI, besides the daily-notes folder. Everyone names their folders their own way, so in a
+# ---- What is never sent to an AI, besides the journal folder. Everyone names their folders their own way, so in a
 # vault that isn't laid out in raw/ Lumen looks for what reads like a journal (here, no AI): a folder called one, a folder
 # whose notes are mostly named after dates, a single note named or tagged so. Those are closed until the user says
 # otherwise, and the user can close any other folder. The answers are the app's data (private.json), never the vault's.
@@ -100,6 +86,51 @@ def private_choices():
     return {k: v for k, v in d.items() if isinstance(v, bool)} if isinstance(d, dict) else {}
 
 
+def _journal():
+    """The journal folder: <notes>/journal/, made with the first journal note. A folder that only looks like a journal
+    (named so, or its notes named after dates) is not taken for it: Lumen asks first, in 「這些看起來是日記」 (private
+    folders below; the user, 2026-12-12). Never sent to Jev."""
+    return os.path.join(RAW, "journal")
+
+
+JOURNAL = _journal()
+JOURNAL_REL = os.path.relpath(JOURNAL, VAULT)
+DAYS = {"zh": ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"],
+        "zhs": ["週一", "週二", "週三", "週四", "週五", "週六", "週日"],
+        "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        "ens": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]}
+_NAME = re.compile(r"^((?:19|20)\d\d)([-_. ]?|年)(\d\d?)([-_. ]?|月)(\d\d?)(日?)(.*)$")
+
+
+def journal_name(t):
+    """Today's journal note (vault-relative), named the way the journal's notes already are: the commonest
+    shape among them (separators, a weekday after the date, year or month subfolders), else YYYY-MM-DD.md."""
+    shapes = Counter()
+    for root, dirs, files in os.walk(JOURNAL):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        sub = os.path.relpath(root, JOURNAL)
+        for f in files:
+            m = _NAME.match(f[:-3]) if f.endswith(".md") else None
+            if not m:
+                continue
+            y, mo = m.group(1), m.group(3)
+            folders = tuple("" if sub == "." else
+                            [c.replace(y, "{Y}").replace(mo.zfill(2), "{M}") for c in sub.split(os.sep)])
+            if any(re.search(r"\d", c) for c in folders):
+                folders = ()                                   # folders named some other way: today's note goes on top
+            rest = m.group(7)
+            day = next((k for k, v in DAYS.items() for w in v if rest.strip(" ,-_()（）").lower() == w.lower()), None)
+            gap = rest[:len(rest) - len(rest.lstrip(" ,-_(（"))] if day else ""
+            shapes[(folders, m.group(2), len(mo) == 2, m.group(4), len(m.group(5)) == 2, m.group(6), gap, day)] += 1
+    folders, s1, mm, s2, dd, ri, gap, day = shapes.most_common(1)[0][0] if shapes else ((), "-", True, "-", True, "", "", None)
+    name = "%04d%s%s%s%s%s" % (t.tm_year, s1, "%02d" % t.tm_mon if mm else t.tm_mon, s2, "%02d" % t.tm_mday if dd else t.tm_mday, ri)
+    if day:
+        name += gap + DAYS[day][t.tm_wday]
+        name += {"(": ")", "（": "）"}.get(gap.strip()[-1:], "")
+    sub = [c.replace("{Y}", "%04d" % t.tm_year).replace("{M}", "%02d" % t.tm_mon) for c in folders]
+    return os.path.relpath(os.path.join(JOURNAL, *sub, name + ".md"), VAULT)
+
+
 def private_found():
     """{folder: (why, how many notes)} of the folders that read like a journal, the outermost ones; kept for 5 s."""
     if RAW != VAULT:
@@ -123,7 +154,7 @@ def private_found():
         if d == JOURNAL_REL or in_journal(d) or any(d.startswith(o + os.sep) for o in out):
             continue
         why = "name" if _diary_word(os.path.basename(d)) else "dates" if count[d] >= 3 and dated[d] >= .6 * count[d] and sum(own[d]) >= .6 * len(own[d]) else ""
-        # a folder that holds the daily-notes folder is closed by that one, not as a whole
+        # a folder that holds the journal folder is closed by that one, not as a whole
         if why and not (JOURNAL_REL + os.sep).startswith(d + os.sep):
             out[d] = (why, count[d])
     _PRIVATE.update(t=now, v=out)
@@ -160,9 +191,19 @@ def private(path):
     """Never sent to an AI: the daily notes, and what the paragraph above says. The innermost folder decides; between a
     folder and its inside, what the user answered goes before what Lumen found."""
     rel = os.path.normpath(os.path.relpath(os.path.join(VAULT, path), VAULT))
-    if in_journal(rel):
-        return True
+    return _private(rel, private_choices_cached(), private_found())
+
+
+def private_all(rels):
+    """private() for each path of a list raw_files() gave (already relative to the vault and normal): the answers and
+    the found folders are read once for the whole list, not once per note (the note list of a large vault)."""
     ch, found = private_choices_cached(), private_found()
+    return [_private(rel, ch, found) for rel in rels]
+
+
+def _private(rel, ch, found):
+    if rel.startswith(JOURNAL_REL + os.sep):          # in_journal(rel); rel is normal here
+        return True
     d = rel
     while d:
         if d in ch:
@@ -371,12 +412,14 @@ def raw_files():
         return out
     for root, dirs, files in os.walk(RAW):
         dirs[:] = [d for d in dirs if not skip_dir(root, d)]
+        top = RAW == VAULT and os.path.abspath(root) == VAULT
+        here = os.path.relpath(root, VAULT)            # worked out once per folder, not once per file
         for fn in sorted(files):
             if fn in IGNORED_RAW or fn.startswith(".") or fn == "README.md":
                 continue
-            if RAW == VAULT and os.path.abspath(root) == VAULT and (fn in NOT_NOTE_FILES or not fn.endswith(".md")):
+            if top and (fn in NOT_NOTE_FILES or not fn.endswith(".md")):
                 continue
-            out.append(os.path.relpath(os.path.join(root, fn), VAULT))
+            out.append(fn if here == "." else os.path.join(here, fn))
     return out
 
 
@@ -392,11 +435,40 @@ def all_vault_names():
             if fn.endswith(".md"):
                 names.add(fn[:-3].lower())
                 names.add(rel[:-3].lower())
-    return names
+    return names | {zh(n) for n in names}          # [[知识的假象]] finds the note 知識的假象 (link targets are folded where they are looked up)
+
+
+class Names(dict):
+    """name.lower() -> what it names. A name written in the other Chinese script finds it too ([[工作记忆]] finds the
+    page called 工作記憶, [[對話]] the note 对话): looked up as written first, then folded by zh(). Keys stay as written."""
+    def __init__(self):
+        super().__init__()
+        self.z = {}
+
+    def __setitem__(self, k, v):
+        dict.__setitem__(self, k, v)
+        self.z.setdefault(zh(k), v)
+
+    def setdefault(self, k, v=None):
+        if not dict.__contains__(self, k):
+            self[k] = v
+        return dict.__getitem__(self, k)
+
+    def __missing__(self, k):
+        z = zh(k) if isinstance(k, str) else k
+        if z in self.z:
+            return self.z[z]
+        raise KeyError(k)
+
+    def __contains__(self, k):
+        return dict.__contains__(self, k) or (isinstance(k, str) and zh(k) in self.z)
+
+    def get(self, k, d=None):
+        return self[k] if k in self else d
 
 
 def resolver(pages):
-    m = {}
+    m = Names()
     for p in pages:
         m[p.name.lower()] = p
         for a in p.aliases:
@@ -422,21 +494,27 @@ def processed_paths(pages):
     return done
 
 
+PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".heic", ".tif", ".tiff"}
+
+
 def attachment_folder():
-    """Where attachments go: Obsidian's "attachment folder" setting when it names a folder inside the notes, else
-    <notes>/Attachments/ (<notes>/assets/ in the raw/ layout or where a vault already has one). PDFs are looked
-    for in every attachment folder."""
-    try:
-        f = json.load(open(os.path.join(VAULT, ".obsidian", "app.json"), encoding="utf-8")).get("attachmentFolderPath")
-    except (OSError, ValueError, AttributeError):
-        f = None
-    if isinstance(f, str) and f and not f.startswith(".") and f.strip("/ "):
-        full = os.path.normpath(os.path.join(VAULT, f.strip("/ ")))
-        if full == RAW or full.startswith(RAW + os.sep):
-            return full
+    """Where attachments go: <notes>/assets/ in the raw/ layout or where a vault already has one, else
+    <notes>/Attachments/ when it exists, else the folder that already holds the pictures put into notes (no notes
+    in it, mostly pictures, the most of them), else <notes>/Attachments/. PDFs are looked for in every attachment folder."""
     if RAW != VAULT or os.path.isdir(os.path.join(RAW, "assets")):   # the raw/ layout, or a vault already using assets/
         return os.path.join(RAW, "assets")
-    return os.path.join(RAW, "Attachments")
+    own = os.path.join(RAW, "Attachments")
+    if os.path.isdir(own):
+        return own
+    best, most = own, 0
+    for root, dirs, files in os.walk(RAW):
+        top = os.path.abspath(root) == VAULT
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (top and d in NOT_NOTES))
+        files = [f for f in files if not f.startswith(".")]
+        pics = sum(os.path.splitext(f)[1].lower() in PICTURES for f in files)
+        if not top and pics > most and pics * 2 >= len(files) and not any(f.endswith(".md") for f in files):
+            best, most = root, pics
+    return os.path.normpath(best)
 
 
 ATTACH = attachment_folder()
@@ -445,21 +523,43 @@ PDF_DIRS = [d for d in ATTACH_DIRS if not any(d.startswith(o + os.sep) for o in 
 PDF2RAW_SKIPPED = os.path.join(DATA, ".pdf2raw_skipped.json")
 
 
-def waiting_pdfs():
-    """PDFs under raw/assets/ that no raw note points to (frontmatter `pdf:`), split into
-    (to convert, could not convert)."""
-    done = set()
+_PDF_LINKS = {}   # a note's full path → (its mtime, the PDF its frontmatter `pdf:` names, or None)
+
+
+def pdf_links():
+    """{normalized PDF path: the raw note made from it} (frontmatter `pdf: "[[path]]"`). A note is read again only when
+    it changed: opening the attachments, or a PDF, no longer reads the head of every note each time."""
+    out, seen = {}, set()
     for root, dirs, files in os.walk(RAW):
         dirs[:] = [d for d in dirs if not skip_dir(root, d)]
         for fn in files:
-            if fn.endswith(".md"):
+            if not fn.endswith(".md"):
+                continue
+            full = os.path.join(root, fn)
+            try:
+                mt = os.stat(full).st_mtime_ns
+            except OSError:
+                continue
+            seen.add(full)
+            c = _PDF_LINKS.get(full)
+            if not c or c[0] != mt:
                 try:
-                    head = open(os.path.join(root, fn), encoding="utf-8", errors="ignore").read(4000)
+                    head = open(full, encoding="utf-8", errors="ignore").read(4000)
                 except OSError:
                     continue
                 m = re.search(r'^pdf:\s*"?\[\[([^\]|]+)', head, re.M)
-                if m:
-                    done.add(os.path.normpath(m.group(1).strip()))
+                c = _PDF_LINKS[full] = (mt, os.path.normpath(m.group(1).strip()) if m else None)
+            if c[1]:
+                out.setdefault(c[1], os.path.relpath(full, VAULT))
+    for k in [k for k in _PDF_LINKS if k not in seen]:
+        _PDF_LINKS.pop(k, None)
+    return out
+
+
+def waiting_pdfs():
+    """PDFs under raw/assets/ that no raw note points to (frontmatter `pdf:`), split into
+    (to convert, could not convert)."""
+    done = set(pdf_links())
     try:
         skipped = json.load(open(PDF2RAW_SKIPPED, encoding="utf-8"))
     except (OSError, ValueError):
@@ -598,14 +698,18 @@ def skim(lines, segs, library):
 
 
 T2S_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "t2s_chars.json")
+TERMS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zh_terms.json")
 _T2S = None
+_TERMS = None
 
 
 def zh(s):
-    """Fold Traditional Chinese characters to Simplified, so 工作記憶 and 工作记忆 match.
+    """Fold Traditional Chinese characters to Simplified, so 工作記憶 and 工作记忆 match, then mainland wording to
+    Taiwan wording (zh_terms), so 信息 and 資訊, 軟件 and 軟體 match too.
     Only for matching (search, outline --hits, lint); pages stay as written. Traditional → Simplified
     is many-to-one (發, 髮 → 发), so a per-character table is exact; the other way would need guessing.
-    tools/t2s_chars.json was made once with OpenCC."""
+    tools/t2s_chars.json was made once with OpenCC; tools/zh_terms.json from OpenCC's Taiwan lists, checked by Jev.
+    A word and its other form are the same length, so every character keeps its place."""
     global _T2S, _SIMP
     if _T2S is None:
         try:
@@ -614,7 +718,47 @@ def zh(s):
             _T2S, _SIMP = str.maketrans(data["t2s"]), set(data["simplified_only"])
         except (OSError, ValueError, KeyError):
             _T2S, _SIMP = {}, set()
-    return s.translate(_T2S)
+    s = s.translate(_T2S)
+    rx, table = _terms()
+    return rx.sub(lambda m: table[m.group()], s) if rx else s
+
+
+def _terms():
+    """(pattern, {word: Taiwan form}) from tools/zh_terms.json; the longest word at a place wins (電視頻道 stays)."""
+    global _TERMS
+    if _TERMS is None:
+        try:
+            with open(TERMS_PATH, encoding="utf-8") as f:
+                data = json.load(f)
+            table = {k: v for k, v in data["fold"].items() if len(k) == len(v)}
+            table.update((k, k) for k in data.get("keep", []))
+        except (OSError, ValueError, KeyError, AttributeError):
+            table = {}
+        _TERMS = (re.compile(_trie(table)), table) if table else (None, {})
+    return _TERMS
+
+
+def zh_tables_time():
+    """When zh()'s tables last changed: a table folded before that (zh_keywords.json) is made again."""
+    return max((os.path.getmtime(p) for p in (T2S_PATH, TERMS_PATH) if os.path.exists(p)), default=0)
+
+
+def _trie(words):
+    """One pattern for many words, as a tree of their characters, so matching costs about one look per character."""
+    tree = {}
+    for w in words:
+        t = tree
+        for c in w:
+            t = t.setdefault(c, {})
+        t[""] = True
+    def walk(t):
+        end, kids = "" in t, sorted(k for k in t if k)
+        alts = [re.escape(k) + walk(t[k]) for k in kids]
+        if not alts:
+            return ""
+        one = alts[0] if len(alts) == 1 else "(?:" + "|".join(alts) + ")"
+        return "(?:%s)?" % one if end else one
+    return walk(tree)
 
 
 _SIMP = set()
@@ -626,9 +770,81 @@ def traditional_name(s):
     return bool(CJK_RUN.search(s)) and not any(c in _SIMP for c in s)
 
 
+WORDFREQ_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wordfreq")
+COMMON_ZIPF = 3.5   # a word written about 3 times or more per million words (wordfreq's Zipf scale) is a common word
+_FREQ = {}
+
+
+def word_freq(lang):
+    """{word: Zipf frequency} from tools/wordfreq/<lang>.txt (wordfreq's lists, en, zh, ja, ko; NOTICE.md there), with
+    the words of plain_too() as common. Chinese and Japanese words are kept folded by zh(), as names are matched."""
+    if lang not in _FREQ:
+        out, z = {}, 0.0
+        try:
+            with open(os.path.join(WORDFREQ_DIR, lang + ".txt"), encoding="utf-8") as f:
+                for line in f:
+                    line = line.rstrip("\n")
+                    if line.startswith("# "):
+                        z = float(line[2:])
+                    elif line:
+                        out.setdefault(zh(line) if lang in ("zh", "ja") else line, z)
+        except (OSError, ValueError):
+            out = {}
+        if out:
+            for w in plain_too():
+                k = zh(w) if lang in ("zh", "ja") else w
+                if word_lang(w) == lang:
+                    out[k] = max(out.get(k, 0), COMMON_ZIPF)
+        _FREQ[lang] = out
+    return _FREQ[lang]
+
+
+def plain_too():
+    """Ordinary words the lists miss or rank too rare ("moonshot", "supercell"): tools/wordfreq/plain.txt, Lumen's own."""
+    try:
+        with open(os.path.join(WORDFREQ_DIR, "plain.txt"), encoding="utf-8") as f:
+            return [w.strip().lower() for w in f if w.strip() and not w.startswith("#")]
+    except OSError:
+        return []
+
+
+def word_lang(t):
+    """Which word list a word belongs to, by its letters: "ja" (kana), "ko" (Hangul), "zh" (Chinese characters), "en"."""
+    return "ja" if KANA_RUN.search(t) else "ko" if HANGUL_RUN.search(t) else "zh" if CJK_RUN.search(t) else "en"
+
+
+def common_word(t):
+    """Could the name t also be a common word, by how often people write it (wordfreq, the same test in every
+    language; 2026-12-10, the user's choice)? Latin names: each of their words is common ("apple", "meta", "physical
+    intelligence"; not "nvidia" or "jensen huang"). Chinese: the whole name, in Simplified characters (理想, 小米);
+    Japanese and Korean: the whole name (ライオン, 현대). A name with characters of no list (Chinese only, without
+    kana, is looked up in the Chinese and Japanese lists): not common."""
+    if KANA_RUN.search(t):
+        langs = ("ja",)
+    elif HANGUL_RUN.search(t):
+        langs = ("ko",)
+    elif CJK_RUN.search(t):
+        langs = ("zh", "ja")
+    else:
+        ws = [w for w in re.split(r"[\s.\-']+", t.lower()) if w]
+        tab = word_freq("en")
+        return bool(tab) and all(len(w) < 3 or not w.isalpha() or tab.get(w, 0) >= COMMON_ZIPF for w in ws)
+    key = zh(t)
+    return any(word_freq(l).get(key, 0) >= COMMON_ZIPF for l in langs)
+
+
+def any_case(t):
+    """An entity name that may match in any case (2026-12-09, the user's choice: "nvidia", "jensen huang"): it is
+    not a common word (common_word), so "nvidia" or "jensen huang" counts, but "apple", "meta" or "physical
+    intelligence" written in lowercase stays ordinary words. Without the word lists: case-sensitive."""
+    return bool(word_freq("en")) and not common_word(t)
+
+
 def wiki_terms(exclude=()):
     """{term: (page name, case-sensitive)} from entity and concept titles and aliases, Chinese folded by zh().
-    Entity names must match case-sensitively, so the company "Apple" doesn't match "apple"."""
+    Entity names match case-sensitively, so the company "Apple" doesn't match "apple", unless any_case() lets
+    them ("nvidia" is Nvidia). Entity names that are also common words (common_word: 理想, ライオン) still match
+    here; the app has their uses judged (server.py, maybe_hits)."""
     terms = {}
     exclude = {e.lower() for e in exclude}
     for pg in load_pages():
@@ -636,10 +852,10 @@ def wiki_terms(exclude=()):
             continue
         for t in [pg.name] + [a for a in pg.aliases if isinstance(a, str)]:
             t = zh(re.sub(r"\s*\(.*?\)\s*", " ", t).strip())   # "Kang Youwei (康有為)" → "Kang Youwei"
-            cjk = re.search(r"[㐀-鿿]", t)
+            cjk = re.search(r"[㐀-鿿]", t) or kana_hangul(t)     # kana and Hangul: 2 letters or more, as Chinese
             if (cjk and len(t) >= 2) or (not cjk and len(t) >= 4):
-                key = t if pg.type == "entity" else t.lower()
-                terms.setdefault(key, (pg.name, pg.type == "entity"))
+                cs = pg.type == "entity" and not (not cjk and any_case(t))
+                terms.setdefault(t if cs else t.lower(), (pg.name, cs))
     # not_aliases: longer phrases that contain a page's name but mean something else ("sales tax" on
     # Sales). They join the match as page None; the longest match wins, so "sales tax" isn't "sales".
     for pg in load_pages():
@@ -720,8 +936,7 @@ def wiki_hits(lines, ranges, marks, exclude=(), library=()):
 
     def pat(t, case_sensitive):
         # words may be split by a line break or, in URLs, "+" ("artificial+intelligence")
-        core = re.escape(t) if re.search(r"[㐀-鿿]", t) else \
-            r"(?<![\w])" + re.escape(t).replace(r"\ ", r"[\s+]+") + r"(?![\w])"
+        core = name_core(t)
         return core if case_sensitive else "(?i:" + core + ")"
 
     alts = sorted(terms, key=len, reverse=True)
@@ -779,6 +994,61 @@ shows shown found find finds make makes made way ways like get got go going gonn
 know think thing things really actually kind sort lot right something someone people time year years see said say
 says given within without across among per via vs e.g i.e etc fig figure table section""".split())
 CJK_RUN = re.compile(r"[㐀-鿿]+")
+# Japanese and Korean names (2026-12-10, the user): kana and Hangul count like Chinese for a name's length (2 or more), and
+# match without spaces around them. Only these edges are checked: a name beginning or ending in katakana is not part of a
+# longer katakana word (タイ is not in タイム; ソニーグループ, when it is a page, wins as the longer match); a Hangul edge is
+# a word's edge, and after the name may come Korean particles and endings (삼성은, 삼성의, 서울에서), but not more of a
+# word (한국어, 서울대). Kanji and hiragana edges, as Chinese, need nothing; Latin edges are whole words, as before.
+KATA = "\u30a1-\u30fa\u30fc-\u30ff\u31f0-\u31ff\uff66-\uff9f"          # katakana and ー; ・ separates words
+KANA_RUN = re.compile("[\u3041-\u309f" + KATA + "]")
+HANGUL_RUN = re.compile("[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+KO_TAIL = ("은|는|이|가|을|를|의|에|에서|에게|한테|께서|와|과|랑|이랑|하고|도|로|으로|만|까지|부터|처럼|보다|등|이나|나|"
+           "이다|이며|이고|이라는|라는|이란|란").split("|")
+_KO = "(?:" + "|".join(sorted(KO_TAIL, key=len, reverse=True)) + ")"
+_EDGE_RX = {}
+
+
+def kana_hangul(t):
+    """True if the name has kana or Hangul: its edges are judged by name_edges, not as Chinese or as a Latin word."""
+    return bool(KANA_RUN.search(t) or HANGUL_RUN.search(t))
+
+
+def name_edges(t):
+    """(left, right) lookarounds for a name with kana or Hangul, by the script of its first and last letters."""
+    if t not in _EDGE_RX:
+        def side(c, left):
+            if re.match("[" + KATA + "]", c):
+                return ("(?<![%s])" if left else "(?![%s])") % KATA
+            if HANGUL_RUN.match(c):
+                return r"(?<![\w])" if left else r"(?=%s{0,2}(?![\w]))" % _KO
+            if re.match(r"[0-9A-Za-zÀ-ɏ]", c):
+                return r"(?<![0-9A-Za-zÀ-ɏ_])" if left else r"(?![0-9A-Za-zÀ-ɏ_])"
+            return ""
+        _EDGE_RX[t] = (side(t[0], True), side(t[-1], False))
+    return _EDGE_RX[t]
+
+
+def name_core(t):
+    """The pattern of a name in folded text: Chinese as is; kana or Hangul with name_edges; Latin a whole word across
+    line breaks and "+" (as before)."""
+    if kana_hangul(t):
+        a, b = name_edges(t)
+        return a + re.escape(t) + b
+    if CJK_RUN.search(t):
+        return re.escape(t)
+    return r"(?<![\w])" + re.escape(t).replace(r"\ ", r"[\s+]+") + r"(?![\w])"
+
+
+_EDGE_ONE = {}
+
+
+def edges_ok(text, i, j, t):
+    """For a name with kana or Hangul found at text[i:j]: do its edges stand (name_edges)? One lookaround each, at i and j."""
+    if t not in _EDGE_ONE:
+        a, b = name_edges(t)
+        _EDGE_ONE[t] = (re.compile(a) if a else None, re.compile(b) if b else None)
+    a, b = _EDGE_ONE[t]
+    return (a is None or a.match(text, i) is not None) and (b is None or b.match(text, j) is not None)
 stop = lambda w: w in TERM_STOP or w.endswith(("n't", "'ll", "'ve", "'re", "'d", "'m"))   # + won't, we'll
 LATIN_WORD = re.compile(r"[A-Za-zÀ-ɏ][A-Za-zÀ-ɏ0-9'’-]*[A-Za-zÀ-ɏ0-9]")
 CITE = re.compile(r"[(（][^()（）\n]*\b(?:1[5-9]|20)\d\d[a-z]?\b[^()（）\n]*[)）]")   # (Nourani et al., 2021)
@@ -1074,14 +1344,13 @@ def cmd_status(args):
         units[unit_of(r)].append(r)
     tri_path = os.path.join(DATA, "triage.json")
     tri = json.load(open(tri_path, encoding="utf-8")) if os.path.exists(tri_path) else {}
-    prio = lambda t: t.get("priority", 0) + (3 if t.get("essays") and t.get("priority") else 0)
+    prio = lambda t: t.get("priority", 0)
     rank = lambda u: (tri.get(u, {}).get("decision") not in ("ingest", "continue a work"), -prio(tri.get(u, {})), u)
     print("\nUnprocessed raw: %d files in %d units (a note, or a folder such as a book)" % (len(pending), len(units)))
     for u in sorted(units, key=rank)[:args.n]:
         t = tri.get(u, {})
-        print("  %-16s %s%s%s" % (t.get("decision", "(not triaged)"), u,
-                                  "  (%d notes)" % len(units[u]) if len(units[u]) > 1 else "",
-                                  "  ← essay " + "、".join("〈%s〉" % e for e in t["essays"]) if t.get("essays") else ""))
+        print("  %-16s %s%s" % (t.get("decision", "(not triaged)"), u,
+                                "  (%d notes)" % len(units[u]) if len(units[u]) > 1 else ""))
     if len(units) > args.n:
         print("  … %d more: `python3 tools/jev.py triage` ranks them all" % (len(units) - args.n))
     if not pending:
@@ -1186,12 +1455,13 @@ def cmd_lint(args):
     errors, warnings = [], []
 
     # duplicate titles
-    seen = defaultdict(list)
+    seen, said = defaultdict(list), {}
     for p in pages:
-        seen[p.name.lower()].append(p.rel)
+        seen[zh(p.name.lower())].append(p.rel)    # 对话 and 對話 are one name, as links find them
+        said.setdefault(zh(p.name.lower()), p.name.lower())
     for n, rels in seen.items():
         if len(rels) > 1:
-            errors.append("duplicate page name '%s': %s" % (n, ", ".join(rels)))
+            errors.append("duplicate page name '%s': %s" % (said[n], ", ".join(rels)))
 
     # frontmatter
     for p in pages:
@@ -1223,6 +1493,22 @@ def cmd_lint(args):
                         errors.append("%s: source_path not found: %s" % (p.rel, v))
         if p.type in ("entity", "concept", "analysis") and not p.fm.get("sources"):
             warnings.append("%s: no sources listed" % p.rel)
+        _, rep = tidy_sources(p.text)
+        if rep["changed"]:
+            warnings.append("%s: ## Sources not one '- [[Title]]' per line (%s; tidy-sources fixes it)" % (p.rel, tidy_note(rep)))
+        for l in rep["kept"]:
+            warnings.append("%s: ## Sources line with more than links: %s" % (p.rel, l.strip()[:120]))
+        if p.type in SYNC_TYPES:
+            _, rep = sync_sources(p.text, by_name)
+            if rep["changed"]:
+                warnings.append("%s: %s (%s; sync-sources fixes it)" % (
+                    p.rel, "sources: and ## Sources disagree" if rep["to_section"] or rep["to_fm"] else "sources: lists a page twice",
+                    sync_note(rep, True)))
+            for side, link, why in rep["refused"]:
+                warnings.append("%s: %s lists %s, %s; it is not in %s" % (
+                    p.rel, side, link, why, "## Sources" if side == "sources:" else "sources:"))
+            if rep["skipped"] and not rep["skipped"].startswith("## Sources not"):
+                warnings.append("%s: sources: and ## Sources not compared: %s" % (p.rel, rep["skipped"]))
 
     # names: an alias names one page only; with REQUIRE_ZH_NAME, each concept has a Chinese name
     # (compared with Chinese folded and case ignored, as search and outline --hits compare them)
@@ -1264,7 +1550,7 @@ def cmd_lint(args):
             if t in by_name:
                 if by_name[t] is not p:
                     inbound[by_name[t].rel] += 1
-            elif t in vault_names or t.rstrip("/") in vault_names:
+            elif t in vault_names or t.rstrip("/") in vault_names or zh(t).rstrip("/") in vault_names:
                 pass
             else:
                 wanted[target.strip()].add(p.name)
@@ -1457,7 +1743,7 @@ def zh_keywords():
     """{string: share of Chinese raw notes} from tools/zh_keywords.json, rebuilt (~15s) when missing or
     older than a wiki page, so a new page's Chinese terms reach query without a manual `index`."""
     built = os.path.getmtime(ZH_KEYWORDS) if os.path.exists(ZH_KEYWORDS) else 0
-    if any(os.path.getmtime(p.path) > built for p in load_pages() if p.name not in SPECIAL):
+    if built < zh_tables_time() or any(os.path.getmtime(p.path) > built for p in load_pages() if p.name not in SPECIAL):
         print("(wiki pages changed: rebuilding tools/zh_keywords.json, ~15s)", file=sys.stderr)
         return build_zh_keywords()
     with open(ZH_KEYWORDS, encoding="utf-8") as f:
@@ -1806,60 +2092,448 @@ def cmd_cite(args):
         sys.exit(1)
 
 
-ESSAYS_DIR = os.path.join(RAW, "essays")
+# ---------- tidy-sources: `## Sources` as one `- [[Title]]` per line ----------
+
+SOURCES_HEAD_RE = re.compile(r"^##[ \t]+Sources[ \t]*:?[ \t]*$", re.I)
+ANY_HEAD_RE = re.compile(r"^#{1,6}[ \t]")
+FENCE_RE = re.compile(r"^[ \t]*(```|~~~)")
+ITEM_RE = re.compile(r"^([ \t]*)(?:([-*+]|\d{1,3}[.)])[ \t]+)?(.*?)[ \t]*$")
+WIKILINK_RE = re.compile(r"(\[\[[^\[\]\n]+\]\])")
+SEPS_ONLY_RE = re.compile(r"^[\s·•,;]*$")
 
 
-def cmd_essay_source(args):
-    """Record that an essay in raw/essays/ draws on a source: the raw note goes into the essay's `source:`
-    list and the source page into the essay's wiki page `sources:` (with today's `updated:`)."""
-    import datetime
-    pages = load_pages()
+def _links_only(content):
+    """The wikilinks of a line that holds nothing else but separators (· • , ;) and spaces, else None.
+    An embed (`![[…]]`) or any word outside the brackets makes it None."""
+    parts = WIKILINK_RE.split(content)
+    links, texts = parts[1::2], parts[0::2]
+    if not links or not all(SEPS_ONLY_RE.match(t) for t in texts):
+        return None
+    return links
+
+
+def tidy_sources(text):
+    """Every `## Sources` section of a page in one shape: one `- [[Title]]` per line, each link once, in the order
+    they stand. Lines of links joined by · , ; are split, a lost bullet comes back, `*`/`+`/numbers and indents become
+    `- `, exact duplicates and blank lines between items go. A line with anything besides links (words, an embed,
+    a code block) is left exactly as written and reported, and so are the items indented under it (a lost-bullet
+    line that starts with ` · ` is still split).
+    Line ends (\\r\\n) stay as they were. Returns (new text, report)."""
+    lines = text.splitlines(True)
+    rep = {"split": 0, "bullets": 0, "reformatted": 0, "duplicates": [], "blanks": 0, "kept": [], "sections": 0}
+    out, i, fence, body_from = [], 0, None, 0
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end != -1:
+            body_from = text[:end + 4].count("\n") + 1
+    while i < len(lines):
+        raw = lines[i]
+        line = raw.rstrip("\r\n")
+        if FENCE_RE.match(line):
+            fence = None if fence and line.strip().startswith(fence) else fence or FENCE_RE.match(line).group(1)
+        if fence or i < body_from or not SOURCES_HEAD_RE.match(line):
+            out.append(raw)
+            i += 1
+            continue
+        out.append(raw)
+        rep["sections"] += 1
+        i += 1
+        j = i
+        sec_fence = None
+        while j < len(lines):                            # the section ends at the next heading outside a code block
+            l = lines[j].rstrip("\r\n")
+            if FENCE_RE.match(l):
+                sec_fence = None if sec_fence and l.strip().startswith(sec_fence) else sec_fence or FENCE_RE.match(l).group(1)
+            elif not sec_fence and ANY_HEAD_RE.match(l):
+                break
+            j += 1
+        out.extend(_tidy_section(lines[i:j], rep))
+        i = j
+    rep["changed"] = "".join(out) != text
+    return "".join(out), rep
+
+
+def _tidy_section(lines, rep):
+    nl = next((l[len(l.rstrip("\r\n")):] for l in lines if l.endswith("\n")), "\n")
+    seen, out, blanks, prev, kept_indent, fence = set(), [], [], None, None, None
+    for raw in lines:
+        line = raw.rstrip("\r\n")
+        end = raw[len(line):]
+        if FENCE_RE.match(line) or fence:               # a code block stays as written
+            if FENCE_RE.match(line):
+                fence = None if fence and line.strip().startswith(fence) else fence or FENCE_RE.match(line).group(1)
+            out.extend(blanks)
+            blanks = []
+            out.append(raw)
+            rep["kept"].append(line)
+            prev = "kept"
+            continue
+        if not line.strip():
+            blanks.append(raw)
+            continue
+        m = ITEM_RE.match(line)
+        indent, marker, content = m.group(1), m.group(2), m.group(3)
+        depth = len(indent.expandtabs(4))
+        links = _links_only(content)
+        if links is not None and kept_indent is not None and depth > kept_indent and \
+                (marker or not content.startswith(("·", "•", ",", ";"))):
+            links = None                # an item or words indented under a line left as written belong to it
+        if links is None:
+            out.extend(blanks)
+            blanks = []
+            out.append(raw)
+            rep["kept"].append(line)
+            prev = "kept"
+            if depth == 0 or kept_indent is None or depth <= kept_indent:
+                kept_indent = depth
+            continue
+        kept_indent = None                                # it becomes a top-level item
+        if prev == "item":
+            rep["blanks"] += len(blanks)
+        else:
+            out.extend(blanks)
+        blanks = []
+        if len(links) > 1:
+            rep["split"] += 1
+        if not marker:
+            rep["bullets"] += 1
+        new = []
+        for l in links:
+            if l in seen:
+                rep["duplicates"].append(l)
+                continue
+            seen.add(l)
+            new.append("- " + l)
+        if marker and len(links) == 1 and new and new[0] != line:
+            rep["reformatted"] += 1
+        for k, s in enumerate(new):
+            out.append(s + (end if k == len(new) - 1 else (end or nl)))
+        if new:
+            prev = "item"
+    out.extend(blanks)
+    if out and not out[-1].endswith("\n") and lines and lines[-1].endswith("\n"):
+        out[-1] += nl
+    return out
+
+
+def tidy_note(rep):
+    """What tidy_sources did, in one line."""
+    bits = []
+    if rep["split"]:
+        bits.append("split %d joined line(s)" % rep["split"])
+    if rep["bullets"]:
+        bits.append("restored %d bullet(s)" % rep["bullets"])
+    if rep["reformatted"]:
+        bits.append("reformatted %d item(s)" % rep["reformatted"])
+    if rep["duplicates"]:
+        bits.append("dropped %d duplicate(s): %s" % (len(rep["duplicates"]), ", ".join(rep["duplicates"])))
+    if rep["blanks"]:
+        bits.append("removed %d blank line(s) between items" % rep["blanks"])
+    return "; ".join(bits)
+
+
+def cmd_tidy_sources(args):
+    """Put `## Sources` in shape on the given pages (titles or paths) or on every page with --all."""
+    import difflib
+    pages = [p for p in load_pages() if p.name not in SPECIAL]
+    todo = _named_pages(args, pages, "tidy")
+    n_changed, n_kept = 0, 0
+    for p in todo:
+        with open(p.path, encoding="utf-8", newline="") as f:
+            text = f.read()
+        new, rep = tidy_sources(text)
+        if rep["changed"]:
+            n_changed += 1
+            print("%s %s: %s" % ("would tidy" if args.dry_run else "tidied", p.rel, tidy_note(rep)))
+            if args.diff:
+                for d in difflib.unified_diff(text.splitlines(), new.splitlines(), p.rel, p.rel + " (tidy)", n=1, lineterm=""):
+                    print(d)
+            if not args.dry_run:
+                with open(p.path + ".tmp", "w", encoding="utf-8", newline="") as f:
+                    f.write(new)
+                os.replace(p.path + ".tmp", p.path)
+        if rep["kept"]:
+            n_kept += 1
+            for l in rep["kept"]:
+                print("!! %s: left as written (words besides links): %s" % (p.rel, l.strip()))
+    print("%s %d of %d page(s); %d page(s) have lines left as written." % (
+        "would tidy" if args.dry_run else "tidied", n_changed, len(todo), n_kept))
+
+
+# ---------- sync-sources: the frontmatter `sources:` and `## Sources` list the same source pages ----------
+
+SYNC_TYPES = ("entity", "concept", "analysis")       # the page shapes that end in `## Sources`
+ONE_LINK_RE = re.compile(r"^\[\[([^\[\]\n]+)\]\]$")
+
+
+def _link_target(link):
+    """`[[Title#h|alias]]` → `Title`; None when the text isn't one wikilink."""
+    m = ONE_LINK_RE.match(link.strip())
+    return re.split(r"[|#^]", m.group(1), 1)[0].strip() if m else None
+
+
+def _fm_sources(text):
+    """Where the frontmatter's `sources:` stands and what it holds: a dict with "style" (inline | block | none),
+    "items" [(as written, value)], "span" (start, end) of the text to rewrite, "prefix" (inline: `sources: `),
+    "indent" and "quote" (block); or a string saying why it can't be rewritten safely."""
+    if not text.startswith("---"):
+        return "no frontmatter"
+    end = text.find("\n---", 3)
+    if end == -1:
+        return "no frontmatter"
+    lines, pos, offs = text[:end + 1].splitlines(True), 0, []
+    for l in lines:
+        offs.append(pos)
+        pos += len(l)
+    hits = [i for i, l in enumerate(lines) if i and re.match(r"^sources[ \t]*:", l)]
+    if len(hits) > 1:
+        return "sources: appears twice in the frontmatter"
+    want = parse_frontmatter(text)[0].get("sources")
+    if not hits:
+        upd = next((i for i, l in enumerate(lines) if i and re.match(r"^updated[ \t]*:", l)), None)
+        at = offs[upd] + len(lines[upd]) if upd is not None else end + 1
+        return {"style": "none", "items": [], "span": (at, at), "prefix": "sources: "}
+    i = hits[0]
+    line = lines[i].rstrip("\r\n")
+    m = re.match(r"^(sources[ \t]*:[ \t]*)(.*?)[ \t]*$", line)
+    val = m.group(2)
+    if val.startswith("[") and val.endswith("]"):
+        inner = val[1:-1].strip()
+        raws = split_list(inner) if inner else []
+        out = {"style": "inline", "items": [(r, unquote(r)) for r in raws], "prefix": m.group(1),
+               "span": (offs[i], offs[i] + len(line))}
+    elif val == "":
+        k, raws = i + 1, []
+        while k < len(lines) and re.match(r"^[ \t]*- ", lines[k]):
+            raws.append(lines[k].rstrip("\r\n"))
+            k += 1
+        nxt = next((l for l in lines[k:] if l.strip() and not l.lstrip().startswith("#")), "")
+        if re.match(r"^[ \t]*- ", nxt):
+            return "sources: list has gaps in it"
+        first = raws[0] if raws else '  - ""'
+        items = [r.lstrip()[2:].strip() for r in raws]
+        out = {"style": "block", "items": [(r, unquote(r)) for r in items], "indent": first[:len(first) - len(first.lstrip())],
+               "span": (offs[i + 1] if i + 1 < len(lines) else end + 1, offs[k] if k < len(lines) else end + 1)}
+    else:
+        return "sources: is not a list"
+    if [v for _, v in out["items"]] != (want if isinstance(want, list) else [want] if want else []):
+        return "sources: not read the same way as the app reads it"
+    return out
+
+
+def _sources_sections(lines, body_from):
+    """[(heading line, end line)] of every `## Sources` section, code blocks skipped."""
+    out, fence, i = [], None, body_from
+    while i < len(lines):
+        l = lines[i].rstrip("\r\n")
+        if FENCE_RE.match(l):
+            fence = None if fence and l.strip().startswith(fence) else fence or FENCE_RE.match(l).group(1)
+        if fence or not SOURCES_HEAD_RE.match(l):
+            i += 1
+            continue
+        j, f2 = i + 1, None
+        while j < len(lines):
+            l2 = lines[j].rstrip("\r\n")
+            if FENCE_RE.match(l2):
+                f2 = None if f2 and l2.strip().startswith(f2) else f2 or FENCE_RE.match(l2).group(1)
+            elif not f2 and ANY_HEAD_RE.match(l2):
+                break
+            j += 1
+        out.append((i, j))
+        i = j
+    return out
+
+
+def _yaml_quote(v, q):
+    return "'%s'" % v.replace("'", "''") if q == "'" else '"%s"' % v.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def sync_sources(text, by_name):
+    """Make the frontmatter `sources:` and the `## Sources` section of an entity, concept or analysis page hold the
+    same source pages: both get the union, `## Sources` order first and then the rest. A link is copied to the
+    other list only when it names a source page (by_name: resolver()); others are reported in "refused". Links count
+    as the same when they name the same page (an alias, the other Chinese script). New `## Sources` items go after
+    the last item, a new section at the end of the page; the frontmatter keeps its inline or block form and each
+    existing entry stays as written. A link the frontmatter lists twice (the same page, as above) is kept where it
+    first stands and its later copies go ("fm_duplicates"); with nothing else to do, the rest keeps its order.
+    Nothing else in the text changes; `updated:` is left alone.
+    A page whose `## Sources` isn't one `- [[Title]]` per line (tidy_sources first) is skipped. Returns (text, report)."""
+    rep = {"changed": False, "to_section": [], "to_fm": [], "refused": [], "created": False, "skipped": "",
+           "fm_duplicates": []}
+    fm, _, has = parse_frontmatter(text)
+    if not has or fm.get("type") not in SYNC_TYPES:
+        rep["skipped"] = "type"
+        return text, rep
+    f = _fm_sources(text)
+    if isinstance(f, str):
+        rep["skipped"] = f
+        return text, rep
+    lines = text.splitlines(True)
+    nl = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    body_from = text[:text.find("\n---", 3) + 4].count("\n") + 1
+    secs = _sources_sections(lines, body_from)
+    if len(secs) > 1:
+        rep["skipped"] = "more than one ## Sources"
+        return text, rep
+    sec_links, last = [], None
+    if secs:
+        h, j = secs[0]
+        last = h
+        for k in range(h + 1, j):
+            l = lines[k].rstrip("\r\n")
+            if not l.strip():
+                continue
+            links = _links_only(l[2:]) if l.startswith("- ") else None
+            if not links or len(links) != 1 or l != "- " + links[0]:
+                rep["skipped"] = "## Sources not one '- [[Title]]' per line"
+                return text, rep
+            sec_links.append(links[0])
+            last = k
+
+    def page(v):
+        t = _link_target(v)
+        return by_name.get(t.lower()) if t else None
+
+    def key(v):
+        t, p = _link_target(v), page(v)
+        return ("page", p.rel) if p else ("text", zh((t or v).strip().lower()))
+
+    def why_not(v):
+        p = page(v)
+        if _link_target(v) is None:
+            return "not a [[link]]"
+        if not p:
+            return "no such page"
+        if p.type != "source":
+            return "a %s page, not a source" % (p.type or "untyped")
+        return None
+
+    fkeys, skeys = [key(v) for _, v in f["items"]], [key(l) for l in sec_links]
+    first = {}                                            # each page the frontmatter lists, as first written
+    for (raw, v), k in zip(f["items"], fkeys):
+        if k in first:
+            rep["fm_duplicates"].append(v)
+        else:
+            first[k] = raw
+    seen, to_sec = set(skeys), []
+    for (_, v), k in zip(f["items"], fkeys):
+        if k not in seen:
+            seen.add(k)
+            why = why_not(v)
+            if why:
+                rep["refused"].append(("sources:", v, why))
+            else:
+                to_sec.append(v)
+    seen, to_fm = set(fkeys), {}
+    for l, k in zip(sec_links, skeys):
+        if k not in seen:
+            seen.add(k)
+            why = why_not(l)
+            if why:
+                rep["refused"].append(("## Sources", l, why))
+            else:
+                to_fm[k] = l
+    if not to_sec and not to_fm and not rep["fm_duplicates"]:
+        return text, rep
+    rep["to_section"], rep["to_fm"] = to_sec, list(to_fm.values())
+    # ## Sources: the new items after the last one, or a new section at the end of the page
+    if to_sec:
+        new = ["- " + v + nl for v in to_sec]
+        if last is not None:
+            if not lines[last].endswith("\n"):          # the page ends there without a line break: keep it so
+                lines[last] += nl
+                new[-1] = new[-1][:-len(nl)]
+            lines[last + 1:last + 1] = new
+        else:
+            tail = "" if text.endswith("\n") else nl
+            if (text + tail).rstrip("\r\n") and not re.search(r"\n[ \t]*\r?\n$", text + tail):
+                tail += nl
+            lines.append(tail + "## Sources" + nl + "".join(new))
+            rep["created"] = True
+    body = "".join(lines)
+    # frontmatter: the same list, `## Sources` order first and then the rest; each page once
+    q = "'" if any(r.startswith("'") for r, _ in f["items"]) and not any(r.startswith('"') for r, _ in f["items"]) else '"'
+    if to_sec or to_fm:
+        raws = [first[k] if k in first else _yaml_quote(to_fm[k], q) for k in dict.fromkeys(skeys + fkeys)
+                if k in first or k in to_fm]
+    else:                                                 # only copies to drop: the order stays as written
+        raws = list(first.values())
+    a, b = f["span"]
+    if f["style"] == "block":
+        fm_new = "".join(f["indent"] + "- " + r + nl for r in raws)
+    else:
+        fm_new = f["prefix"] + "[" + ", ".join(raws) + "]" + (nl if f["style"] == "none" else "")
+    if raws != [r for r, _ in f["items"]]:
+        body = body[:a] + fm_new + body[b:]
+    rep["changed"] = body != text
+    return body, rep
+
+
+def sync_note(rep, lacks=False):
+    """What sync_sources did (or, lacks=True, what each list is missing), in one line."""
+    bits = []
+    if rep["to_section"]:
+        bits.append(("## Sources lacks %s" if lacks else "new ## Sources: %s" if rep["created"] else "added to ## Sources: %s")
+                    % ", ".join(rep["to_section"]))
+    if rep["to_fm"]:
+        bits.append(("frontmatter sources lacks %s" if lacks else "added to frontmatter sources: %s") % ", ".join(rep["to_fm"]))
+    if rep.get("fm_duplicates"):
+        bits.append(("frontmatter sources lists twice: %s" if lacks else "dropped from frontmatter sources as a repeat: %s")
+                    % ", ".join(rep["fm_duplicates"]))
+    return "; ".join(bits)
+
+
+def _named_pages(args, pages, what):
+    if args.all:
+        return pages
+    by_name, by_rel = resolver(pages), {os.path.normpath(p.rel): p for p in pages}
+    todo = []
+    for a in args.pages:
+        p = by_rel.get(os.path.normpath(a)) or by_rel.get(os.path.normpath(os.path.join("wiki", a))) or \
+            by_name.get(re.sub(r"\.md$", "", os.path.basename(a)).strip("[]").lower())
+        if not p:
+            sys.exit("wiki: no wiki page %r" % a)
+        todo.append(p)
+    if not todo:
+        sys.exit("wiki: name pages to %s, or --all" % what)
+    return todo
+
+
+def cmd_sync_sources(args):
+    """Make `sources:` and `## Sources` agree on the given pages (titles or paths) or on every page with --all."""
+    import difflib
+    pages = [p for p in load_pages() if p.name not in SPECIAL]
     by_name = resolver(pages)
-    src = by_name.get(args.source.lower())
-    if not src or src.type != "source":
-        sys.exit("wiki: no source page titled %r" % args.source)
-    want = args.essay.strip().lower()
-    found = []
-    for r, ds, fs in os.walk(ESSAYS_DIR):
-        for f in fs:
-            if f.endswith(".md") and not f.startswith("."):
-                path = os.path.join(r, f)
-                fm, _, _ = parse_frontmatter(open(path, encoding="utf-8").read())
-                if want in (f[:-3].lower(), str(fm.get("title", "")).lower()):
-                    found.append(path)
-    if len(found) != 1:
-        sys.exit("wiki: %s essay in raw/essays/ named %r" % ("no" if not found else "more than one", args.essay))
-    essay = found[0]
-    raws = args.raw or [os.path.splitext(str(src.fm.get("source_path", "")).strip())[0]]
-    out = []
-    text = open(essay, encoding="utf-8").read()
-    for r in raws:
-        r = r.strip().strip("[]")
-        r = r[:-3] if r.endswith(".md") else r
-        if not r.startswith("raw/") or not (os.path.exists(os.path.join(VAULT, r + ".md"))
-                                            or os.path.isdir(os.path.join(VAULT, r))):
-            sys.exit("wiki: %r is not a note or folder" % r)
-        new = add_to_fm_list(text, "source", "[[%s]]" % r)
-        out.append(("added" if new != text else "already listed") + ": [[%s]]" % r)
-        text = new
-    rel_essay = os.path.relpath(essay, VAULT)
-    page = next((p for p in pages if p.type == "source" and
-                 os.path.normpath(str(p.fm.get("source_path", ""))) == os.path.normpath(rel_essay)), None)
-    if not args.dry_run:
-        with open(essay, "w", encoding="utf-8") as f:
-            f.write(text)
-    print("%s → source: %s" % (rel_essay, "; ".join(out)))
-    if not page:
-        print("!! the essay has no wiki page yet (ingest it); only its source: list was changed")
-        return
-    link = "[[%s]]" % src.name
-    new = add_to_fm_list(page.text, "sources", link)
-    if new != page.text:
-        new = re.sub(r"^updated:.*$", "updated: " + datetime.date.today().isoformat(), new, count=1, flags=re.M)
+    todo = _named_pages(args, pages, "sync")
+    n_changed, n_sec, n_fm, n_new, n_ref, n_dup = 0, 0, 0, 0, 0, 0
+    for p in todo:
+        with open(p.path, encoding="utf-8", newline="") as f:
+            text = f.read()
+        new, rep = sync_sources(text, by_name)
+        if rep["skipped"] and rep["skipped"] != "type":
+            print("!! %s: not synced: %s" % (p.rel, rep["skipped"]))
+        for side, link, why in rep["refused"]:
+            n_ref += 1
+            print("!! %s: %s %s not copied to %s: %s" % (p.rel, side, link,
+                  "## Sources" if side == "sources:" else "sources:", why))
+        if not rep["changed"]:
+            continue
+        n_changed += 1
+        n_sec += len(rep["to_section"])
+        n_fm += len(rep["to_fm"])
+        n_new += rep["created"]
+        n_dup += len(rep["fm_duplicates"])
+        print("%s %s: %s" % ("would sync" if args.dry_run else "synced", p.rel, sync_note(rep)))
+        if args.diff:
+            for d in difflib.unified_diff(text.splitlines(), new.splitlines(), p.rel, p.rel + " (sync)", n=0, lineterm=""):
+                print(d)
         if not args.dry_run:
-            with open(page.path, "w", encoding="utf-8") as f:
+            with open(p.path + ".tmp", "w", encoding="utf-8", newline="") as f:
                 f.write(new)
-    print("%s → sources: %s" % (page.rel, "added " + link if new != page.text else "already lists " + link))
+            os.replace(p.path + ".tmp", p.path)
+    print("%s %d of %d page(s): %d link(s) added to ## Sources (%d new section(s)), %d to sources:; %d repeat(s) dropped "
+          "from sources:; %d refused." % ("would sync" if args.dry_run else "synced", n_changed, len(todo), n_sec, n_new, n_fm,
+                                          n_dup, n_ref))
 
 
 def main():
@@ -1888,19 +2562,23 @@ def main():
     ci.add_argument("file", help="blocks headed '=== Page Title | Section' ('-' for stdin)")
     ci.add_argument("--source", required=True, help="the source page the blocks cite")
     ci.add_argument("--dry-run", action="store_true", help="show the new lines, write nothing")
-    es = sub.add_parser("essay-source")
-    es.add_argument("essay", help="the essay's file name or title in raw/essays/")
-    es.add_argument("--source", required=True, help="the source page the essay draws on")
-    es.add_argument("--raw", action="append", help="raw note(s) to list instead of the source's source_path "
-                    "(e.g. a book's chapters); repeatable")
-    es.add_argument("--dry-run", action="store_true")
+    ts = sub.add_parser("tidy-sources")
+    ts.add_argument("pages", nargs="*", help="page titles or paths (or --all)")
+    ts.add_argument("--all", action="store_true", help="every wiki page")
+    ts.add_argument("--dry-run", action="store_true", help="say what would change, write nothing")
+    ts.add_argument("--diff", action="store_true", help="also show each change as a diff")
+    ss = sub.add_parser("sync-sources")
+    ss.add_argument("pages", nargs="*", help="page titles or paths (or --all)")
+    ss.add_argument("--all", action="store_true", help="every wiki page")
+    ss.add_argument("--dry-run", action="store_true", help="say what would change, write nothing")
+    ss.add_argument("--diff", action="store_true", help="also show each change as a diff")
     im = sub.add_parser("images")
     im.add_argument("file")
     im.add_argument("--apply", action="store_true", help="download and replace links")
     im.add_argument("--skip", help="image numbers to leave as URLs, e.g. 3,5-9")
     im.add_argument("--take", help="image numbers to download even if auto-skipped or small")
     args = ap.parse_args()
-    cmds = {"status": cmd_status, "search": cmd_search, "lint": cmd_lint, "log": cmd_log, "stats": cmd_stats, "index": cmd_index, "outline": cmd_outline, "images": cmd_images, "phrases": cmd_phrases, "cite": cmd_cite, "essay-source": cmd_essay_source}
+    cmds = {"status": cmd_status, "search": cmd_search, "lint": cmd_lint, "log": cmd_log, "stats": cmd_stats, "index": cmd_index, "outline": cmd_outline, "images": cmd_images, "phrases": cmd_phrases, "cite": cmd_cite, "tidy-sources": cmd_tidy_sources, "sync-sources": cmd_sync_sources}
     if args.cmd not in cmds:
         ap.print_help()
         sys.exit(2)

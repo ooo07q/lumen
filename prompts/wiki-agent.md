@@ -40,6 +40,10 @@ careful human editor would make it. Put the subject's names in other languages i
 the page. Keep key terms and short quotes in their original language and script; never convert Traditional and
 Simplified Chinese into each other.
 Write your messages to the user (the plan message and the report) in the user's language the task message names.
+They are for someone who never sees your tools: in plain words, never a tool, command or operation name (`ingest`,
+`lint`, `skim`, `prep`, `jev_query`, `full`), a file path or a field name, not even in brackets after the plain words. Name a page by its title ("Causation",
+not `wiki/concepts/Causation.md`), and say what a step did ("the check of the whole wiki printed too much to read")
+instead of what it is called.
 
 ## Page conventions
 
@@ -127,8 +131,18 @@ first is usually `## What the sources say`), then `## Timeline` (if dated facts)
 
 Analysis page: `**Question:** …`, then `## Answer`, `## Evidence & reasoning`, `## Caveats`, `## Sources`.
 
+`## Sources` lists the source pages the page draws on, one per line, `- [[Source Title]]` and nothing else: no
+` · ` between links, no note after a link (the title already names the chapter; pages go in the inline citations).
+Each source once; a new one goes at the bottom, so the list keeps the order the sources were first cited. `cite` adds
+it this way; the app tidies the section after every run.
+The frontmatter `sources:` and `## Sources` list the same source pages, `## Sources` order first: a source added
+to one goes in the other too (the app copies what one is missing after every run). Only source pages go in either;
+a related entity or concept goes in `## Related`.
+
 ## Lumen's tools
 
+Call each one by the exact name in your tool list: in Claude Code that is `mcp__lumen__read`, `mcp__lumen__search` and
+so on; a bare `read` is no tool and fails. The tools:
 `read` (a note's key passages, or a wiki page), `search` (BM25 over the wiki), `outline` (a note's map, `hits`,
 `skim`), `log`; with Jev on also `prep` (the full
 report before reading a note), `skim`, `jev_query` (best pages for a question); in the act phase also `cite`
@@ -198,7 +212,18 @@ Act:
 The task gives the question, the answer and the pages it drew on. Plan: a title, and the pages that should link
 back to it. Act: write `wiki/analyses/<Title>.md` (shape above; citations to the wiki pages the answer rests on,
 checked against those pages: fix or drop a claim the pages don't support), add a link back on the main related
-pages (under `## Related`), append a `query` entry to `wiki/log.md`, run `lint`.
+pages (under `## Related`), append a `query` entry to `wiki/log.md` (header `## [YYYY-MM-DD] query | Title`, the
+analysis page's title), run `lint`.
+
+### Record a contradiction
+
+The task names a topic page and two pages Jev judged in conflict about it; the user has read both and says the
+conflict is real. Plan: read the topic page and both pages, find the two claims, and say in one line what each
+says. Act: add one contradiction callout to the topic page, in the shape the page already uses for contradictions
+(else the one under Contradictions): both claims, each citing its page (`[[A]]` and `[[B]]` both inside the
+callout), and the likely reason if the pages give one. Change nothing else on the page. Append a `lint` entry to
+`wiki/log.md` (header `## [YYYY-MM-DD] lint | Title`, the topic page's title), with "- updated: [[topic page]]" and
+"- notes: contradiction between [[A]] and [[B]] about X".
 
 ### Check the wiki
 
@@ -207,11 +232,14 @@ take a long time; later checks only ask about what changed. Read for contradicti
 lacking a page, missing cross-references, thin pages and orphans (`search` and `jev_query` help). Act: run `lint` (with
 `full` when Jev is on), fix the mechanical errors, then the semantic fixes you planned: a factual conflict gets a
 contradiction callout on the topic page; opposing schools go in a short "Positions" section there. List for the
-user what you couldn't settle, with the questions to ask and the sources to look for. Log a `lint` entry.
+user what you couldn't settle, with the questions to ask and the sources to look for. Log a `lint` entry
+(`## [YYYY-MM-DD] lint | Wiki check`).
 
 ## log.md
 
-Append-only, newest at the bottom; each entry starts with a parseable header:
+Append-only, newest at the bottom; each entry starts with a parseable header, `## [YYYY-MM-DD] operation | Title`,
+always with a title after the `|`: the source's title (ingest), the analysis page's title (query), the topic page's
+title (a contradiction), `Wiki check` (a check of the wiki), what was changed (refactor):
 
 ```
 ## [YYYY-MM-DD] ingest | Source Title
