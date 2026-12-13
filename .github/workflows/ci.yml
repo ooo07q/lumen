@@ -43,43 +43,11 @@ jobs:
         run: cargo tauri build
       - name: Launcher test (empty vault, fresh app data; closes with SIGTERM, the app's window-close path)
         run: python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos/Lumen.app
-      - uses: actions/setup-python@v5        # the self-test's fakes run server.py; the app's Python is 3.12
-        if: ${{ !cancelled() }}
-        with:
-          python-version: "3.12"
       - name: The launcher test tells a good app from a broken one
         if: ${{ !cancelled() }}
-        run: python src-tauri/scripts/launcher_selftest.py
-
-  # TEMPORARY (remove before merging): why the self-test's fake server doesn't answer on the runner
-  debug-net:
-    runs-on: macos-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Probe
+        # The fakes run server.py with the app's own Python (3.12 from the bundled uv). The runner's python.org
+        # 3.12 takes so long to start listening here that the server never answers in time.
         run: |
-          set -x
-          /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate || true
-          /usr/libexec/ApplicationFirewall/socketfilterfw --getstealthmode || true
-          /usr/libexec/ApplicationFirewall/socketfilterfw --getblockall || true
-          env | grep -i proxy || true
-          for PY in python python3 /usr/bin/python3; do
-            $PY --version; codesign -dv "$($PY -c 'import sys;print(sys.executable)')" 2>&1 | grep -E "Signature|Authority|TeamIdentifier" || true
-            mkdir -p /tmp/v-$$ /tmp/d-$$
-            LUMEN_APP_DIR=/tmp/d-$$ $PY server.py --port 31999 --vault /tmp/v-$$ > /tmp/s.log 2>&1 &
-            S=$!
-            sleep 4; cat /tmp/s.log
-            for i in 1 2 3; do curl -s -o /dev/null -m 5 -w "%{http_code} %{time_total}s\n" http://127.0.0.1:31999/ || echo "curl failed $?"; sleep 2; done
-            lsof -nP -iTCP:31999 || true
-            kill $S; wait $S || true; sleep 1
-          done
-          $PY -m http.server --bind 127.0.0.1 31998 > /tmp/h.log 2>&1 &
-          H=$!; sleep 2
-          for i in 1 2 3; do curl -s -o /dev/null -m 5 -w "http.server %{http_code} %{time_total}s\n" http://127.0.0.1:31998/ || echo "curl failed $?"; sleep 2; done
-          kill $H || true
-      - name: Self-test
-        run: python src-tauri/scripts/launcher_selftest.py
+          UV=src-tauri/binaries/uv-aarch64-apple-darwin
+          $UV python install 3.12
+          "$($UV python find --managed-python 3.12)" src-tauri/scripts/launcher_selftest.py
