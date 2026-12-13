@@ -91,7 +91,7 @@ def main():
     bad = 0
     for mode, want, why in (("good", 0, "PASS"),
                             ("no-server", 1, "FAIL: timed out waiting for the server on port"),
-                            ("stays", 1, "FAIL: timed out waiting for the server and its children to stop")):
+                            ("stays", 1, "FAIL: still running 10 s after the app quit: ")):
         r = run(fake_app(root, mode))
         last = (r.stdout.strip().splitlines() or ["(no output)"])[-1]
         ok = r.returncode == want and last.startswith(why)     # a FAIL for another reason is not the one asked for

@@ -42,9 +42,15 @@ cd src-tauri && cargo tauri build
 python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos/Lumen.app
 ```
 
+On Windows the same `cargo tauri build` makes a per-user NSIS installer (`src-tauri/tauri.windows.conf.json`), and
+the launcher test takes it, installs it silently into a temporary folder and uninstalls it at the end:
+`python src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/nsis/<name>-setup.exe`.
+
 The launcher test downloads Python into a fresh temporary data folder, so it needs the network.
 `python3 src-tauri/scripts/launcher_selftest.py` checks the launcher test itself against fake apps (no build, no
-network). CI (`.github/workflows/ci.yml`) runs the two checks, the self-test, the Mac build and the launcher test on
+network; macOS). `python3 src-tauri/scripts/pdf_utf8_test.py <uv>` checks that Chinese text comes through the tool
+pipes intact (Lumen converts a PDF named in Chinese; needs the network). CI (`.github/workflows/ci.yml`) runs the two
+checks, the self-test, the Mac and Windows builds, the launcher test on both, and the Chinese-text test on Windows, on
 pull requests and on `main`.
 
 ## Interface text

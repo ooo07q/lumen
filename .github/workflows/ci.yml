@@ -1,4 +1,5 @@
-# Builds the Mac app and checks it from outside (spec #2, seam 2; ticket #5). Needs no Jev key and no test vault.
+# Builds the Mac and Windows apps and checks them from outside (spec #2, seam 2; tickets #5, #6). Needs no Jev key
+# and no test vault.
 name: CI
 
 on:
@@ -51,3 +52,29 @@ jobs:
           UV=src-tauri/binaries/uv-aarch64-apple-darwin
           $UV python install 3.12
           "$($UV python find --managed-python 3.12)" src-tauri/scripts/launcher_selftest.py
+
+  launcher-windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5          # stage.py (the build's first step) and the launcher test
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "2.13.1" --locked
+      - name: Build the installer (NSIS, per user)
+        working-directory: src-tauri
+        run: cargo tauri build
+      - name: Launcher test (installs silently, empty vault, fresh app data; closes the window)
+        shell: pwsh
+        run: |
+          $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+          python src-tauri/scripts/launcher_test.py $setup
+      - name: Chinese text through the tool pipes (a PDF named and titled in Chinese, converted by Lumen's tidy)
+        if: ${{ !cancelled() }}
+        run: python src-tauri/scripts/pdf_utf8_test.py src-tauri/binaries/uv-x86_64-pc-windows-msvc.exe

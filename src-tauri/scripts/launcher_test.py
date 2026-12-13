@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Launcher test for the packaged app (spec #2, seam 2). Stdlib only.
 
-  python3 src-tauri/scripts/launcher_test.py path/to/Lumen.app [--click-close] [--keep]
+  python3 src-tauri/scripts/launcher_test.py path/to/Lumen.app [--click-close] [--keep]      (macOS)
+  python  src-tauri/scripts/launcher_test.py path/to/Lumen_<version>_x64-setup.exe [--keep]   (Windows)
 
+On Windows it first installs the app silently, per user, into a temporary folder (and uninstalls it at the end).
 It opens the app with a fresh app data folder and an empty vault, then checks from outside:
   1. the server answers on the port the app saved in its data folder;
   2. after the app is opened again, it uses the same port;
   3. after the window is closed, no server or child process is left and the port is free.
 The first run downloads Python into the fresh data folder, so it needs the network.
 """
+import glob
 import json
 import os
 import socket
@@ -19,18 +22,32 @@ import time
 import urllib.request
 
 APP = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else sys.exit(__doc__)
-EXE = os.path.join(APP, "Contents", "MacOS", "Lumen")
+WINDOWS = os.name == "nt"
+EXE = None if WINDOWS else os.path.join(APP, "Contents", "MacOS", "Lumen")      # (Windows: set by install())
 FIRST_START = int(os.environ.get("LAUNCHER_FIRST_START", 600))     # seconds: the first launch downloads Python
 START = int(os.environ.get("LAUNCHER_START", 60))                  # (launcher_selftest.py shortens both)
 
 
+PROCESS_QUERY_LIMITED_INFORMATION, STILL_ACTIVE, WM_CLOSE = 0x1000, 259, 0x0010     # (Windows API)
+
 RUNNING = []                            # the app opened last, quit if a check fails
 
 
+LOGDIR = []                             # the app data folder, whose desktop.log is shown when a check fails
+
+
 def fail(msg):
+    for d in LOGDIR:
+        try:
+            tail = open(os.path.join(d, "desktop.log"), encoding="utf-8", errors="replace").read().splitlines()[-15:]
+            print("desktop.log (last lines):\n  " + "\n  ".join(tail))
+        except OSError:
+            pass
     print("FAIL: " + msg)
     for p in RUNNING:
         if p.poll() is None:
+            if WINDOWS:                     # no SIGTERM there: end the whole tree
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
             p.terminate()                   # the app stops its server on SIGTERM
             try:
                 p.wait(20)
@@ -78,8 +95,13 @@ def listening(port):
 
 
 def descendants(pid):
-    """Every process below pid, read from ps (pid, ppid pairs)."""
-    rows = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True).stdout.split("\n")
+    """Every process below pid, read from ps (Windows: the process list) as pid, ppid pairs."""
+    if WINDOWS:
+        rows = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object "
+                               "{ \"$($_.ProcessId) $($_.ParentProcessId)\" }"], capture_output=True, text=True).stdout
+    else:
+        rows = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True).stdout
+    rows = rows.split("\n")
     kids = {}
     for r in rows:
         if r.strip():
@@ -93,7 +115,44 @@ def descendants(pid):
     return out
 
 
+def described(pids):
+    """The pids with their command lines, for a failure message."""
+    if WINDOWS:
+        ids = " OR ".join("ProcessId=%d" % p for p in pids)
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter '%s' | "
+                              "ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }" % ids],
+                             capture_output=True, text=True).stdout
+    else:
+        out = subprocess.run(["ps", "-o", "pid=", "-o", "command=", "-p", ",".join(map(str, pids))],
+                             capture_output=True, text=True).stdout
+    return "; ".join(l.strip()[:200] for l in out.splitlines() if l.strip()) or ", ".join(map(str, pids))
+
+
+def still_running(kids, secs):
+    """The kids still running after up to secs seconds."""
+    end = time.time() + secs
+    while True:
+        left = [k for k in kids if alive(k)]
+        if not left or time.time() > end:
+            return left
+        time.sleep(0.5)
+
+
 def alive(pid):
+    if WINDOWS:                         # (os.kill would end the process there)
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.windll.kernel32
+        k.OpenProcess.argtypes, k.OpenProcess.restype = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE
+        k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        h = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not h:
+            return False
+        code = wintypes.DWORD()
+        k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return code.value == STILL_ACTIVE
     try:
         os.kill(pid, 0)
         return True
@@ -105,6 +164,8 @@ def alive(pid):
 
 def front_app():
     """The bundle id of the app in front (lsappinfo needs no permission)."""
+    if WINDOWS:
+        return None
     asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
     out = subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout
     return out.split('="')[-1].strip().strip('"') if '="' in out else None
@@ -125,16 +186,45 @@ def open_app(env, secs):
     before = front_app()
     p = subprocess.Popen([EXE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     RUNNING[:] = [p]
-    if "--click-close" not in sys.argv:
+    if "--click-close" not in sys.argv and not WINDOWS:
         give_focus_back(before)
     port = wait(lambda: saved_port(env["LUMEN_APP_DIR"]), secs, "the saved port")
     wait(lambda: answers(port), secs, "the server on port %d" % port)
     return p, port
 
 
+def close_windows_window(pid):
+    """Windows: asks the app's windows to close (WM_CLOSE), as the close button does. True when there was one."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and u.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+    u.EnumWindows(each, 0)
+    for hwnd in found:
+        u.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+    return bool(found)
+
+
 def close_window(p):
     """With --click-close, click the window's close button (needs Accessibility for the terminal); else send
-    SIGTERM, which the app treats the same way. Returns True when the button was clicked."""
+    SIGTERM, which the app treats the same way. On Windows, close the window itself. Returns True when the window
+    was closed (not signalled)."""
+    if WINDOWS:
+        end = time.time() + 20                           # (the window may not be shown yet)
+        while time.time() < end:
+            if close_windows_window(p.pid):
+                return True
+            time.sleep(0.5)
+        fail("the app has no window to close")
     if "--click-close" in sys.argv:
         r = subprocess.run(["osascript", "-e", 'tell application "System Events" to tell (first process whose unix id '
                             'is %d) to click (first button of window 1 whose subrole is "AXCloseButton")' % p.pid],
@@ -146,8 +236,24 @@ def close_window(p):
     return False
 
 
+def install(tmp):
+    """Windows: installs the setup .exe silently, per user, into tmp; returns the uninstaller."""
+    global EXE
+    folder = os.path.join(tmp, "Lumen")
+    r = subprocess.run([APP, "/S", "/D=" + folder], timeout=300)     # (/D must come last, unquoted)
+    found = [os.path.join(folder, "Lumen.exe"), os.path.join(os.environ.get("LOCALAPPDATA", ""), "Lumen", "Lumen.exe")]
+    EXE = next((f for f in found if os.path.isfile(f)), None)
+    if r.returncode or not EXE:
+        fail("the installer did not install Lumen.exe (exit %s, looked in %s)" % (r.returncode, ", ".join(found)))
+    if not glob.glob(os.path.join(os.path.dirname(EXE), "uv*.exe")):
+        fail("the installed app has no uv.exe next to Lumen.exe")
+    print("installed: " + EXE)
+    return os.path.join(os.path.dirname(EXE), "uninstall.exe")
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="lumen-launcher-")
+    uninstall = install(tmp) if WINDOWS else None
     data, vault = os.path.join(tmp, "data"), os.path.join(tmp, "vault")
     os.makedirs(data)
     os.makedirs(vault)
@@ -155,6 +261,7 @@ def main():
         json.dump({"vaults": [{"path": vault, "opened": time.time()}]}, f)
     env = dict(os.environ, LUMEN_APP_DIR=data)
     print("app data: " + data)                      # launcher_selftest.py reads this line
+    LOGDIR[:] = [data]
 
     p, port = open_app(env, FIRST_START)
     print("ok  1. the server answers on the saved port %d" % port)
@@ -166,7 +273,9 @@ def main():
         fail("no server process under the app")
     close_window(p)
     wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
-    wait(lambda: not any(alive(k) for k in kids), 10, "the server and its children to stop")
+    left = still_running(kids, 10)
+    if left:
+        fail("still running 10 s after the app quit: " + described(left))
     if listening(port):
         fail("port %d still answers after the app quit" % port)
 
@@ -177,14 +286,18 @@ def main():
     kids = descendants(p.pid)
     clicked = close_window(p)
     wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
-    left = [k for k in kids if alive(k)]
+    left = still_running(kids, 10)
     if left:
-        fail("still running after the window closed: %s" % left)
+        fail("still running 10 s after the window closed: " + described(left))
     if listening(port):
         fail("port %d still answers after the window closed" % port)
     print("ok  3. %s: no server or child process left, port free" % ("window closed" if clicked else "SIGTERM"))
     if "--keep" not in sys.argv:
-        subprocess.run(["mv", tmp, os.path.expanduser("~/.Trash/")], check=False)
+        if WINDOWS:                                      # the temporary folder stays (no Trash to move it to)
+            if os.path.isfile(uninstall):
+                subprocess.run([uninstall, "/S"], timeout=300)
+        else:
+            subprocess.run(["mv", tmp, os.path.expanduser("~/.Trash/")], check=False)
     print("PASS")
 
 

@@ -73,12 +73,14 @@ pub fn log(data: &Path, line: &str) {
 pub struct Server {
     child: Mutex<Option<Child>>,
     stopping: AtomicBool,
+    logdir: Mutex<Option<PathBuf>>, // the app data folder, once start() knows it: stop() says what it did there
 }
 
 impl Server {
     /// Starts the server and returns the link that opens the page (with its access key).
     pub fn start(&self, res: &Path, data: &Path, show: impl Fn(Show)) -> Result<String, StartError> {
         fs::create_dir_all(data).map_err(|e| format!("app data folder: {e}"))?;
+        *self.logdir.lock().unwrap() = Some(data.to_path_buf());
         let port = saved_port(data)?;
         if TcpListener::bind(("127.0.0.1", port)).is_err() {
             return Err(format!("port {port} is busy").into());
@@ -95,6 +97,10 @@ impl Server {
         cmd.arg(res.join("server.py")).args(["--port", &port.to_string()]).current_dir(res)
             .env("PYTHONDONTWRITEBYTECODE", "1").env("PYTHONUNBUFFERED", "1")
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(log_file(data)?);
+        if cfg!(windows) {
+            // UTF-8 pipes and files, not the code page (lines() below stops at bytes that aren't UTF-8)
+            cmd.env("PYTHONUTF8", "1");
+        }
         own_group(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| format!("starting server.py: {e}"))?;
         let out = child.stdout.take().unwrap();
@@ -151,6 +157,10 @@ impl Server {
     }
 
     fn keep(&self, child: Child) -> Result<(), StartError> {
+        #[cfg(windows)]
+        if let Err(e) = ends_with_app(&child) {
+            self.note(&format!("shell: {e}"));
+        }
         *self.child.lock().unwrap() = Some(child);
         if self.stopping.load(Ordering::SeqCst) {        // the app quit while this was starting
             self.stop();
@@ -163,8 +173,64 @@ impl Server {
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         let Some(mut child) = self.child.lock().unwrap().take() else { return };
-        kill_tree(&mut child);
+        let pid = child.id();
+        let how = kill_tree(&mut child);
+        self.note(&format!("shell: stopped process {pid} and those under it ({how})"));
     }
+
+    /// A line in desktop.log, once start() knows the app data folder.
+    pub fn note(&self, line: &str) {
+        if let Some(d) = self.logdir.lock().unwrap().as_ref() {
+            log(d, line);
+        }
+    }
+}
+
+/// Windows: puts the child in a job that ends with Lumen. The job's handle is kept open while Lumen runs and the
+/// system closes it when Lumen's process ends, however it ends; closing it ends every process in the job, and the
+/// processes they start join it too. (CI showed Lumen quitting on Windows without reaching stop().)
+#[cfg(windows)]
+fn ends_with_app(child: &Child) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+    type Handle = *mut std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct BasicLimits { per_process_time: i64, per_job_time: i64, flags: u32, min_ws: usize, max_ws: usize,
+                         active: u32, affinity: usize, priority: u32, scheduling: u32 }
+    #[repr(C)]
+    #[derive(Default)]
+    struct ExtendedLimits { basic: BasicLimits, io: [u64; 6], process_memory: usize, job_memory: usize,
+                            peak_process: usize, peak_job: usize }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attrs: Handle, name: *const u16) -> Handle;
+        fn SetInformationJobObject(job: Handle, class: i32, info: *mut std::ffi::c_void, len: u32) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+    }
+    const EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    const KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    static JOB: OnceLock<usize> = OnceLock::new(); // the handle, as a number (raw pointers can't be shared)
+    let job = *JOB.get_or_init(|| unsafe {
+        let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+        if job.is_null() {
+            return 0;
+        }
+        let mut info = ExtendedLimits::default();
+        info.basic.flags = KILL_ON_JOB_CLOSE;
+        let len = std::mem::size_of::<ExtendedLimits>() as u32;
+        if SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION, &mut info as *mut _ as *mut _, len) == 0 {
+            return 0;
+        }
+        job as usize
+    });
+    if job == 0 {
+        return Err(format!("no job for the server: {}", std::io::Error::last_os_error()));
+    }
+    if unsafe { AssignProcessToJobObject(job as Handle, child.as_raw_handle() as Handle) } == 0 {
+        return Err(format!("the server is not in Lumen's job: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 fn uv(data: &Path) -> Command {
@@ -213,7 +279,7 @@ fn own_group(cmd: &mut Command) {
 /// SIGTERM first, so server.py stops its own jobs; then SIGKILL its group and whatever is left of the tree seen
 /// before, but only a pid that still runs the same command (a pid freed meanwhile may belong to someone else now).
 #[cfg(unix)]
-fn kill_tree(child: &mut Child) {
+fn kill_tree(child: &mut Child) -> String {
     let pid = child.id() as i32;
     let tree = descendants(pid);
     unsafe { libc::kill(pid, libc::SIGTERM) };
@@ -230,6 +296,7 @@ fn kill_tree(child: &mut Child) {
     }
     let _ = child.kill();
     let _ = child.wait();
+    "SIGTERM, then SIGKILL".into()
 }
 
 /// Every process as (pid, parent pid, command line), from ps.
@@ -259,8 +326,16 @@ fn descendants(pid: i32) -> Vec<(i32, i32, String)> {
 }
 
 #[cfg(windows)]
-fn kill_tree(child: &mut Child) {
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+fn kill_tree(child: &mut Child) -> String {
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/T", "/F", "/PID", &child.id().to_string()]);
+    own_group(&mut cmd); // no console window flashing up
+    let how = match cmd.output() {
+        Ok(o) => format!("taskkill {}: {} {}", o.status, String::from_utf8_lossy(&o.stdout).trim(),
+                         String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => format!("taskkill did not run: {e}"),
+    };
     let _ = child.kill();
     let _ = child.wait();
+    how
 }

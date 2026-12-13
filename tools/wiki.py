@@ -595,7 +595,8 @@ def convert_pdfs():
     todo, _ = waiting_pdfs()
     if not todo:
         return
-    uv = os.environ.get("LUMEN_UV") or shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
+    uv = os.environ.get("LUMEN_UV") or shutil.which("uv") or os.path.expanduser(
+        "~/.local/bin/uv" + (".exe" if os.name == "nt" else ""))
     if not os.path.exists(uv):
         print("%d new PDF(s) not converted: uv is not installed "
               "(https://docs.astral.sh/uv/)\n" % len(todo))
@@ -605,7 +606,8 @@ def convert_pdfs():
     r = subprocess.run([uv, "run", "--quiet", "--no-project", "--with", "pymupdf4llm>=2.1,<3"] +
                        (["--with", "pyobjc-framework-Vision", "--with", "numpy", "--with", "pillow"] if sys.platform == "darwin" else []) + ["python",
                         os.path.join(TOOLS_DIR, "pdf2raw.py")], capture_output=True, text=True,
-                       env=dict(os.environ, LUMEN_VAULT=VAULT, LUMEN_DATA=DATA))
+                       encoding="utf-8",      # (Windows would read it in its own code page)
+                       env=dict(os.environ, LUMEN_VAULT=VAULT, LUMEN_DATA=DATA, PYTHONIOENCODING="utf-8"))
     for line in (r.stdout.strip() or r.stderr.strip()[-500:] or "(no output)").splitlines():
         print("  " + line)
     print()

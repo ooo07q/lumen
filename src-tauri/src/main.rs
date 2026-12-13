@@ -109,6 +109,7 @@ fn main() {
         .expect("Lumen could not start its window");
     app.run(move |_, e| {
         if let RunEvent::Exit = e {
+            server.note("shell: quitting");
             server.stop();
         }
     });

@@ -703,6 +703,8 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
         is_book = False     # a book's DOI but no chapters (an excerpt, one chapter): a single note
     warns = [w for w, bad in (("no author", not meta["authors"]), ("no date", not meta.get("published")),
                               ("no DOI/arXiv id, metadata from the PDF itself", not meta.get("id"))) if bad] + warns_ocr
+    npages = doc.page_count
+    doc.close()                 # before the PDF is renamed: Windows can't rename a file that is open
 
     if not is_book:
         path = unique_path(base, title)
@@ -711,7 +713,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
         write(path, text, dry)
         new_rel = os.path.relpath(path, VAULT)
         relinked = relink_wiki(meta, new_rel, dry or bool(out_dir))
-        msg = f"add   {os.path.basename(path)}  ({doc.page_count} pages, {nimg} images"
+        msg = f"add   {os.path.basename(path)}  ({npages} pages, {nimg} images"
     else:
         folder = os.path.join(base, title)
         new_pdf = rename_pdf(pdf, title, dry, out_dir)
@@ -721,7 +723,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
             if not os.path.exists(new_list):
                 os.rename(old_list, new_list)
         rel_pdf = os.path.relpath(new_pdf, VAULT)
-        bounds = [p for _, p in toc1] + [doc.page_count + 1]
+        bounds = [p for _, p in toc1] + [npages + 1]
         chapters = []
         if toc1 and toc1[0][1] > 1:
             chapters.append(("Front matter", 1, toc1[0][1] - 1))
@@ -741,7 +743,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
         index = fm(meta, rel_pdf, {"chapters": len(links), **ocr_fm}) + "\n\n## Chapters\n\n" + "\n".join(links) + "\n"
         write(os.path.join(folder, title + ".md"), index, dry)
         relinked = relink_wiki(meta, os.path.relpath(os.path.join(folder, title + ".md"), VAULT), dry or bool(out_dir))
-        msg = f"add   {title}/ (book: {len(chapters)} chapters, {doc.page_count} pages, {nimg} images"
+        msg = f"add   {title}/ (book: {len(chapters)} chapters, {npages} pages, {nimg} images"
     if relinked:
         msg += "; wiki page relinked: " + ", ".join(relinked)
     if warns:
@@ -754,7 +756,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
 def main():
     # The PDF libraries print notices straight to the terminal (some only at exit).
     # Send all of that to /dev/null and keep a private handle for this script's own lines.
-    out = os.fdopen(os.dup(1), "w", buffering=1)
+    out = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")     # (PYTHONIOENCODING doesn't reach this one)
     null = os.open(os.devnull, os.O_WRONLY)
     os.dup2(null, 1)
     os.dup2(null, 2)
