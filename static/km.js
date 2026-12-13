@@ -5,8 +5,8 @@
   // the same line with only a few letters more, and no page name newly in it: what Jev last found still stands for now
   const few = (a, b) => { if (!b.startsWith(a) || b === a) return false; const x = b.slice(a.length); return /^[\x00-\x7f]+$/.test(x) ? !/\s\S/.test(x) && x.length <= 6 : [...x].length <= 3; };
   let asked = null, toMap = false; const newName = (a, b) => { const had = new Set(match(a).map(h => h.path)); return match(b).some(h => !had.has(h.path)); };
-  const MX = { v: 0 }; let G = null, by = null, alive = () => false, el, stage, svg, core, P, K = null, sel = -1, timer = 0, seq = 0, raf = 0, last = 0, comp = false, more = null, jev = null, srcs = null, lastQ = "", focusIn = false, readAt = 0, chats = [], B = null, prevAng = new Map(), run = 0;
-  const things = new Map(), JC = new Map(), norm = s => jevKey(s); if (window.__demo) window.__demo.forget = () => JC.clear();   // comparison demo only: start over
+  const MX = { v: 0 }; let G = null, by = null, alive = () => false, stage, svg, core, P, K = null, sel = -1, timer = 0, seq = 0, raf = 0, last = 0, comp = false, more = null, jev = null, srcs = null, lastQ = "", focusIn = false, readAt = 0, chats = [], B = null, prevAng = new Map(), run = 0;
+  const things = new Map(), JC = new Map(), norm = s => jevKey(s);
   // the search box with Jev connected (2026-12-13, the user: 「全部都用 Jev」, and A for the wait): the whole map is drawn from Jev's answer for the words
   // (server km_map), not from names matched here. Until it answers the map stays as it was and the line under the card says Jev is searching.
   // jq: the words the map shows; jr: Jev's answer for them; JMC: answers kept per words and 換成, so a step back or the same words again do not wait; jx: words Jev did not answer, matched by name
@@ -166,12 +166,12 @@
     if (c.gd) h = say(1, T0("只把說明和設定提供給 AI，不提供你的筆記。"));   // the green button asks with the guide alone (guide.js ask)
     else if (K.loading) h = say(2, T0("正在依語意搜尋…"));
     else if (!s && vis().thread) h = vis().guide && K.note && (!K.path || K.path.length < 3) ? say(1, esc(K.note)) : K.path && K.path.length > 2 ? say(1, L("你看過了 {0} 個頁面。", K.path.length), ASKWAY) : "";
-    else if (!s) { const m = NX.Mind.last("walked"); h = K.walked.length >= 3 ? say(1, L("你從「{0}」看到「{1}」。", esc(K.walked[0]), esc(K.walked[2])), ASKWAY) : ""; }
+    else if (!s) { h = K.walked.length >= 3 ? say(1, L("你從「{0}」看到「{1}」。", esc(K.walked[0]), esc(K.walked[2])), ASKWAY) : ""; }
     else if (K.ask && !n) h = say(1, T0("沒有符合的名稱。"), full);
     else if (more && more.down) h = say(1, more.n ? (more.n === 1 ? T0("Jev 沒有回應，先用關鍵字搜尋到 1 個頁面。") : L("Jev 沒有回應，先用關鍵字搜尋到 {0} 個頁面。", more.n)) : T0("Jev 沒有回應，關鍵字也沒找到。"));
     else if (more) h = say(more.jev ? 2 : 1, more.n ? T0("最相關的頁面顯示在地圖上。") : T0("沒有找到相近的頁面。"), more.n ? '<button type="button" data-km="list" data-fit="list" data-q="' + esc(s) + '">' + FIT.list(esc(s)) + "</button>" : "");   // names what it lists (2026-12-13, the user)
     else if ((vis().meet || vis().rel) && K.meet && K.note) h = say(K.meet.seen ? 2 : 1, esc(K.waiting ? K.note.replace(T0("Jev 還沒看內容。"), "") : K.note) + (K.waiting ? T0("Jev 正在看內容…") : ""), full);   // two or more things typed: the search over 知識庫 and 筆記, not a second way to ask the AI (the card's button asks; the user, 2026-12-12)
-    else if (jev && jev.intent) { const t = esc(c.title);
+    else if (jev && jev.intent) {
       h = !n ? say(2, T0("這幾個頁面裡沒有，可以用 Jev 搜尋全部頁面。"), full) : top.node && !NX.isAsk(s) && leadT() ? '<div class="km-acts">' + full + "</div>" : NX.JEV() ? '<div class="km-acts">' + full + "</div>" : say(2, T0("這幾個頁面和你問的有關。"), full); }   /* with Jev the map is its answer: no sentence, only the search (2026-12-13, the user) */   // the page under the card names itself (Jev 覺得最有幫助的頁面): the card does not say it again (2026-12-12, the user)
     else if (K.waiting) h = say(2, T0("正在搜尋有幫助的頁面…"));
     else if ((vis().says || vis().name === "路徑") && K.note) h = say(1, esc(K.note), K.way1 ? ASKWAY : "");
@@ -355,7 +355,7 @@
   // names: while a Chinese word is still being chosen (underlined), only the names that match are drawn, like typing
   // English; Jev and the reading of what the words are about wait for the word to be chosen (2026-12-07)
   function typed(names) {
-    if (!NX.atMap() || (comp && !names)) return; lastQ = input.value; if (!K) return emptyTyped(); jevStop("map"); const s = draft(); if (window.LXSwipe && LXSwipe.query) LXSwipe.query(input.value.trim()); sel = -1; more = null; jev = null; K.ask = false; K.waiting = K.loading = false; clearTimeout(timer); const my = ++seq; if (P) P.typed();
+    if (!NX.atMap() || (comp && !names)) return; lastQ = input.value; if (!K) return emptyTyped(); jevStop("map"); const s = draft(); if (window.LXSwipe && LXSwipe.query) LXSwipe.query(input.value.trim()); sel = -1; more = null; jev = null; K.ask = false; K.waiting = K.loading = false; clearTimeout(timer); const my = ++seq;
     if (P) P.set("idle"); if (srcs) srcs.on = false; if (jm()) return jtyped(s, my, names);
     if (!names) relP = relate(s); const key = jk(s); if (key && JC.has(key) && NX.JEV()) jev = JC.get(key);
     const held = HOLD && !jev && key && asked && !vis().meet && !K.rel && asked.of === K.cur.path && few(asked.s, s) && !newName(asked.s, s); if (held) jev = asked.r;
@@ -415,10 +415,10 @@
     K.loading = false; P.set("idle"); const a = r.results || [], ns = r.notes || []; K.hits = (stay ? [{ path: stay.path, title: stay.title, type: stay.type, node: stay }] : []).concat(a.filter(x => !stay || x.path !== stay.path).slice(0, 10).map(x => ({ path: x.path, title: x.title, type: x.type, node: by.get(x.path) }))).concat(ns.slice(0, 3).map(x => ({ path: x.path, title: x.title, type: "raw" })));
     if (jevKeep(r)) JEV_CACHE.set(jevKey(s), r); if (r.mode === "stale") return;
     if (K.jnone && a.some(x => x.score > NO)) { K.jnone = ""; jq = s; }   // the words had no page on the map, but the search over everything found some above 0.2: they go on the map
-    more = { n: a.length + ns.length, jev: r.mode === "jev", down: NX.JEV() && !jevKeep(r), r }; if (!K.hits.length) P.set("confused", 3000); else P.play("hop"); draw();
+    more = { n: a.length + ns.length, jev: r.mode === "jev", down: NX.JEV() && !jevKeep(r), r }; if (!K.hits.length) P.set("confused", 3000); draw();
   }
   function centre(p) { const n = by.get(p); if (!n) return; const was = K.cur, wasHome = K.home, typing = !!draft(), same = typing && (K.shown || K.cur).path === p; K.home = false; K.cur = n; seq++; clearTimeout(timer); more = jev = null; K.waiting = K.loading = false; sel = -1; if (srcs) srcs.on = false;
-    if (was.path !== p) { used1(p); NX.Mind.add("walked", { key: p, path: p, title: n.title }); if (window.LXSwipe) LXSwipe.walk(p, true, same); K.walked = K.walked.filter(x => x !== n.title).concat(n.title).slice(-3); P.play("hop"); }
+    if (was.path !== p) { used1(p); NX.Mind.add("walked", { key: p, path: p, title: n.title }); if (window.LXSwipe) LXSwipe.walk(p, true, same); K.walked = K.walked.filter(x => x !== n.title).concat(n.title).slice(-3); }
     else if ((wasHome || typing) && window.LXSwipe) LXSwipe.walk(p, true, same);   // the same page, but the screen changed (from home, or from typing): still a step
     if (input.value) { input.value = ""; relate(""); unhint(); }   // a page clicked while typing becomes the card: the words were for the step before it (its history entry keeps them)
     draw(); }
@@ -492,7 +492,7 @@
       const add = box.querySelector("[data-km-add]"); add.addEventListener("click", () => NX.addSource && NX.addSource.open(add)); emptyTyped(); return; }
     K = { home: !by.get(want), cur, shown: cur, rel: null, pick: relate1, wj: walkJev, wjOn: () => !!NX.JEV() && !K.home && !(walkJev() || {}).fail, hits: [], pills: [], drawn: [], walked: K ? K.walked : [], box: { w: 400, h: 240 }, nodes: G, by, hash, pill, around, ring, way, measure, named: () => [...new Set(NX.found(draft()).map(h => h.p.path))].filter(p => by.has(p)), reading: () => core.matches(":hover") && performance.now() - readAt < 1500 };
     box.innerHTML = '<div class="km"><svg class="km-lines" aria-hidden="true"></svg><section class="km-core" aria-live="polite"><span class="lu-slot"></span><div class="km-t"></div><h1></h1><p></p><div class="km-acts"><button type="button" data-ph-open="">' + T0("打開這個頁面") + '</button><button type="button" class="primary" data-km="send">' + L("請 {0} 回答", NX.ain()) + '</button></div><div class="km-sug"></div></section>' + "</div>";
-    stage = box.querySelector(".km"); svg = stage.querySelector("svg"); core = stage.querySelector(".km-core"); P = NX.pal(core.querySelector(".lu-slot"), "guide");
+    stage = box.querySelector(".km"); svg = stage.querySelector("svg"); core = stage.querySelector(".km-core"); P = NX.pal(core.querySelector(".lu-slot"));
     core.addEventListener("pointermove", () => readAt = performance.now());
     stage.addEventListener("click", e => { const b = e.target.closest(".km-b"), d = e.target.closest("[data-km]");
       if (b) return act(b.parentElement._km, e.metaKey || e.ctrlKey); if (!d) return; const k = d.dataset.km;
@@ -527,7 +527,7 @@
   const get = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
   let early = NX.view() === 3 ? { g: get("/api/home/graph"), b: get("/api/home/brain"), c: get("/api/chats") } : null;
   NX.brain0 = async () => { const e = early; if (e && e.b) { const b = await e.b; e.b = null; if (b && early === e && !NX.brainData) NX.brainData = b; } return NX.brainData || (NX.brainData = await api("/api/home/brain")); };
-  MX.v = 0; const items = [], moveHighlight = () => {};
+  MX.v = 0; const moveHighlight = () => {};
   const s0 = NX.sync; const at = () => { const on = !!(NX.home() && NX.view() === 3 && NX.curPlace() === "wiki"); if (document.body.classList.contains("km-at") !== on) { document.body.classList.toggle("km-at", on); if (on) moveHighlight(); else if (stage) { clearTimeout(timer); seq++; } } };
   new MutationObserver(at).observe($("#view"), { childList: true, attributes: true }); if ($("#home")) new MutationObserver(at).observe($("#home"), { childList: true, attributes: true }); new MutationObserver(at).observe(document.body, { attributes: true, attributeFilter: ["class"] }); NX.sync = () => { s0(); setTimeout(at, 0); };
   at();

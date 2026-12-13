@@ -51,7 +51,6 @@
   // a right click, ⌥-click or the context-menu key: always the same menu at the same place, under the button (2026-12-12, the user, round 18:
   // opened where the pointer was, it stood somewhere else each time). Pressed again while it is open, the button only closes it (app.js MENU.src)
   btn.addEventListener("contextmenu", e => { e.preventDefault(); if (MENU.skip === btn) { MENU.skip = null; return; } menu(); });
-  NX.splitOn = (d, note) => split(d, note); NX.splitOnly = only;
   // one press is always Lumen left, the tab right; 上下 only when chosen in the ⌥ menu or by dragging a tab to the
   // bottom edge, and it is not carried over to the next press (2026-12-04: a top/bottom split stuck with the tab on top, under the bar)
   // the half last used ("home" | "note"), which 上一頁/下一頁 move (app.js NAV.target). Kept for the window's life, so a reload goes on with
@@ -97,5 +96,5 @@
       for (const x of r.cssRules) if (x.selectorText && !/^(:root|html|body)$/.test(x.selectorText.trim())) { if (m[1] === "max") out.push("@container pane (max-width:" + m[2] + "px){" + x.cssText + "}"); else out.push("@container pane (max-width:" + (m[2] - 1) + "px){" + x.selectorText + "{" + [...x.style].map(p => p + ":revert-layer").join(";") + "}}"); } } }
     return out.filter(x => !/revert-layer/.test(x)).join("\n"); }
   const st = document.createElement("style"); st.textContent = panes(); document.head.append(st);
-  NX.lay = lay; NX.splitState = () => Object.assign({ on: NX.split(), as: dir() }, ST); lay();
+  NX.lay = lay; lay();
 })();

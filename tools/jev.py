@@ -193,9 +193,6 @@ def page_card(p):
     return {"title": p.name, "type": p.type, "summary": str(p.fm.get("summary", ""))}
 
 
-JOURNAL = wiki.JOURNAL
-
-
 def private(path):
     """The human's journal, and the folders closed to AI (wiki.private), never go to Jev (CLAUDE.md §6)."""
     return wiki.private(path)

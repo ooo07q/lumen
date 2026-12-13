@@ -96,7 +96,6 @@
     // ‹ › stay at every width (2026-12-10, the user): a narrow capsule shortens the search box's hint instead (hint(), down to the magnifier alone)
     cap.style.top = ct === 10 ? "" : Math.round(ct) + "px"; cap.style.left = Math.round(cl) + "px"; cap.style.width = Math.round(cw) + "px"; row.style.left = Math.round(rl) + "px"; row.style.top = Math.round(rt) + "px";
   }
-  NX.placeTop = place;
   // ---- the box's hint: the whole sentence when it fits, a short one when the capsule is narrow (2026-12-08, break-ui); a place's own hint (資料夾) is left alone; with no room even for 搜尋, only the magnifier. Its room is the box's width less its sides (an input's clientWidth had them taken off already, 2026-12-10: the words went too soon)
   const sb = $("#search"), PH = [T("搜尋頁面、筆記，或按 ⌘ + Enter 問 AI"), T("搜尋頁面或問 AI"), T("搜尋")], ctx = document.createElement("canvas").getContext("2d");
   const hint = () => { if (sb.placeholder && !PH.includes(sb.placeholder)) return; const st = getComputedStyle(sb); ctx.font = st.font; const room = sb.getBoundingClientRect().width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) - parseFloat(st.borderLeftWidth) - parseFloat(st.borderRightWidth) - 4, p = PH.find(x => ctx.measureText(x).width <= room) || ""; if (sb.placeholder !== p) sb.placeholder = p; };

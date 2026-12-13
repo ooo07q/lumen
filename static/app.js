@@ -1,5 +1,5 @@
 "use strict";
-// Three-column notes prototype: tree | note tabs | links & suggestions. Talks to app/server.py.
+// Lumen's page: the notes tree, note tabs and editor, search, the AI chat and settings. Talks to server.py.
 // md.js (loaded first) renders Markdown and reads window.TREE.
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -8,10 +8,8 @@ const TYPE_ORDER = ["concept", "entity", "source", "analysis", "overview"];
 const QUEUE_LABEL = { "ingest": T("建議整理"), "continue a work": T("接著整理同一本書"), "check": T("其他筆記"),
   "duplicate?": T("可能和別的筆記重複"), "reconvert": T("轉檔不完整，要重新轉檔"), "skip (no content)": T("沒有內容") };
 // Jev in plain words: the people using Lumen may never have heard of it, nor of probabilities
-const pct = p => Math.round(p * 100) + "%";
 const REL_WORD = [T("和知識庫現有的主題都無關，整理它等於開一個新主題"), T("只順帶提到知識庫裡有的內容"),
   T("和知識庫裡的主題相同，能補上新的論點、例子或資料"), T("是原著或重要研究，知識庫好幾個頁面都在討論")];
-const SUB_WORD = [T("幾乎沒有內容，只有封面、目錄或幾行字"), T("短文或簡介"), T("完整的文章、章節或訪談")];
 // what Jev suggests, said as the suggestion itself, never as a score (the user, 2026-12-12: 不要寫分數直接寫具體的建議內容)
 function jevSays(t) {
   const rel = t.relevance != null ? REL_WORD[t.relevance] : "";
@@ -1162,7 +1160,6 @@ function activate(i, push = true) {
   if (i === S.active && $("#view").dataset.tab === String(tab() && tab().id)) return;
   stash();
   S.active = i;
-  const t = tab();
   renderTabbar(); renderView(); renderTree(); loadPanel();
   if (push) navRecord();
 }
@@ -1801,8 +1798,6 @@ function nextHighlight() {
 
 // ============================================================ right panel
 
-const W_LABEL = { 2: T("主題"), 1: T("有討論"), 0: T("順帶提到") };
-
 function mentionRow(m) {
   const no = m.refers != null && m.refers <= 0.2;
   return '<div class="mention' + (no ? " no" : "") + (m.linked ? "" : " un") + '" data-path="' + esc(m.path) + '" data-names="' + esc(JSON.stringify([m.title, ...(m.aliases || []), ...m.matched])) +
@@ -2334,7 +2329,7 @@ async function poll() {
   setTimeout(poll, 4000);
 }
 
-// a note open in a tab renamed or moved outside Lumen (Finder, Obsidian; the server finds it by its identity): the tab,
+// a note open in a tab renamed or moved outside Lumen (Finder or another app; the server finds it by its identity): the tab,
 // its title, and the steps back and forward follow it to the new name, as after a rename in Lumen (2026-12-12, the user).
 // A note copied then deleted (a move to another disk) is a new file: its tab stays as for a deleted note.
 async function followMoved(from, to) {

@@ -1,6 +1,6 @@
 // Third round, from 思路: one straight time line, from where you began down to the page you are after, that also leads you on.
 (() => {
-  const H = window.KM_H, TT = window.T, L = window.KL, { col, edges, page, top, trail, chainOf, clear } = H, DEMO = !!window.__demo; let older = 0, lastAt = null;
+  const H = window.KM_H, TT = window.T, L = window.KL, { edges, page, top, trail, chainOf } = H; let older = 0, lastAt = null;
   const N = (k, p) => k.by.get(p).n.filter(x => k.by.has(x)), short = (s, n) => { s = (s || "").split(/[;；：]|:(?!\/\/)|。|\. | — /)[0]; return s.length > n ? s.slice(0, n - 1) + "…" : s; };
   const say = (id, label, p) => ({ id, label, cls: "say", path: p, o: 1 });
   // a note beside a page takes the room there is up to the window's edge (2026-12-03 「補充文字隨著視窗大小自適應」): 160–440px wide, two lines of text
@@ -38,11 +38,11 @@
     shown.forEach((q, j) => { const n = shown[j + 1], kind = (n || q).cls.startsWith("via") || (ghost && !n) ? "via" : "way", t = !row && notes.get(q.id); if (t) lines.push([q.id, t.id, kind], [t.id, n ? n.id : "core", kind]); else lines.push([q.id, n ? n.id : "core", kind]); }); pills.push(...shown, ...notes.values());
     // where you once turned another way
     // a branch has its own id (2026-12-04): with the page's path as id, the same page in another list took its place and the line crossed the map
-    if (k.W >= 820 && !row) { let yy = a; shown.filter(q => !q.cls.startsWith("via")).forEach(q => { const o = Object.keys(T.up).filter(x => T.up[x] === q.path && !seen.has(x)); if (!o.length) return; const t = Object.assign(page(k, o[0], "", o.length > 1 ? L("另外 {0} 個頁面", o.length) : TT("另一個頁面")), { id: "br:" + o[0] }), m = k.measure(t)[1]; t.x = DEMO ? -320 : -240; t.y = Math.max(yy + m / 2, q.y); if (t.y + m / 2 > tp - 80 && t.y > q.y) return; t.o = .7; yy = t.y + m / 2 + 8; pills.push(t); lines.push([q.id, t.id]); }); }
+    if (k.W >= 820 && !row) { let yy = a; shown.filter(q => !q.cls.startsWith("via")).forEach(q => { const o = Object.keys(T.up).filter(x => T.up[x] === q.path && !seen.has(x)); if (!o.length) return; const t = Object.assign(page(k, o[0], "", o.length > 1 ? L("另外 {0} 個頁面", o.length) : TT("另一個頁面")), { id: "br:" + o[0] }), m = k.measure(t)[1]; t.x = -240; t.y = Math.max(yy + m / 2, q.y); if (t.y + m / 2 > tp - 80 && t.y > q.y) return; t.o = .7; yy = t.y + m / 2 + 8; pills.push(t); lines.push([q.id, t.id]); }); }
     // 重新開始 was removed 2026-12-04 (the user's choice): the home button ends the thread now (KM_H.reset)
     k.path = way.length ? way.concat(c.path).map(p => k.by.get(p).title) : null;
     const note = k.typing && !h ? "" : ghost ? (known ? TT("你剛才看過這個頁面。") : !road ? TT("還沒有連結連到這個頁面。") : mid.length ? (mid.length === 1 ? L("從「{0}」經過 1 個頁面到這裡。", rc.title) : L("從「{0}」經過 {1} 個頁面到這裡。", rc.title, mid.length)) : L("和「{0}」有直接的連結。", rc.title)) : way.length ? L("你看過了 {0} 個頁面。", way.length + 1) : TT("輸入一個名稱，或點擊下面的頁面，時間線從這裡開始。");
-    return { c, way, seen, shown, pills, lines, cy, tp, bt: cy + bh, a, b, note, mid, L() { return { core: c, cx: 0, cy, pills, lines, note, mid: !DEMO }; } };   // mid: this layout means the card to stand at the middle (km.js fit)
+    return { c, way, seen, shown, pills, lines, cy, tp, bt: cy + bh, a, b, note, mid, L() { return { core: c, cx: 0, cy, pills, lines, note, mid: true }; } };   // mid: this layout means the card to stand at the middle (km.js fit)
   }
   // what could come next, and why: from the links alone, or what Jev found while you type
   function ideas(k, s0) {

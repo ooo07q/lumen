@@ -684,5 +684,5 @@ const Wys = (() => {
     return el;
   }
 
-  return { mount, attach, value, swap, insertMd, bar, parse, propsBlock };
+  return { mount, attach, value, swap, insertMd, bar, propsBlock };
 })();

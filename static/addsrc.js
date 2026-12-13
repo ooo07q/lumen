@@ -385,5 +385,5 @@
     const wait = setInterval(() => { if (END.includes(turn.status) || turn.undone) { clearInterval(wait); next(); } }, 1500);
   }
 
-  NX.addSource = { open, clip, addFiles, convertPage, text: textForm, todoPage, isUrl, hint: showHint };   // hint: the box changed without a key (the map's Esc, home, back): the hint shows or goes with it
+  NX.addSource = { open, clip, convertPage, text: textForm, todoPage, isUrl, hint: showHint };   // hint: the box changed without a key (the map's Esc, home, back): the hint shows or goes with it
 })();

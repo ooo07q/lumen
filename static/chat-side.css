@@ -40,8 +40,6 @@
 .ai-down:active, .ai-down.pressed { scale: .96; }
 #nx-job-body .ai-down-wrap { display: none; }
 /* what the AI is doing now, at the top of the side column, with 停止 under it */
-#ai-conv .cs-side .cs-status { display: flex; align-items: center; gap: 6px; color: var(--text); }
-#ai-conv .cs-side .cs-status .spin { flex: none; }
 /* every waiting line (找相關的頁…, Jev 選模型…, Sonnet 想一下…) is one piece in the answer's own column, in the same look (2026-12-08) */
 #ai-conv .ai-a .ai-wait { grid-column: 1; display: flex; align-items: center; gap: 8px; color: var(--muted); }
 #ai-conv .ai-a .ai-wait .spin { flex: none; }

@@ -366,5 +366,5 @@
   }, true);
 
   // ---------- what app.js asks of the guide's tab
-  NX.guide = { open, go, render, key: t => vkey(t.view), point, stop: stopPoint, ask, askMore, card, act, marks, link, state: () => ({ cur: G.cur, point: P.on && { step: P.steps[P.i], i: P.i, n: P.n } }) };
+  NX.guide = { open, go, render, key: t => vkey(t.view), askMore, card, act, marks, link };
 })();

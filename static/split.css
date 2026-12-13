@@ -9,7 +9,6 @@ body.nx-split #view:has(> .file-body, > .cmp) { flex: 1 0 auto; }
 body.nx-split.km-at #home, body.nx-split.proto-chat #home { height: 100%; flex: none; overflow: hidden; } body.nx-split.km-at #home-pane, body.nx-split.proto-chat #home-pane { overflow: hidden; }
 body.nx-split #home > .place-tabs { display: none !important; }
 body.nx-split .ph:not(.ph3) { padding-top: 28px; }
-body.nx-split .km-foot { max-width: calc(100% - 40px); }
 /* the line between: 1px to look at, 13px to hold */
 body.nx-split .sp-div { display: block; position: relative; z-index: 6; background: var(--line); touch-action: none; } .sp-div::before { content: ""; position: absolute; inset: 0 -6px; }
 .sp-div[aria-orientation="vertical"] { cursor: col-resize; } .sp-div[aria-orientation="horizontal"] { cursor: row-resize; } .sp-div[aria-orientation="horizontal"]::before { inset: -6px 0; }

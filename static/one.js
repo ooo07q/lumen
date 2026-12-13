@@ -16,8 +16,6 @@
   q("#nx-foot").append(q("#panel"));
   const pop = q("#nx-pop");
   // ---- where you are
-  const placeOf = t => !t ? "raw" : t.path && inJournal(t.path) ? "journal" : t.kind === "file" ? "assets" : (t.note && t.note.page) || (t.path && !mine(t.path)) ? "wiki" : "raw";
-  const here = () => NX.home() ? (NX.curPlace() === "chat" ? "wiki" : NX.curPlace()) : tab() ? placeOf(tab()) : "raw";
   const mark = () => { if (!S.tree) return; q("#nx-folders").setAttribute("aria-expanded", !!popFor || !!(NX.folders && NX.folders.isOpen())); };
   function go(k) { closePop(); NX.showPlace(k); sync(); }
   // the places' own row of tabs (#nx-tabs) was taken out (2026-12-09): it had been hidden since the 資料夾 panel took the places over, and dragging a place to an edge with it could never happen
@@ -91,12 +89,12 @@
     showMenu(r.left, r.bottom + 6, items, [r.left, r.bottom], false, b); });
   // ---- AI: asking happens in 知識庫, work shows on the top line
   const sa0 = window.startAgent; window.startAgent = function (t, x) { if (S.tree && !S.tree.read_only) NX.jobTab(); acting = true; const p = sa0(t, x); acting = false; jobOpen = true; job(); return p; };
-  const ask1 = window.askAI; let from = false;
-  window.askAI = function (s, o, find) { from = !NX.home(); closePop(); return ask1(s, o, find); };
+  const ask1 = window.askAI;
+  window.askAI = function (s, o, find) { closePop(); return ask1(s, o, find); };
   NX.chat = fresh => { if (acting) return; closePop(); if (!(NX.home() && NX.view() === 3)) { NX.showPlace("wiki"); } NX.chatMode(fresh === true); sync(); };
   // asked inside the conversation on screen: it stays there, with its background. Asked while a note is on screen (alone or
   // beside the map): a new conversation next to it, that note as the background (a journal goes along only when 日記給誰看 lets that AI see it, askAI)
-  window.showRight = function (name) { if (name !== "ai" || acting || !S.tree) return; from = false;
+  window.showRight = function (name) { if (name !== "ai" || acting || !S.tree) return;
     const t = tab(), v = q("#view"), shown = t && v && v.dataset.tab === String(t.id) && (NX.split() || !NX.home());
     const note = shown && t.kind === "note" && t.note && !NX.askCtx ? { path: t.path, title: t.title, private: !!t.note.private } : null;
     const fresh = !!NX.askFresh; NX.askFresh = false;   // asked from the guide: a new conversation, even with one on screen (app.js askAI)
@@ -144,7 +142,7 @@
   // ---- names of the knowledge base in the note: the dashed lines and the margin beside the paragraph are assist.js (旁註, 2026-12-09; no card on a name since 2026-12-10)
   let uT = 0;
   function underline() { clearTimeout(uT); uT = setTimeout(() => { if (window.Assist) Assist.tab(); }, 60); }
-  NX.underline = underline; NX.pc0 = pc0;
+  NX.pc0 = pc0;
   // ---- writing pages: Lumen by the title, one thing at a time
   const one = () => { const b = q("#pal-body"); if (!b || b._nx) return; const items = [...b.children].flatMap(c => c.classList.contains("nx-morebtn") ? [] : c.id === "pal-c" ? [...c.querySelectorAll(".m-card")] : [c]).filter(x => x.textContent.trim() && !x.classList.contains("jev-off") && !x.classList.contains("nx-keep")).sort((x, y) => (+getComputedStyle(x.closest("#pal-body > *")).order || 0) - (+getComputedStyle(y.closest("#pal-body > *")).order || 0));
     b.querySelectorAll(".nx-more").forEach(x => x.classList.remove("nx-more")); const old = b.querySelector(".nx-morebtn"); b._nx = true; if (old) old.remove();
@@ -164,5 +162,5 @@
   const rt0 = window.refreshTree; window.refreshTree = async function () { const r = await rt0(); mark(); return r; };
   addEventListener("resize", () => { if (popFor) closePop(); });
   (async () => { while (!S.tree || !NX.railOrder) await new Promise(r => setTimeout(r, 60)); sync(); })();
-  NX.closePop = closePop; NX.go = go; NX.state = () => ({ popFor, here: here(), jobOpen });
+  NX.closePop = closePop; NX.go = go;
 })();

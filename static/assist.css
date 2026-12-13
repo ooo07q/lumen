@@ -15,7 +15,6 @@
 /* the head: 這一段 and the paragraph's first words in the note's serif (a page: its name), 固定 / 取消固定 and 收起 */
 .as-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-right: 8px; margin-bottom: 8px; }
 .as-head h3 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--muted); }
-.as-of { font-family: var(--serif); font-weight: 400; }
 .as-acts { flex: none; display: inline-flex; gap: 2px; }
 :is(#view, #n-main) .as-act { flex: none; height: auto; border: none; background: none; padding: 2px 6px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 6px; }
 .as-act[hidden] { display: none; }

@@ -1,5 +1,5 @@
 /* Lumen without a left or right column */
-.nx .rail, .nx .cols > .left, .nx .cols > .right, .nx .cols > .gutter, .nx #toggle-left, .nx #toggle-right, .nx #view > .place-tabs, .nx .proto-picker { display: none !important; }
+.nx .rail, .nx .cols > .left, .nx .cols > .right, .nx .cols > .gutter, .nx #toggle-left, .nx #toggle-right, .nx #view > .place-tabs { display: none !important; }
 .nx .top, .nx .cols { margin-left: 0; }
 .nx .cols { display: grid; grid-template-columns: minmax(0, 1fr) !important; }
 .nx .cols > .center { grid-column: 1; }

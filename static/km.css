@@ -1,5 +1,4 @@
 /* the knowledge base as one map, asked from the top box */
-.nx .proto-picker.km-picker { display: none !important; } body.km-at .proto-picker.km-picker:not([hidden]) { display: flex !important; }
 body.nx.proto-home.proto-v3.km-at #search-form { display: block !important; visibility: visible !important; }
 body.km-at .view, body.km-at .center { overflow: hidden; } body.km-at .view { height: 100%; }
 body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: border-box; }
@@ -28,20 +27,11 @@ body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: bord
 .km-core.one-line .km-acts button[data-fit]:not(.wrap) { white-space: nowrap; overflow: hidden; min-width: 0; max-width: 100%; }   /* a window at its full size: each button on one line, the card's size unchanged (km.js fitBtn ends a long name in …); a smaller window wraps them as before */
 .km-sug .km-acts { max-width: 100%; }
 .km-sug > .km-acts:first-child { margin-top: 2px; }   /* only a button under the line: as far below it as the card's buttons stand above it (14 = 12 + 2; fit1 10 = 8 + 2) (the user, 2026-12-12) */
-.km-step { position: absolute; top: calc(100% + 4px); left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted); pointer-events: none; white-space: nowrap; }
 /* between a map 760 and 660 wide the card and the names shrink a little with every pixel (km.js sets --kn from 0 to 1), so dragging the split's divider never makes them jump (2026-12-13, the user: 「這個動畫過度不順暢」) */
 .km-b { --km-w: calc(190px - 60px * var(--kn, 0)); font-size: calc(13px - 1px * var(--kn, 0)); }
 .km-core { width: min(calc(400px - 100px * var(--kn, 0)), calc(100% - 32px)); padding: calc(18px - 4px * var(--kn, 0)) calc(20px - 4px * var(--kn, 0)); } .km-core h1 { font-size: calc(22px - 4px * var(--kn, 0)); }
-@media (max-width: 760px) { /* the summary keeps its 3 lines: only a short map takes one away (fit3), so a narrower side does not make the card jump (2026-12-13) */ .km-foot { max-width: none; right: 20px; bottom: 64px; } .km-core .lu-slot { width: 60px; height: 60px; } }
+@media (max-width: 760px) { /* the summary keeps its 3 lines: only a short map takes one away (fit3), so a narrower side does not make the card jump (2026-12-13) */ .km-core .lu-slot { width: 60px; height: 60px; } }
 .km-wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; }
-
-/* the comparison demo: three real maps side by side, drawn at half size, so everything in them is twice as large */
-.km-demo header.top, .km-demo body.km-at .proto-picker.km-picker.km-picker, .km-demo .km-foot, .km-demo .lu-slot, .km-demo #nx-job, .km-demo canvas, .km-demo .toast { display: none !important; }
-.km-demo .km-b { --km-w: 300px; font-size: 24px; padding: 9px 20px; border-radius: 26px; border-width: 2px; } .km-demo .km-n .km-k { font-size: 20px; } .km-demo .km-n.dot .km-b { padding: 0; border: none; } .km-demo .km-n.dot .km-b::before { width: 9px; height: 9px; }
-.km-demo .km-core { width: 500px; padding: 24px 28px; border-width: 2px; border-radius: 24px; } .km-demo .km-core h1 { font-size: 36px; } .km-demo .km-core .km-t { font-size: 20px; } .km-demo .km-core p, .km-demo .km-core > .km-acts { display: none; }
-.km-demo .km-sug { font-size: 22px; } .km-demo .km-sug button { font-size: 20px; min-height: 42px; padding: 0 16px; } .km-demo .km-sug .tier { font-size: 18px; } .km-demo .km-lines line { stroke-width: 2; } .km-demo .km-lines line.on { stroke-width: 4; }
-/* the new three in the comparison demo: narrower names and card, so the columns fit the half-size frame */
-.km-demo-new .km-b { --km-w: 236px; padding: 8px 14px; } .km-demo-new .km-core { width: 400px; padding: 22px 26px; } .km-demo-new .km-core h1 { font-size: 34px; }
 
 /* the time line (km-thread.js) */
 .km.thread { container-type: size; } @container (max-height: 620px) { .km-core p { -webkit-line-clamp: 2; } }
@@ -73,15 +63,14 @@ body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: bord
 .km-n.lead .km-b { --km-w: 340px; color: var(--text); font-weight: 600; min-height: 36px; } .km-n.lead .km-k { color: var(--muted); font-weight: 400; }   /* lifted (surface.css), not filled (圈點, 2026-12-11) */ .km-n.next1:not(.lead) .km-b { border-color: var(--text); }
 .km-n.say .km-b { --km-w: 300px; border: none; background: none; padding: 0; min-height: 0; border-radius: 4px; text-align: left; font-size: clamp(11px, calc(.55vw + 5px), 13px); line-height: 1.45; color: var(--muted); }
 .km-n.head { pointer-events: none; } .km-n.head .km-b { background: var(--bg); color: var(--text); font-weight: 600; padding: 2px 8px; }
-.km-demo .km-n.say .km-b { --km-w: 240px; font-size: 20px; } .km-demo .km-n.lead .km-b { --km-w: 440px; min-height: 52px; }
 
 /* 日記給誰看 */
 .j-sw { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 44px; padding: 8px 0; background: none; border: none; text-align: left; } .j-sw small { display: block; font-size: 12px; line-height: 1.5; color: var(--muted); font-weight: 400; white-space: normal; }
 .j-sw i { flex: none; width: 34px; height: 20px; border-radius: 10px; border: 1px solid var(--muted); position: relative; transition: background-color 150ms ease; } .j-sw i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1); }
 .j-sw[aria-checked="true"] i { background: var(--accent); border-color: var(--accent); } .j-sw[aria-checked="true"] i::after { transform: translateX(14px); background: var(--bg); }
 #j-ask { order: 9; }
-.km-n.over .km-b { background: var(--bg); padding: 3px 6px; text-align: center; } .km-n.over .km-b { --km-w: 280px; } .km-demo .km-n.over .km-b { --km-w: 290px; font-size: 19px; } .km-n.say .km-b { background: var(--bg); } .km-demo .km-n.say .km-b { line-height: 1.35; }
-.km-n.lead.chain .km-b { --km-w: 280px; } .km-demo .km-n.lead.chain .km-b { --km-w: 270px; } .km-demo .km-n.say.over .km-b { --km-w: 290px; }
+.km-n.over .km-b { background: var(--bg); padding: 3px 6px; text-align: center; } .km-n.over .km-b { --km-w: 280px; } .km-n.say .km-b { background: var(--bg); }
+.km-n.lead.chain .km-b { --km-w: 280px; }
 .km-core.home > .km-acts { display: none; }   /* the home card is no page: nothing to open or ask yet */
 /* the question offered on the start screen: as wide as the main suggestion, but outlined, so the card stays the main thing (2026-12-03) */
 .km-n.ask .km-b { --km-w: 340px; min-height: 36px; }

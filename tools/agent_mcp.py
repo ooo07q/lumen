@@ -34,7 +34,6 @@ PHASE = os.environ.get("LUMEN_AGENT_PHASE", "plan")
 JEV_ON = os.environ.get("LUMEN_AGENT_JEV") == "1"
 TASK = os.environ.get("LUMEN_AGENT_TASK", "")
 FILES = os.environ.get("LUMEN_AGENT_FILES") == "1" or PHASE == "lean"
-RUN = os.environ.get("LUMEN_AGENT_RUN", "")
 WHOLE = os.environ.get("LUMEN_AGENT_WHOLE") == "1"          # the user asked for the note to be read whole
 # a long note organised a part at a time: this run covers lines PART ("A-B") of the note NOTE only
 NOTE = os.environ.get("LUMEN_AGENT_NOTE", "")

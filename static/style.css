@@ -360,7 +360,6 @@ button.danger, .primary.danger { background: var(--missing); border-color: var(-
 .modal code { font-size: 12px; background: var(--code); padding: 0 4px; border-radius: 3px; }
 .modal-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .icon-btn:disabled { opacity: .35; cursor: default; background: none; }
-.brand-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .vault-where { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .vault-where.prot { color: var(--missing); font-weight: 600; }
 .to-note { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; background: var(--panel); }
@@ -374,10 +373,6 @@ button.danger, .primary.danger { background: var(--missing); border-color: var(-
 @media (hover: hover) and (pointer: fine) { .brand:hover { background: var(--hover); } }
 .brand { transition: background-color 150ms ease, transform 160ms var(--ease-out); }
 .brand:is(:active, .pressed) { transform: scale(0.98); }
-.brand-text .app-name { font-weight: 700; letter-spacing: .01em; }
-.vault-line { display: flex; gap: 6px; align-items: baseline; font-size: 12px; font-weight: 500; color: var(--muted); min-width: 0; }
-.vault-line #vault-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-.vault-line #vault-name::after { content: " ▾"; font-size: 10px; }
 .vault-where:empty { display: none; }
 h1.renamable { cursor: text; border-radius: 6px; }
 h1.renamable:hover { background: var(--panel); }
@@ -474,7 +469,6 @@ h1.renamable:hover { background: var(--panel); }
 .ai-a { margin-top: 10px; font-size: 13.5px; line-height: 1.65; }
 .ai-a p { margin: 6px 0; } .ai-a ul { padding-left: 18px; margin: 6px 0; } .ai-a li { margin: 3px 0; }
 .ai-a a.wl { color: var(--accent); cursor: pointer; }
-.demo-tag { display: inline-block; font-size: 11px; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 0 6px; margin-bottom: 4px; }
 .ai-meta { font-size: 11px; color: var(--muted); margin-top: 6px; }
 .ai-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .ai-acts button { font-size: 12px; height: 28px; padding: 0 10px; }
@@ -558,8 +552,7 @@ h1.renamable:hover { background: var(--panel); }
 .cn-detail input { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 .cn-gpt { background: #000; color: #fff; border-color: #000; }   /* fixed: ChatGPT's own black button */
 .cn-err { color: var(--missing); }
-.cn .small, .cn-radio { font-size: 12.5px; }
-.cn-radio { display: block; margin: 4px 0; font-size: 14px; }
+.cn .small { font-size: 12.5px; }
 
 .cn-sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted, #888); margin-top: 2px; }
 
@@ -798,13 +791,11 @@ details.what p { margin: 6px 0 0; line-height: 1.6; }
 .tree .row .r-kind { flex: none; margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 11px; }
 .tree .group .r-how { float: right; font-weight: 400; color: var(--muted); }
 /* the hidden start of an answer (the AI's own thinking): one quiet line above it, opened on request */
-.ai-why { margin: 4px 0 2px 12px; }
 /* background suggestions under the box to ask (2026-12-04): quiet pills, the same press as other buttons */
 .ai-ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ai-ctx .chip.ctx-sug { font: inherit; font-size: 12px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); cursor: pointer; transition: color 150ms ease, border-color 150ms ease, transform 120ms var(--ease-out); }
 @media (hover: hover) and (pointer: fine) { .ai-ctx .chip.ctx-sug:hover { color: var(--text); border-color: var(--muted); } }
 .ai-ctx .chip.ctx-sug:active { transform: scale(.97); }
-.ai-ctx .ctx-often { margin-left: 6px; }
 /* 2026-12-04: the box to ask presses like the search box (home.css .search.pressed: scale .98, 160ms strong ease-out) */
 #ai-input { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
 #ai-input.pressed { transform: scale(0.98); }

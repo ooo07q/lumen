@@ -4,7 +4,6 @@
 (() => {
   const q = s => document.querySelector(s);
   const H = s => esc(String(s ?? ""));
-  const isImg = p => /\.(png|jpe?g|gif|webp|svg|heic|avif)$/i.test(p);
   const dayOf = (p, full) => { const n = baseName(p), m = n.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (full && USE_DICT ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(LANG, { year: "numeric", month: "short", day: "numeric", weekday: "short" }) : (full ? monthLabel(+m[1], +m[2]) + " " : "") + dayLabel(+m[1], +m[2], +m[3], WEEK[new Date(+m[1], +m[2] - 1, +m[3]).getDay()])) + (n.length > 10 ? " " + n.slice(10) : "") : n; };   // full: with the month, where no month heading is above it (en, ja, ko: the language's own whole date)
   const notesN = (n, todo) => todo === 0 ? KL("{0} 篇", n) : todo === n ? KL("{0} 篇，都還沒整理", n) : KL("{0} 篇，{1} 篇還沒整理", n, todo);
   const flash = el => { if (el) pressKey(el); };   // a key press looks like a click

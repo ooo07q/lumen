@@ -18,7 +18,7 @@
 """
 import io, os, re, sys, tokenize
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIP = re.compile(r"^(i18n|colors|km-demo)")                            # translations; drafts
+SKIP = re.compile(r"^(i18n|colors)")                                    # translations; drafts
 PAGES = re.findall(r'src="([\w-]+\.js)"', open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read())
 PY = ("server.py", "connect.py", "clip.py")                             # their messages reach the interface
 SCORE = re.compile(r"(?:\.(?:p|score|rel|relevance|prob\w*)|\.each\[\w+\]|noul\([^()]*\)|float\(m\.group\(1\)\))\s*[<>]=?\s*(0?\.\d+)")

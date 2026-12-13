@@ -2,15 +2,15 @@
 // Closed by hand or by key, a tab leaves and the rest close the gap.
 (() => {
   const bar = document.querySelector("#tabbar"), EDGE = 24;
-  let D = null, R = null, raf = 0, eat = false, late = false, ptr = 0, until = 0, ids = [];
+  let D = null, R = null, raf = 0, eat = false, ptr = 0, until = 0, ids = [];
   const rt0 = window.renderTabbar, els = () => [...bar.querySelectorAll(":scope > .tab")];
   document.addEventListener("pointerdown", () => { ptr = performance.now(); }, true);
   document.addEventListener("click", () => { ptr = performance.now(); }, true);
   document.addEventListener("keydown", e => { if (!/^(Shift|Meta|Control|Alt)$/.test(e.key)) ptr = performance.now(); }, true);
   // ---- drawn again: a tab that is still here slides from where it was
   window.renderTabbar = function () {
-    if (D && D.on) { late = true; return; }
-    if (R) { if (S.tabs.length === ids.length && S.tabs.every(t => ids.includes(t))) late = true; else { const s = R.s; R = null; done(s, true); } return; }   // a tab opened or closed: the one in the air lands now
+    if (D && D.on) return;
+    if (R) { if (!(S.tabs.length === ids.length && S.tabs.every(t => ids.includes(t)))) { const s = R.s; R = null; done(s, true); } return; }   // a tab opened or closed: the one in the air lands now
     const now = performance.now(), was = new Map(); els().forEach((x, i) => was.set(ids[i], { r: x.getBoundingClientRect(), x }));
     const gone = ids.filter(t => !S.tabs.includes(t)), play = bar.offsetParent && ((gone.length && now - ptr < 1500) || now < until);
     document.querySelectorAll(".tb-bye").forEach(x => { if (!play) x.remove(); });
@@ -72,11 +72,10 @@
   function done(s, keep) {
     s.hand.remove(); bar.classList.remove("tb-sort"); const i = S.tabs.indexOf(s.t), cur = tab();
     if (i >= 0 && s.to !== s.from) { S.tabs.splice(i, 1); S.tabs.splice(Math.min(s.to, S.tabs.length), 0, s.t); S.active = S.tabs.indexOf(cur); }
-    late = false; if (!keep) { until = 0; ptr = 0; } window.renderTabbar();
+    if (!keep) { until = 0; ptr = 0; } window.renderTabbar();
   }
   addEventListener("pointerup", e => up(e)); addEventListener("pointercancel", e => up(e, true)); addEventListener("blur", () => up(null, "key"));
   addEventListener("keydown", e => { if (e.key === "Escape" && D && D.on) { e.preventDefault(); e.stopImmediatePropagation(); up(null, "esc"); } }, true);
   addEventListener("click", e => { if (eat) { eat = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   bar.addEventListener("wheel", e => { if (D && D.on) e.preventDefault(); }, { passive: false });
-  NX.tabs = () => ({ D: D && { on: D.on, to: D.to, x: D.px, y: D.py, zone: !!D.zone }, R: R && { x: R.x, tx: R.tx, vx: R.vx } });
 })();

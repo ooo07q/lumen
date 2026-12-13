@@ -14,19 +14,11 @@
 @keyframes ph-in { from { opacity: 0; transform: translateY(4px); } }
 
 /* round 3 — shared */
-.ph1, .ph3 { max-width: 760px; padding-top: 8vh; }
+ .ph3 { max-width: 760px; padding-top: 8vh; }
 .ph2 { max-width: 1180px; padding-top: 24px; }
 #rail [data-go].proto-on { color: var(--text); background: var(--accent-soft); }
 .ask-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.05); }
 .ask-box textarea { border: none; outline: none; resize: none; background: none; font: inherit; font-size: 16px; line-height: 1.6; color: var(--text); min-height: 72px; }
-.ask-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); min-height: 30px; flex-wrap: wrap; }
-.q-go { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.ask-sugs { margin-top: 18px; }
-.ask-list { display: flex; flex-direction: column; }
-.ph-row { display: block; padding: 8px 0; border: none; border-bottom: 1px solid var(--line-faint, var(--line)); background: none; font: inherit; font-size: 14px; color: var(--text); text-align: left; cursor: pointer; }
-.tline { font-size: 13px; color: var(--muted); margin-top: 10px; line-height: 2; }
-.tline:empty { display: none; }
-.tline .ph-chip { margin: 0 0 0 4px; }
 
 /* the three layers, labelled the same way everywhere */
 .tier { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
@@ -47,8 +39,6 @@
 .jev-off { margin-top: 12px; font-size: 12px; color: var(--muted); }
 
 /* 1 問答 */
-.q-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
-.q-head h1 { margin: 0 0 2px; }
 .q-mode { display: inline-flex; gap: 8px; }
 .ph-chat { height: 100%; display: flex; flex-direction: column; max-width: 760px; margin: 0 auto; }
 .chat-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 8px; }
@@ -87,7 +77,6 @@
 .pal-sec > .k { margin-bottom: 6px; }
 .pal-sec .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .pal-sec .acts button { font-size: 12px; height: 26px; padding: 0 10px; }
-.saved-sec { padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); }
 .pal-row { display: block; padding: 3px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .pal-row.weak { opacity: .55; }   /* Jev filled it in below 0.8: faint, like its line on the map; no words say so (2026-12-05; kept over the muted colour by the user, 2026-12-10) */
 .pal-row.weak2 { opacity: .32; }   /* Jev below 0.6: fainter than below 0.8 (three steps, 2026-12-13, the user; kl.js jevTier) */
@@ -110,13 +99,8 @@
 /* 3 知識庫 */
 .k-find input { width: 100%; height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
 .k-find input:focus { outline: none; box-shadow: var(--ring); }
-.k-hits { margin-top: 8px; }
-.k-hit-line { font-size: 13px; line-height: 2.1; }
-.k-hit-line .ph-chip { margin: 0 0 0 4px; }
 .k-stage { margin-top: 14px; }
 .k-ring { position: relative; height: 440px; }
-.k-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.k-lines line { stroke: var(--line); stroke-width: .3; vector-effect: non-scaling-stroke; stroke-width: 1; }
 .k-nb { position: absolute; transform: translate(-50%, -50%); width: max-content; max-width: var(--nbw, 150px); padding: 5px 11px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); font: inherit; font-size: 12px; line-height: 1.35; color: var(--text); cursor: pointer; overflow-wrap: anywhere; z-index: 1; }
 .k-nb.entity { border-style: dashed; }
 @media (hover: hover) and (pointer: fine) { .k-nb:hover { border-color: var(--accent); color: var(--accent); } }
@@ -128,16 +112,10 @@
 .k-core .acts { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .k-core .acts button { font-size: 12px; height: 26px; padding: 0 10px; }
 .k-src { font-size: 13px; line-height: 2; margin-top: 14px; }
-.k-ring.k-short .k-nb { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.k-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; }
-.k-rest .k-nb.k-nb { position: static; transform: none; max-width: 100%; }
-.k-rest .k-nb.k-nb:active { transform: scale(.97); }
 .k-src .ph-link { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; display: inline-block; }
-.k-todo { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line-faint, var(--line)); font-size: 13px; color: var(--muted); }
-.k-todo .ph-link { margin-left: 6px; }
 
 @media (max-width: 1000px) { .n-grid { grid-template-columns: minmax(0, 1fr); } .pal { position: static; max-height: none; } }
-@media (max-width: 760px) { .ph { padding: 28px 18px 120px; } .k-ring { height: auto; display: flex; flex-wrap: wrap; gap: 6px; } .k-lines { display: none; } .k-nb { position: static; transform: none; } .k-core { position: static; transform: none; width: 100%; margin-bottom: 10px; order: -1; } }
+@media (max-width: 760px) { .ph { padding: 28px 18px 120px; } .k-ring { height: auto; display: flex; flex-wrap: wrap; gap: 6px; } .k-nb { position: static; transform: none; } .k-core { position: static; transform: none; width: 100%; margin-bottom: 10px; order: -1; } }
 
 /* the ask page: its own box finds pages and asks AI, so the top search bar steps aside */
 .proto-home.proto-v3 #search-form { visibility: hidden; }
@@ -149,7 +127,7 @@
 
 /* the tabs for the main places sit in the same spot on every main screen: top left of the page */
 .place-tabs { position: absolute; top: 20px; left: 40px; z-index: 3; margin: 0; }
-.ph1, .ph2, .ph3 { padding-top: max(76px, 8vh); }
+ .ph2, .ph3 { padding-top: max(76px, 8vh); }
 .ph-chat { padding-top: 64px; }
 @media (max-width: 760px) { .place-tabs { left: 18px; } }
 
@@ -157,15 +135,8 @@
 #rail [data-go="ai"] { display: none; }                               /* 問 AI lives on 知識庫 now */
 .ph3 .ask-box textarea { min-height: 28px; overflow-y: auto; }
 .ph3 .ask-box:focus-within { border-color: var(--accent); }
-.q-res { display: flex; flex-direction: column; }
-.q-res > #q-next { order: 0; } .q-res > #q-rest { order: 8; } .q-res > #q-note { order: 9; }   /* the suggestion first */
-.q-res:not(.all) > .later { display: none; }
-.q-res .next { margin-top: 12px; }
-.q-res .ph-chip { max-width: 100%; } .q-res .q-it.sel { border-color: var(--accent); background: var(--accent-soft); }
-.tline .ph-chip .muted, .pal-sec .ph-chip .muted { flex: none; margin-right: 4px; white-space: nowrap; }
-.pal-body { display: flex; flex-direction: column; } .pal-body > * { flex: none; order: 5; } .pal-body > #pal-next, .pal-body > .saved-sec { order: 0; } .pal-body > #pal-t3 { order: 7; } .pal-body > .jev-off { order: 8; }
-.ph3 #q-more { margin-top: 10px; }
-.ph3 .tline .ph-chip { margin: 0 6px 6px 0; } .ph3 .tline .tier { margin-right: 4px; } .ph3 .tline { line-height: 1.7; }
+.pal-sec .ph-chip .muted { flex: none; margin-right: 4px; white-space: nowrap; }
+.pal-body { display: flex; flex-direction: column; } .pal-body > * { flex: none; order: 5; } .pal-body > #pal-next { order: 0; } .pal-body > #pal-t3 { order: 7; } .pal-body > .jev-off { order: 8; }
 
 /* nothing open, and the moment before a page loads: the name, in the middle */
 .center .view { position: relative; }
@@ -177,16 +148,10 @@
 
 /* 知識庫: asking on the left third, the map on the right two thirds; one column when narrow */
 @media (min-width: 981px) {
-  .ph.ph3:has(.k-split) { max-width: none; padding: 76px 32px 0; height: 100%; box-sizing: border-box; }
-  .center:has(.k-split), .view:has(.k-split) { overflow: hidden; } .view:has(.k-split) { height: 100%; }
-  .k-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); height: 100%; }   /* the map on the left (wide), asking on the right (narrow); the ask block stays first in the markup so it is first when stacked and in focus order */
-  .k-left, .k-right { min-width: 0; height: 100%; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; padding-bottom: 150px; }
-  .k-right { grid-column: 1; grid-row: 1; padding: 8px 32px 150px 12px; } .k-left { grid-column: 2; grid-row: 1; padding-left: 24px; padding-right: 14px; border-left: 1px solid var(--line-faint, var(--line)); }
-  .k-left .q-head { padding: 16px 0 0 14px; } .k-left .q-head h1 { font-size: 24px; }
+  .k-right { min-width: 0; height: 100%; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; padding-bottom: 150px; }
+  .k-right { grid-column: 1; grid-row: 1; padding: 8px 32px 150px 12px; }
   .k-right .k-stage { margin-top: 0; } .k-right .k-ring { height: clamp(460px, 64vh, 680px); }
 }
-
-/* the 3D character stands here: the drawn one steps aside (its lock stays) */
 
 /* the page doesn't bounce past its edge */
 html, body { overscroll-behavior: none; }

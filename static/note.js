@@ -151,7 +151,7 @@
     else if (g) startAgent("ingest", { path: g.dataset.ntGo });
     else if (b) show(b.dataset.nt, b);
   }, true);
-  // 問 AI on every page (2026-12-07): the conversation opens beside it with this page as the background (one.js NX.chatFrom)
+  // 問 AI on every page (2026-12-07): the conversation opens beside it with this page as the background (AI.ctx)
   document.addEventListener("click", e => { if (!e.target.closest("[data-nt-ask]")) return;
     const t = tab(), from = t && t.kind === "note" && t.note ? { path: t.path, title: t.title, private: !!t.note.private } : null;   // a new conversation next to this page, the page as its background
     NX.jobTab(); AI.ctx = from; window.updateAICtx && updateAICtx(); setTimeout(() => { const i = q("#ai-input"); if (i) i.focus(); }, 60); });

@@ -4784,12 +4784,12 @@ def run_once(job, msg, cwd):
         proc.kill()
     proc.stdin.write(msg)
     proc.stdin.close()
-    started, buf = {}, [""]
+    buf = [""]
     jev_reads = bool(job.get("jev")) and may(job, "jev")
     # open → clear (shown from chk["cut"]) or leak (stopped). While open the text is held: job["held"] tells the app.
     # thought: a thinking block came, so what follows is the answer and Jev is not asked.
     chk = {"state": "open", "busy": False, "shown": False, "leak": False, "cut": 0, "upto": 0, "refused": False,
-           "counted": False, "thought": False, "dropped": 0}
+           "thought": False, "dropped": 0}
 
     def check(text, upto):
         r, cut = leak_check(job, text, msg)
@@ -4823,9 +4823,7 @@ def run_once(job, msg, cwd):
         if d.get("type") == "stream_event":
             ev = d.get("event") or {}
             delta = ev.get("delta") or {}
-            if ev.get("type") == "message_start":
-                started = (ev.get("message") or {}).get("usage") or {}
-            elif ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "thinking" \
+            if ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "thinking" \
                     and not chk["thought"] and not chk["leak"]:
                 chk["dropped"] += len(buf[0])        # what came before the first thinking block was not the answer
                 buf[0], chk["thought"], chk["state"], chk["cut"] = "", True, "clear", 0
@@ -4845,13 +4843,9 @@ def run_once(job, msg, cwd):
                         if done > chk["upto"]:
                             chk["busy"], chk["upto"] = True, done
                             threading.Thread(target=check, args=(head, done), daemon=True).start()
-        elif d.get("type") == "rate_limit_event":
-            quota_from_claude(job, d)
         if limit_line(job, d):
             job["error"] = limit_say(job, d, "ask")
         if d.get("type") == "result":
-            claude_tokens(job, d.get("usage") or {})
-            chk["counted"] = True
             if chk["refused"] or job["error"]:
                 pass
             elif d.get("is_error"):
@@ -4868,13 +4862,9 @@ def run_once(job, msg, cwd):
     if not chk["refused"] and buf[0].lstrip().startswith("API Error") and REFUSED.search(buf[0][:400]):
         chk["refused"] = True                        # the same error, arriving as the answer's text
     if chk["refused"]:
-        if not chk["counted"]:
-            claude_tokens(job, dict(started, output_tokens=len(buf[0]) // 2))
         job["text"], job["error"] = "", None
         return "refused"
     if chk["leak"]:
-        # a stopped run sends no usage: count what it read, and roughly what it wrote
-        claude_tokens(job, dict(started, output_tokens=len(buf[0]) // 2))
         job["text"] = ""
         return "retry"
     if proc.returncode and not job["error"] and not job["stopped"]:
@@ -4889,52 +4879,6 @@ def run_once(job, msg, cwd):
     if not job["error"] and not (job["stopped"] and not chk["shown"]):   # stopped before Jev was sure: what was held back stays hidden
         job["text"] = buf[0][chk["cut"]:].lstrip()
     return "ok"
-
-
-def note_quota(job, window, pct):
-    """How much of the subscription's usage window is used, in %, as Claude Code or ChatGPT reports it during a run:
-    the first and the latest value ("5h" = the five-hour window, "week" = the weekly one)."""
-    try:
-        pct = round(float(pct), 1)
-    except (TypeError, ValueError):
-        return
-    q = job.setdefault("quota", {})
-    if window in q:
-        q[window]["end"] = pct
-    else:
-        q[window] = {"start": pct, "end": pct}
-
-
-def quota_from_claude(job, d):
-    """Claude Code's stream-json rate_limit_event: utilization 0–1 per window."""
-    wins = (d.get("rate_limit_info") or {}).get("unifiedWindows") or {}
-    for name, key in (("five_hour", "5h"), ("seven_day", "week")):
-        u = (wins.get(name) or {}).get("utilization")
-        if u is not None:
-            note_quota(job, key, float(u) * 100)
-
-
-def quota_from_gpt(job, headers):
-    """ChatGPT's response headers: x-codex-primary/secondary-used-percent with each window's length in minutes."""
-    for which in ("primary", "secondary"):
-        pct, mins = headers.get("x-codex-%s-used-percent" % which), headers.get("x-codex-%s-window-minutes" % which)
-        if pct is None:
-            continue
-        try:
-            note_quota(job, "5h" if mins and int(mins) <= 600 else "week", pct)
-        except ValueError:
-            pass
-
-
-def claude_tokens(job, u):
-    """Add a Claude Code result's usage to the job's token counts (as ChatGPT's are counted)."""
-    tk = job.setdefault("tokens", {"in": 0, "out": 0, "cached": 0})
-    for k in ("in", "out", "cached"):
-        tk[k] = tk.get(k) or 0
-    tk["in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) + \
-        int(u.get("cache_creation_input_tokens") or 0)
-    tk["cached"] += int(u.get("cache_read_input_tokens") or 0)
-    tk["out"] += int(u.get("output_tokens") or 0)
 
 
 GPT_LIMIT = "你的 ChatGPT 方案用量到上限了，等額度重置後再試，或到 ChatGPT 的設定查看用量。"
@@ -4976,7 +4920,6 @@ def run_chatgpt(job, msg):
         return
     try:
         r = urllib.request.urlopen(req, timeout=300, context=connect._ssl())
-        quota_from_gpt(job, r.headers)
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", "replace")
         if "usage_limit" in raw:
@@ -5001,9 +4944,6 @@ def run_chatgpt(job, msg):
             job["text"] += ev.get("delta", "")
         elif t == "response.completed":
             done = True
-            u = (ev.get("response") or {}).get("usage") or {}
-            job["tokens"] = {"in": u.get("input_tokens"), "out": u.get("output_tokens"),
-                             "cached": (u.get("input_tokens_details") or {}).get("cached_tokens")}
         elif t in ("response.failed", "error"):
             err = (ev.get("response") or {}).get("error") or ev.get("error") or ev
             code = err.get("code", "") if isinstance(err, dict) else ""
@@ -5105,7 +5045,7 @@ def api_ai_poll(q):
         return 404, {"error": "沒有這個回答"}
     return 200, {"text": job["text"], "status": job["status"], "error": job["error"], "seconds": job.get("seconds"),
                  "model": job["model"], "effort": job["effort"], "why": job["why"], "retried": job.get("retried", 0), "held": bool(job.get("held")), "suggest": job.get("suggest"),
-                 "tokens": job.get("tokens"), "quota": job.get("quota"), "resets": job.get("resets")}
+                 "resets": job.get("resets")}
 
 
 RELATED_STOP = {"the", "and", "for", "with", "from", "that", "this", "are", "was", "but", "not", "its", "library"}
@@ -5281,7 +5221,7 @@ def mcp_env(job, phase):
     mphase = "lean" if job["mode"] == "lean" and phase == "act" else phase
     env = {"LUMEN_VAULT": VAULT, "LUMEN_DATA": wiki.DATA, "LUMEN_AGENT_PHASE": mphase,
            "LUMEN_AGENT_JEV": "1" if job["jev"] else "0", "LUMEN_AGENT_TASK": job["task"],
-           "LUMEN_AGENT_FILES": "1" if job["mode"] == "app" else "0", "LUMEN_AGENT_RUN": job["session"],
+           "LUMEN_AGENT_FILES": "1" if job["mode"] == "app" else "0",
            "LUMEN_AGENT_WHOLE": "1" if job.get("whole") else "0", "PYTHONIOENCODING": "utf-8",
            "LUMEN_AGENT_NOTE": job.get("path") or "", "LUMEN_AGENT_PART": (job.get("part") or {}).get("lines", "")}
     for k in ("TYPESAFE_API_KEY", "HOME", "PATH", "LUMEN_READ_WHOLE"):
@@ -5488,24 +5428,10 @@ def run_agent_phase(job, phase, message):
                         it = pending.pop(b["tool_use_id"])
                         it["ok"] = not b.get("is_error")
                         it["secs"] = round(time.time() - it.get("t0", time.time()), 1)
-            elif d.get("type") == "rate_limit_event":
-                quota_from_claude(job, d)
             elif d.get("type") == "system" and d.get("subtype") == "init":   # the run log: the model asked for and the one that runs
                 print("agent %s %s: --model %s --effort %s (%s) → %s" % (job["id"], phase, job["model"], job["effort"],
                       job.get("why") or "chosen", d.get("model")), file=sys.stderr)
             elif d.get("type") == "result":
-                job["cost"] += float(d.get("total_cost_usd") or 0)
-                job["denied"] += len(d.get("permission_denials") or [])
-                u = d.get("usage") or {}                     # Claude's tokens, as ChatGPT's are counted
-                tk = job["tokens"]
-                tk["in"] += int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) + \
-                    int(u.get("cache_creation_input_tokens") or 0)
-                tk["cached"] += int(u.get("cache_read_input_tokens") or 0)
-                tk["out"] += int(u.get("output_tokens") or 0)
-                tk["turns"] = tk.get("turns", 0) + int(d.get("num_turns") or 0)
-                tk.setdefault("each", []).append([int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) +
-                                                  int(u.get("cache_creation_input_tokens") or 0),
-                                                  int(u.get("cache_read_input_tokens") or 0), int(u.get("output_tokens") or 0)])
                 if d.get("is_error") and not job["error"]:
                     job["error"] = str(d.get("result") or d.get("subtype") or "Claude Code 回報錯誤")
         proc.wait(timeout=30)
@@ -5815,7 +5741,6 @@ def gpt_request(job, conv, effort="medium", schema=None):
         return ""
     try:
         r = urllib.request.urlopen(req, timeout=300, context=connect._ssl())   # a stalled stream fails in 5 min
-        quota_from_gpt(job, r.headers)
     except urllib.error.HTTPError as e:
         raise RuntimeError(gpt_error(e.read().decode("utf-8", "replace")))
     job["proc"] = r
@@ -5837,14 +5762,6 @@ def gpt_request(job, conv, effort="medium", schema=None):
             text += ev.get("delta", "")
         elif t == "response.completed":
             done = True
-            u = (ev.get("response") or {}).get("usage") or {}
-            job["tokens"]["in"] += int(u.get("input_tokens") or 0)
-            job["tokens"]["cached"] += int((u.get("input_tokens_details") or {}).get("cached_tokens") or 0)
-            job["tokens"]["out"] += int(u.get("output_tokens") or 0)
-            job["tokens"]["requests"] = job["tokens"].get("requests", 0) + 1
-            job["tokens"].setdefault("each", []).append([int(u.get("input_tokens") or 0),
-                                                         int((u.get("input_tokens_details") or {}).get("cached_tokens") or 0),
-                                                         int(u.get("output_tokens") or 0)])
         elif t in ("response.failed", "error"):
             raise RuntimeError(gpt_error(json.dumps(ev, ensure_ascii=False)))
     if not done:
@@ -6046,7 +5963,6 @@ def run_gpt_agent_phase(job, phase, message):
                                                   "Accept": "text/event-stream"})
             try:
                 r = urllib.request.urlopen(req, timeout=600, context=connect._ssl())
-                quota_from_gpt(job, r.headers)
             except urllib.error.HTTPError as e:
                 raise RuntimeError(gpt_error(e.read().decode("utf-8", "replace")))
             job["proc"] = r
@@ -6080,10 +5996,6 @@ def run_gpt_agent_phase(job, phase, message):
                         job["conv"].append({k: it[k] for k in ("type", "id", "summary", "encrypted_content") if k in it})
                 elif t == "response.completed":
                     done = True
-                    u = (ev.get("response") or {}).get("usage") or {}
-                    job["tokens"]["in"] += int(u.get("input_tokens") or 0)
-                    job["tokens"]["cached"] += int((u.get("input_tokens_details") or {}).get("cached_tokens") or 0)
-                    job["tokens"]["out"] += int(u.get("output_tokens") or 0)
                 elif t in ("response.failed", "error"):
                     raise RuntimeError(gpt_error(json.dumps(ev, ensure_ascii=False)))
             if not done:
@@ -6513,10 +6425,10 @@ def api_agent_start(body):
         "id": jid, "task": task, "label": label, "task_text": text, "bin": exe, "model": model, "effort": effort,
         "jev": bool(body.get("jev")) and has_jev(), "session": str(uuid.uuid4()), "status": "planning",
         "steps": StepList(), "text": "", "message": "", "plan": None, "report": "", "changes": [], "outside": [],
-        "error": None, "stopped": False, "proc": None, "cost": 0.0, "denied": 0, "started": time.time(),
+        "error": None, "stopped": False, "proc": None, "started": time.time(),
         "undone": False, "vault": VAULT, "ui_lang": ui_lang(body.get("ui_lang")), "provider": provider, "mode": mode,
         "path": rel if task == "ingest" else None, "key": k if task == "contradiction" else None,
-        "conv": [], "tokens": {"in": 0, "cached": 0, "out": 0},
+        "conv": [],
         "whole": bool(body.get("whole")), "choice": "auto" if choice == "auto" else model,
         "effort_choice": effort_choice or effort, "why": "", "last_model": last,
         "last_effort": body.get("last_effort") if body.get("last_effort") in EFFORTS else None}
@@ -6535,7 +6447,7 @@ class StepList(list):
 
 def agent_view(job):
     keys = ("id", "task", "label", "key", "model", "effort", "why", "jev", "status", "steps", "message", "plan", "report",
-            "changes", "outside", "error", "cost", "denied", "undone", "seconds", "provider", "mode", "tokens", "quota", "resets")
+            "changes", "outside", "error", "undone", "seconds", "provider", "mode", "resets")
     out = {k: job.get(k) for k in keys}
     if job["status"] in ("planning", "acting"):
         out["live"] = job["text"]

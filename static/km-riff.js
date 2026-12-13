@@ -23,12 +23,7 @@ window.KM_V = [];
   // a short strip (a top/bottom split, the map about 180px high): the card and its notes run left to right; km.css shrinks the card at the same size (2026-12-08)
   const strip = k => k.H <= 300 && k.W >= 640;
   const edges = k => strip(k) ? [-k.H / 2 + 10, k.H / 2 - 10] : [-k.H / 2 + 12, k.H / 2 - (k.narrow ? 100 : 76)], page = (k, p, cls, lab) => Object.assign(k.pill({ path: p, title: k.by.get(p).title, node: k.by.get(p) }, cls), lab ? { k: lab } : {});
-  const DEMO = !!window.__demo, top = k => k.hits.find(h => h.node), side = k => k.W >= 820;
-  const sx = (k, n = 0) => k.box.w / 2 + Math.min(150, (k.W / 2 - k.box.w / 2) / 2) + n * 220;
-  function dist(k, a) { const d = new Map([[a, 0]]), from = new Map(), Q = [a]; for (let i = 0; i < Q.length; i++) for (const y of (k.by.get(Q[i]) || { n: [] }).n) if (!d.has(y) && k.by.has(y)) { d.set(y, d.get(Q[i]) + 1); from.set(y, Q[i]); Q.push(y); } return { d, from }; }
-  const back = (f, a, b) => { const o = [b]; while (b !== a && f.has(b)) o.unshift(b = f.get(b)); return o; };
-  // above and below the card, for a narrow pane
-  function stack(k, up, down) { const [a, b] = edges(k), h = k.box.h / 2, cy = Math.min(0, b - h - 130); const U = col(k, up, 0, a, cy - h - 82, 8), w = Math.min(105, k.W / 4); return { cy, U, D: down.length ? col(k, down.filter((_, i) => !(i % 2)), -w, cy + h + 10, b, 8).concat(col(k, down.filter((_, i) => i % 2), w, cy + h + 10, b, 8)) : [] }; }
+  const top = k => k.hits.find(h => h.node);
 
   // ---- 思路: the way you came, kept as a thread (on this computer, until you press the home button: 2026-12-04, it replaced 重新開始); going back and turning off makes a branch
   let T = null; const save = () => { try { localStorage.setItem("km.trail", JSON.stringify(T)); } catch (e) {} };
@@ -39,8 +34,6 @@ window.KM_V = [];
     if (T.at !== c) { if (!(c in T.up)) T.up[c] = T.at; T.at = c; if (!T.tip || !chainOf(T.tip).includes(c)) T.tip = c; save(); }
     return T;
   }
-  if (window.__demo) window.__demo.resetTrail = () => { T = null; try { localStorage.removeItem("km.trail"); } catch (e) {} };   // comparison demo only
-  const clear = k => { T = { up: {}, at: null }; trail(k); save(); };
   // the home button: the next page starts a new thread; the card you left (skip) is not its first page. The old walk is kept
   // as last: home still shows it as 接著上次, and picking a page on it takes that walk up again (2026-12-04, the user's choice)
   const reset = p => { if (!T) peek0(); const last = T && T.at ? { up: T.up, at: T.tip && T.tip in T.up ? T.tip : T.at } : T && T.last; T = { up: {}, at: null, skip: p || null, last: last || null }; save(); };
@@ -55,5 +48,5 @@ window.KM_V = [];
   const moved = (k, to) => { if (!T) peek0(); if (!T || !T.up) return; const f = p => p && !k.by.has(p) && k.by.has(to(p)) ? to(p) : p, re = up => { const o = {}; for (const [a, b] of Object.entries(up)) o[f(a)] = f(b); return o; };
     T.up = re(T.up); T.at = f(T.at); T.tip = f(T.tip); T.skip = f(T.skip); if (T.last && T.last.up) T.last = { up: re(T.last.up), at: f(T.last.at) };
     if (Object.keys(T.up).some(p => !k.by.has(p))) T = { up: {}, at: null, last: T.last }; save(); };
-  window.KM_H = { col, edges, page, top, trail, chainOf, clear, reset, peek, sideX, roomAt, strip, moved, T: () => T };
+  window.KM_H = { col, edges, page, top, trail, chainOf, reset, peek, sideX, strip, moved, T: () => T };
 })();

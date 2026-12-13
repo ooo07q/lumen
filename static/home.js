@@ -1,11 +1,10 @@
 window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
 // Two main screens, each can be the page Lumen opens on.
 // 筆記: write notes, the journal, look at attachments. 知識庫: ask it, search it, walk it.
-// A small character (Lumen) lives on every screen and shows the three layers at work:
-// layer 1 (on this Mac) runs on this Mac on every pause; layer 2 「Jev」 once per finished paragraph;
-// layer 3 (Claude or ChatGPT) only when you press, with an estimate of the tokens it will use.
+// Each works in three layers: on this Mac on every pause, Jev once per finished paragraph, and Claude or ChatGPT
+// only when you press. The conversation with the AI opens as a tab of its own.
 (() => {
-  const NAMES = { 2: T("筆記"), 3: T("知識庫") }, VIEWS = [2, 3];   // 問答 is part of 知識庫
+  const VIEWS = [2, 3];   // 2 筆記, 3 知識庫 (問答 is part of 知識庫)
   let CHAT = false;                                    // 知識庫 is showing the conversation instead of the map
   let SPLIT = false; const host = () => $(SPLIT ? "#home" : "#view");   // split: the main screen stands in its own pane, the note keeps #view
   let V = 3, HOME = true, PL = null, seq = 0, BRAIN = null;
@@ -197,7 +196,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
   }, true);
   // ================================================================ no character (2026-12-04)
   // The drawn and the 3D character were taken out at the user's request (「不要有任何角色」). What used to drive it still
-  // calls pal(): it now keeps only the state (set / play / typed …) and draws nothing, and its slot stays hidden.
+  // calls pal(): it now keeps only the state (set / state) and draws nothing, and its slot stays hidden.
   // The old drawing is in git history (before 2026-12-04) if it ever comes back.
   function pal(el) {
     el.hidden = true; el.dataset.state = "idle";
@@ -206,11 +205,10 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       el,
       set(s, ms) { clearTimeout(timer); el.dataset.state = s; if (ms) timer = setTimeout(() => { el.dataset.state = "idle"; }, ms); },
       get state() { return el.dataset.state; },
-      form() {}, play() {}, typed() {}, look() {}, stop() { clearTimeout(timer); },
+      stop() { clearTimeout(timer); },
     };
     return P;
   }
-  window.protoChat = () => chatMode();
   const say = (el, html) => { if (!el) return; el.innerHTML = html; el.animate([{ opacity: 0, transform: "translateY(2px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }); };
   // ================================================================ the three layers
   // the AI the answers come from: the one picked in the model menu (Claude or ChatGPT); buttons follow it at once
@@ -220,19 +218,6 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
   window.setPref = function (k, v) { setPref0(k, v); if (k === "aiModel") refreshAin(); };
   window.setConn = function (st) { setConn0(st); refreshAin(); };
   const TIER = { 1: T("相關概念"), 2: "Jev", get 3() { return AIN(); } };   // no star anywhere (2026-12-04, the user's choice): the tag is its name
-  // Which information helps most with what you are doing now. The suggestion is first (one at a time), then what Jev
-  // found by meaning; only the two lists after that follow the intent: remembering or planning → your notes first.
-  // C 相關概念, J Jev 語意搜尋, N 相關筆記. The two that matter most are open; the rest wait behind 「還有 N 項」.
-  const RANK = { reading: "JNC", plan: "JNC", critique: "JNC", argue: "JNC", research: "JNC" };
-  const rank = intent => RANK[intent] || "JCN";
-  function order(intent, boxes, rest) {
-    let shown = 0, hidden = 0;
-    [...rank(intent)].forEach((k, i) => { for (const b of [].concat(boxes[k] || [])) { if (!b) continue; b.style.order = i + 1;
-      if (!rest) continue;
-      const n = b.querySelectorAll("button").length, wait = !!b.querySelector(".q-wait"), late = n > 0 && shown >= 2; b.classList.toggle("later", late);
-      if (late) hidden += n; else if (n || wait) shown++; } });
-    if (rest) rest.innerHTML = hidden ? '<button type="button" class="ph-link" data-q-rest>' + KL("還有 {0} 項", hidden) + "</button>" : "";
-  }
   const FOUND = m => m.jev ? T("Jev 語意搜尋") : m.linked ? T("Lumen 從連結找到") : T("Lumen 依關鍵字找到");   // Jev under 0.8: the same label, the rows only fainter (jevTier; the user, 2026-12-13)
   const tag = (n, text) => '<span class="tier t' + n + '"><i></i>' + esc(text || TIER[n]) + "</span>";
   // 請 AI 看看這段 sends the note's title and the paragraph the cursor is in; with words selected, the title and them
@@ -292,15 +277,10 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     mark(a, ok) { const L = lsGet("learn", {}), x = L[a] || { y: 0, n: 0 }; ok ? x.y++ : x.n++; L[a] = x; lsSet("learn", L); },
     quiet: a => { const x = Learn.get(a); return x.n >= 2 && x.n > x.y * 2; },
   };
-  // the form the character takes for what you are doing (the six forms of the user's "Lumen AI Bots" art)
-  const FORM = { lookup: "archive", explain: "guide", compare: "builder", explore: "explore", critique: "guide", note: "studio",
-    capture: "studio", reading: "archive", connect: "explore", argue: "guide", research: "explore", plan: "builder", question: "guide",
-    resume: "companion", answer: "studio", grow: "archive", trail: "explore", dwell: "archive" };
   // act: what the step is (for learning); empty when it was turned down too often
   const nextBox = (p, line, buttons, act) => act && Learn.quiet(act) ? "" :
     '<div class="next ph-in"' + (act ? ' data-act="' + esc(act) + '"' : "") + '><div class="next-k">' + by(p) + '</div><div class="next-line">' + line + "</div>" +
     '<div class="acts">' + (buttons || "") + (act ? ('<button type="button" class="ghost" data-nope>' + T('不用') + '</button>') : "") + "</div></div>";
-  const showForm = (P, intent) => { if (P && FORM[intent]) P.form(FORM[intent], 4000); };
   document.addEventListener("click", e => {             // capture: record before a handler redraws the box
     const box = e.target.closest(".next[data-act]"); if (!box) return;
     if (box.closest(".ai-next") && e.target.closest("button")) nextHTML = "";   // answered (either way): it is not drawn again
@@ -317,7 +297,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
   }, true);                                             // capture: the chat stops clicks from bubbling
   // what to offer on an empty screen: pick up where you left off, on any screen
   function resume(screen) {
-    const out = [], saved = Mind.last("saved", 12), walked = Mind.last("walked", 3), wrote = Mind.last("wrote", 6), asked = Mind.last("answered", 3);
+    const out = [], saved = Mind.last("saved", 12), walked = Mind.last("walked", 3), asked = Mind.last("answered", 3);
     if (saved && !saved.ingested && screen !== "brain")
       out.push(nextBox({ by: 0 }, KL("剛儲存的「{0}」還沒整理進知識庫。", esc(saved.title)), '<button type="button" class="primary" data-ph-ingest="' + esc(saved.path) + '" data-mind-ingest="' + esc(saved.path) + '">' + T('整理進知識庫') + '</button>', "resume-ingest"));
     if (screen === "notes" && asked) out.push(nextBox({ by: 0 }, KL("剛才問了「{0}」。把回答寫成筆記？", esc(asked.q.slice(0, 40))), '<button type="button" data-answer-note>' + T('寫成筆記') + '</button>', "resume-answer-note"));
@@ -409,11 +389,6 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     if (b.recent[0]) out.push(KL("《{0}》的重點是什麼？", b.recent[0].title));
     return out;
   };
-  function askHere(q, where) {                                       // where: the element the conversation moves into
-    S.rtab = "ai"; AI.ctx = null;
-    const ai = $("#ai"); where.appendChild(ai); ai.hidden = false;
-    askAI(q);
-  }
 
 
   // ================================================================ 1 問答
@@ -475,7 +450,6 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     if (fresh && i >= 0 && used(S.tabs[i])) { const e = S.tabs.findIndex(blank); if (e >= 0) i = e; else { const at = S.active >= 0 ? S.active + 1 : S.tabs.length; S.tabs.splice(at, 0, chatTab(freshAI())); i = at; } }   // an empty conversation already open takes the question
     if (i < 0) { S.tabs.push(chatTab(aiOwner ? freshAI() : null)); i = S.tabs.length - 1; }
     // the note on screen before the conversation took its place: asked from a note, it goes along as the background (one.js)
-    const was = tab(); NX.chatFrom = was && was.kind === "note" && was.note ? { path: was.path, title: was.title, private: !!was.note.private } : null;
     if (S.active !== i || !SPLIT) { stash(); S.active = i; AI.ctx = null; }   // come from the map or a note: no background; asked from inside the tab, the one you picked stays
     if (!SPLIT) setSplit(true); else window.renderView();
     if (tab() && $("#view").dataset.tab !== String(tab().id)) window.renderView();   // from a full-screen note the split keeps that note on screen: show the conversation (2026-12-07)
@@ -506,7 +480,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
         '<button type="button" class="ghost" id="chat-list"></button><button type="button" class="ghost" id="chat-new">' + T('新對話') + '</button></div><div id="chat-next"></div></div>';
       box = $("#ph-chat");
       box.addEventListener("click", e => e.stopPropagation());
-      chatPal = pal($("#chat-lu"), "guide"); doneSeen = -1;   // drawn again (back to this tab): the line says where the last answer stands
+      chatPal = pal($("#chat-lu")); doneSeen = -1;   // drawn again (back to this tab): the line says where the last answer stands
       // one header row: the conversation's own row (對話 / 對話紀錄 / 新對話) is hidden here (home.css) and its buttons live in this one
       $("#chat-new").addEventListener("click", () => openChatTab());   // a new conversation is a new tab; the one you were in stays in its own
       $("#chat-list").addEventListener("click", () => { if (AI.list) { AI.list = null; renderAI(); } else showChats(); });
@@ -590,7 +564,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     el.innerHTML = '<div class="n-grid"><div class="n-main ph-in" id="n-main"></div>' + (tab2 === "assets" ?
       '<aside class="pal" id="pal"><div class="pal-head"><span class="lu-slot" hidden id="pal-lu"></span><div class="pal-who"><b>Lumen</b><span class="lu-say" id="pal-say"></span></div></div>' +
       '<div class="pal-body" id="pal-body"></div><div class="pal-chat" id="pal-chat"></div></aside>' : "") + "</div>";
-    palP = tab2 === "assets" ? pal($("#pal-lu"), "archive") : null;
+    palP = tab2 === "assets" ? pal($("#pal-lu")) : null;
     if (tab2 === "assets") $("#pal-chat").addEventListener("click", e => e.stopPropagation());
     if (tab2 === "journal") return notesJournal(b, alive);
     if (tab2 === "assets") return notesAssets(alive);
@@ -726,7 +700,7 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
       const a = e.target.closest("[data-asset]"); if (!a) return;
       main.querySelectorAll(".a-row").forEach(r => r.classList.toggle("on", r === a));
       const name = a.dataset.asset.split("/").pop();
-      P.set("notice", 700); P.play("hop");
+      P.set("notice", 700);
       // 連結筆記: only the notes that really link this file; what is merely similar goes under 相關筆記
       const f0 = data.files.find(f => f.path === a.dataset.asset) || {}, ns = (f0.used_by || []).map(p => ({ path: p, title: baseName(p).replace(/\.md$/, ""), priv: closed(p) }));
       const like = JEV() ? [] : (await pastNotes(name.replace(/\.[^.]+$/, ""))).filter(x => !ns.some(n => n.path === x.path));
@@ -774,5 +748,5 @@ window.NX = Object.assign(window.NX || {}, { sync() {}, chat() {} });
     // a reload with a tab on screen (app.js restoreTabs): that tab opens straight away, the main screen is not drawn first
     const back = NX.atBoot; NX.atBoot = null; NX.booted = true; if (back) back(); NX.restored = again || !HOME; if (!HOME) return;
     HOME = false; NAV.restoring = !!(history.state && history.state.i != null); try { enterHome(); } finally { NAV.restoring = false; } })();   // start on the home (a reload adds no step: the entry on screen stays, a tab's one too beside the map)
-  Object.assign(NX, { found, isAsk, startQs, brain, ain, readFind, readQ, readLabel, jevMeaning, pastNotes, FOUND, JEV, Mind, tag, draftFrom, TYPE, pal, say, showPlace, curPlace, railOrder, saveRailOrder, renderHome, chatMode, chatView, lsGet, lsSet, home: () => HOME, split: () => SPLIT, setSplit, view: () => V, setP: p => { palP = p; } });
+  Object.assign(NX, { found, isAsk, startQs, brain, ain, readFind, readQ, readLabel, jevMeaning, pastNotes, FOUND, JEV, Mind, tag, TYPE, pal, say, showPlace, curPlace, railOrder, saveRailOrder, chatMode, chatView, lsGet, lsSet, home: () => HOME, split: () => SPLIT, setSplit, view: () => V });
 })();

@@ -162,11 +162,6 @@ def arxiv(aid):
             "url": f"https://arxiv.org/abs/{aid}", "type": "preprint"}
 
 
-def pdf_date(s):
-    m = re.match(r"D:(\d{4})(\d{2})(\d{2})", s or "")
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
-
-
 def online(doc):
     """The metadata Crossref or arXiv have for the PDF's DOI / arXiv id, or None."""
     doi, aid = ids_from(doc)

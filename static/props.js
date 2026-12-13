@@ -201,5 +201,5 @@ const Props = (() => {
     try { if (v === undefined) return localStorage.getItem("lumen.props-open") !== "0"; localStorage.setItem("lumen.props-open", v ? "1" : "0"); } catch (e) {}
     return true;
   }
-  return { mount, value, parse, yaml, label };
+  return { mount, value, parse };
 })();

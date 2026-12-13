@@ -16,46 +16,45 @@ button.primary, #ai-send { background-color: var(--go); border-color: var(--go);
 
 /* links: a line under the words. Solid = it goes there. */
 /* #lx-all-side stands apart: inside :is() its id weighed on every link here, above .note .wl.missing and .wys .atom.wl.missing (2026-12-10) */
-:is(.note, .ai-a, .ai-used, .k-src, .linklist, .note-line, .cn-acts, .wys, .meta, .prop-card, .tline, .pal-body, .ask-list, .k-todo) :is(a, .wl, .ph-link, .prop-link, .atom.url), #lx-all-side :is(a, .wl, .ph-link, .prop-link, .atom.url), .ph-link, .prop-link, .link-btn {
+:is(.note, .ai-a, .ai-used, .k-src, .linklist, .note-line, .cn-acts, .wys, .meta, .prop-card, .pal-body) :is(a, .wl, .ph-link, .prop-link, .atom.url), .ph-link, .prop-link, .link-btn {
   color: var(--text); text-decoration: underline solid 1px color-mix(in srgb, var(--text) 42%, transparent); text-underline-offset: 3px; border-radius: 4px; }
 .pal-row.ph-link, .linklist a { padding: 3px 6px; margin-left: -6px; }
 
 /* 2 dashed: related, not linked yet (and nothing else) */
 .m-card.linked { border-style: solid; } .m-card:not(.linked) { border-style: dashed; border-color: var(--edge); }
 .k-nb.entity { border-style: solid; }
-#k-jev .ph-chip, #pal-t2n .ph-chip { border-style: dashed; border-color: var(--edge); }
+#k-jev .ph-chip { border-style: dashed; border-color: var(--edge); }
 /* not linked yet: dashed, wherever it is drawn (Jev's rows, a name of the knowledge base the note does not link). */
 :is(#pal-t2, #pal-t1b, #a-jev, #a-jev ~ .pal-sec) .pal-row, .mention.un .t { text-decoration: underline dashed 1px var(--edge); text-underline-offset: 3px; border-bottom: none; }
 /* 圈點 (2026-12-11, the user kept it from the marks demo): lines mean links, circles mean how far along. A link to a page not
    there yet is a link (the solid line, in the colour of links there) with a hollow ring after it: not yet. Wherever a link is drawn
    (a note being read or written, an AI's answer, the margin…); it was dashed and muted until 2026-12-11 */
-:is(.note, .ai-a, .ai-used, .k-src, .linklist, .note-line, .cn-acts, .wys, .meta, .prop-card, .tline, .pal-body, .ask-list, .k-todo) .wl.missing, .wys .atom.wl.missing, #lx-all-side .wl.missing { color: var(--text); opacity: 1; text-decoration: underline solid 1px color-mix(in srgb, var(--text) 42%, transparent); text-underline-offset: 3px; border-bottom: none; }
+:is(.note, .ai-a, .ai-used, .k-src, .linklist, .note-line, .cn-acts, .wys, .meta, .prop-card, .pal-body) .wl.missing, .wys .atom.wl.missing { color: var(--text); opacity: 1; text-decoration: underline solid 1px color-mix(in srgb, var(--text) 42%, transparent); text-underline-offset: 3px; border-bottom: none; }
 .wys .atom.wl.missing { color: var(--accent); }
-:is(.note, .ai-a, .ai-used, .k-src, .linklist, .note-line, .cn-acts, .wys, .meta, .prop-card, .tline, .pal-body, .ask-list, .k-todo) .wl.missing::after, .wys .atom.wl.missing::after, #lx-all-side .wl.missing::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 1px 0 3px; border: 1.25px solid var(--muted); border-radius: 50%; vertical-align: .55em; }
+:is(.note, .ai-a, .ai-used, .k-src, .linklist, .note-line, .cn-acts, .wys, .meta, .prop-card, .pal-body) .wl.missing::after, .wys .atom.wl.missing::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 1px 0 3px; border: 1.25px solid var(--muted); border-radius: 50%; vertical-align: .55em; }
 .truncated { border-style: solid; } .pgbreak::before, .pgbreak::after { border-top-style: solid; }
 .view.drop { outline-style: solid; } .drop-target { outline-style: solid; }
 
 /* 3 pointer on it: a light tint, never a colour */
 @media (hover: hover) and (pointer: fine) {
   button:hover:not(:disabled) { border-color: var(--line); }
-  :is(button:not(.primary), .quick .qi, .ai-at .qi, .menu button, .ph-chip, .k-nb, .ph-link, .prop-link, .link-btn, .linklist a, .note a.wl, .ph-row, .a-row, .lx-row, .mention, .tab, .tree .row, .chat-row, .vault-row, .rail .brand):hover:not(:disabled):not(.disabled):not(.lu-slot):not(.proto-picker-item) { background-image: var(--hover-layer); }
-  :is(.tree .row:not(.active), .mention, .tab:not(.on), .tab-x, .icon-btn, .ghost, .menu button, .quick .qi:not(.sel), .ai-at .qi:not(.sel), .chat-row:not(.on), .vault-row:not(.current), .folders button, .wys-bar button, .ai-opt, .prop-edit, #lx-crumb button, .lx-row, .lx-card-h, .start-close, .rail .brand):hover { background-color: transparent; }
+  :is(button:not(.primary), .quick .qi, .ai-at .qi, .menu button, .ph-chip, .k-nb, .ph-link, .prop-link, .link-btn, .linklist a, .note a.wl, .a-row, .lx-row, .mention, .tab, .tree .row, .chat-row, .vault-row, .rail .brand):hover:not(:disabled):not(.disabled):not(.lu-slot) { background-image: var(--hover-layer); }
+  :is(.tree .row:not(.active), .mention, .tab:not(.on), .tab-x, .icon-btn, .ghost, .menu button, .quick .qi:not(.sel), .ai-at .qi:not(.sel), .chat-row:not(.on), .vault-row:not(.current), .folders button, .wys-bar button, .ai-opt, .prop-edit, .lx-row, .start-close, .rail .brand):hover { background-color: transparent; }
   .k-nb:hover { border-color: var(--line); color: var(--text); background-color: var(--bg); }
-  .ph-chip:hover { border-color: var(--line); } #k-jev .ph-chip:hover, #pal-t2n .ph-chip:hover { border-color: var(--edge); }
+  .ph-chip:hover { border-color: var(--line); } #k-jev .ph-chip:hover { border-color: var(--edge); }
   .pp-toggle:hover, .pp-go:hover, .pp-foot button:hover, .prop-edit:hover { color: var(--text); }
   button.primary:hover:not(:disabled), #ai-send:hover:not(:disabled) { background-color: var(--go-hover); background-image: none; border-color: var(--go-hover); }
   .menu button.danger:hover { background-color: transparent; }
 }
 .menu button:focus-visible { background-color: var(--hover); }
-.ph-row { padding-left: 8px; padding-right: 8px; margin: 0 -8px; }
 
 /* 4 chosen / you are here: one look everywhere */
-:is(.tree .row.active, .tab.on, .rtabs button.on, .seg button.on, .n-tabs button[aria-selected="true"], .kb-types button.on, .a-row.on, .q-it.sel, .quick .qi.sel, .ai-at .qi.sel, .chat-row.on, .hist-list button.on, .places button.on, .vault-row.current):is(.tree .row.active, .tab.on, .rtabs button.on, .seg button.on, .n-tabs button[aria-selected="true"], .kb-types button.on, .a-row.on, .q-it.sel, .quick .qi.sel, .ai-at .qi.sel, .chat-row.on, .hist-list button.on, .places button.on, .vault-row.current) { background-color: var(--sel); color: var(--text); border-color: transparent; box-shadow: inset 0 0 0 1px var(--line); }
-#rail:not(.x) :is(button.on, button.proto-on, button.lx-on) { background-color: var(--sel); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+:is(.tree .row.active, .tab.on, .rtabs button.on, .seg button.on, .n-tabs button[aria-selected="true"], .kb-types button.on, .a-row.on, .quick .qi.sel, .ai-at .qi.sel, .chat-row.on, .hist-list button.on, .places button.on, .vault-row.current):is(.tree .row.active, .tab.on, .rtabs button.on, .seg button.on, .n-tabs button[aria-selected="true"], .kb-types button.on, .a-row.on, .quick .qi.sel, .ai-at .qi.sel, .chat-row.on, .hist-list button.on, .places button.on, .vault-row.current) { background-color: var(--sel); color: var(--text); border-color: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+#rail:not(.x) :is(button.on, button.proto-on) { background-color: var(--sel); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 :is(.tree .row.active, .tab.on, .seg button.on, .rtabs button.on) { font-weight: 500; }
 
 /* 5 pressed: the darkest tint, on everything that can be pressed (a button inside a row never paints it: the row does, :active reaches it, so the tint covers the whole row including the × / tag) */
-:is(button, .tab, .mention, .tree .row, .quick .qi, .ai-at .qi, .chat-row, .vault-row):is(:active, .pressed):not(:disabled):not(.lu-slot):not(.proto-picker-item):not(.mrow > button, .vault-row > button, .chat-row > button) { background-image: var(--press-layer) !important; }
+:is(button, .tab, .mention, .tree .row, .quick .qi, .ai-at .qi, .chat-row, .vault-row):is(:active, .pressed):not(:disabled):not(.lu-slot):not(.mrow > button, .vault-row > button, .chat-row > button) { background-image: var(--press-layer) !important; }
 
 /* 6 typing here: a stronger neutral edge */
 
