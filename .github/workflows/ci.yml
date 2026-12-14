@@ -31,6 +31,8 @@ jobs:
         run: python3 src-tauri/scripts/paths_test.py
       - name: Child processes (tickets #8, #25; on a Mac: nothing changed)
         run: python3 src-tauri/scripts/procs_test.py
+      - name: A YouTube transcript into its note, over HTTP (ticket #13)
+        run: python3 src-tauri/scripts/transcript_test.py
 
   paths-windows:
     runs-on: windows-latest
@@ -44,6 +46,8 @@ jobs:
         run: python src-tauri/scripts/paths_test.py
       - name: Child processes, the tools pipes of 「AI 整理」, stop, open, install (tickets #8, #25)
         run: python src-tauri/scripts/procs_test.py
+      - name: A YouTube transcript into its note, over HTTP (ticket #13)
+        run: python src-tauri/scripts/transcript_test.py
 
 
   launcher-macos:

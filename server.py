@@ -3726,11 +3726,12 @@ def _clip(body, jid):
     lang = str(body.get("lang") or "zh")[:2]
     import html2md
     try:
-        if clip.youtube_id(url):
-            title, text, has = clip.youtube(url, lang, connect._ssl())
+        vid = clip.youtube_id(url)
+        if vid:
+            title, text = clip.youtube(url, lang, connect._ssl())
             if html2md.stopped(jid):
                 raise html2md.Stopped()
-            return 200, {"path": clip_save(title, text), "title": title, "video": True, "transcript": has,
+            return 200, {"path": clip_save(title, text), "title": title, "video": True, "vid": vid,
                          "ai": bool(connect.claude_bin()) and not connect.is_off("claude")}
         r = clip.page(url, connect._ssl(), job=jid)
     except clip.Refused as e:
@@ -3827,19 +3828,35 @@ def api_clip_summary(body):
 
 
 def api_clip_transcript(body):
-    """{path, text, lang} → a transcript the person copied from YouTube goes under the video note's 字幕."""
+    """{path, lang, lines | text} → the video note's transcript goes under its 字幕: `lines` [[seconds, text], ...] read
+    by the desktop app's YouTube window (paragraphs with their moments, linked into the video named by the note's
+    `source:`), or `text` the person copied from YouTube, as it is."""
     import clip
     if READ_ONLY:
         return 403, {"error": RO_ERR}
     rel = safe_rel(body.get("path") or "")
-    words = str(body.get("text") or "").strip()
     if not rel or not rel.endswith(".md") or not is_raw(rel) or not os.path.isfile(os.path.join(VAULT, rel)):
         return 400, {"error": "只能整理你自己的筆記"}
-    if not words:
-        return 400, {"error": "沒有文字可以儲存。"}
-    head = clip.WORDS.get(str(body.get("lang") or "zh")[:2], clip.WORDS["en"])[1]
     full = os.path.join(VAULT, rel)
     text = open(full, encoding="utf-8").read().rstrip("\n")
+    if "lines" in body:
+        lines = body.get("lines")
+        ok = isinstance(lines, list) and 0 < len(lines) <= 50000 and all(
+            isinstance(x, list) and len(x) == 2 and isinstance(x[0], (int, float)) and not isinstance(x[0], bool)
+            and 0 <= x[0] < 10 ** 6 and isinstance(x[1], str) and len(x[1]) <= 20000 for x in lines)
+        lines = [(x[0], re.sub(r"\s+", " ", x[1]).strip()) for x in lines] if ok else []
+        lines = [x for x in lines if x[1]]
+        if not lines:
+            return 400, {"error": "沒有文字可以儲存。"}
+        m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+        src = re.search(r"^source:\s*\"?([^\"\n]+)", m.group(1), re.M) if m else None
+        vid = clip.youtube_id(src.group(1).strip()) if src else None
+        words = clip.transcript_md(lines, "https://www.youtube.com/watch?v=" + vid if vid else "")
+    else:
+        words = str(body.get("text") or "").strip()
+        if not words:
+            return 400, {"error": "沒有文字可以儲存。"}
+    head = clip.WORDS.get(str(body.get("lang") or "zh")[:2], clip.WORDS["en"])[1]
     with open(full, "w", encoding="utf-8") as f:
         f.write(text + "\n\n## " + head + "\n\n" + words + "\n")
     return 200, {"path": rel}

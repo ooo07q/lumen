@@ -1,6 +1,7 @@
 //! Lumen's desktop shell: one window that shows the page server.py serves. The shell starts and stops the server
 //! and does what a browser would around the page: asks it before quitting, lets drops through, opens links to other
-//! sites in the default browser and saves downloads.
+//! sites in the default browser and saves downloads. For a YouTube video saved as a note, it opens a small window that
+//! reads the video's transcript (read_transcript).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
@@ -8,9 +9,11 @@ mod server;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// The page opens this (static/app.js, QUIT.go) when the user still wants to quit after it asked.
@@ -116,6 +119,67 @@ fn open_in_browser(url: &Url) {
     }
 }
 
+static READERS: AtomicU64 = AtomicU64::new(0);
+
+/// The page (static/addsrc.js readTranscript) asks for a YouTube video's transcript: a small window opens the video,
+/// youtube.js presses 「顯示轉錄稿」 there and reads the panel, and the window closes itself. Answers youtube.js's JSON,
+/// {"lines": [[seconds, text], ...]} or {"error": "none" | "timeout"}; "closed" when the person closed the window.
+#[tauri::command]
+async fn read_transcript(app: AppHandle, vid: String, hl: String, title: String) -> Result<String, String> {
+    if vid.len() != 11 || !vid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("not a video".into());
+    }
+    let hl: String = hl.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(10).collect();
+    let url: Url = format!("https://www.youtube.com/watch?v={vid}&hl={hl}").parse().map_err(|e| format!("{e}"))?;
+    let label = format!("youtube-{}", READERS.fetch_add(1, Ordering::SeqCst));
+    let mut b = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
+        .title(title)
+        .inner_size(560.0, 400.0)
+        .focused(false)
+        .initialization_script(include_str!("../youtube.js"))
+        // YouTube and Google's sign-in and consent pages only; links and pop-ups go nowhere
+        .on_navigation(|u| {
+            let h = u.host_str().unwrap_or("");
+            u.scheme() == "https" && [".youtube.com", ".google.com"].iter().any(|d| h.ends_with(d) || h == &d[1..])
+        })
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    if let Some((x, y)) = app.get_webview_window("main").and_then(|m| {
+        let (p, s, k) = (m.outer_position().ok()?, m.outer_size().ok()?, m.scale_factor().ok()?);
+        Some(((p.x as f64 + s.width as f64) / k - 600.0, p.y as f64 / k + 60.0)) // the main window's top right corner
+    }) {
+        b = b.position(x.max(0.0), y.max(0.0));
+    }
+    let win = b.build().map_err(|e| format!("{e}"))?;
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let end = std::time::Instant::now() + Duration::from_secs(50); // youtube.js gives up after 40 s
+        let answer = loop {
+            if a.get_webview_window(&label).is_none() {
+                break Err("closed".to_string());
+            }
+            if std::time::Instant::now() > end {
+                break Ok(r#"{"error":"timeout"}"#.to_string());
+            }
+            let (tx, rx) = mpsc::channel();
+            let asked = win.eval_with_callback("window.__lumenTranscript || null", move |r| {
+                let _ = tx.send(r);
+            });
+            if asked.is_ok() {
+                if let Ok(r) = rx.recv_timeout(Duration::from_secs(2)) {
+                    if r.trim_start().starts_with('{') {
+                        break Ok(r);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        };
+        let _ = win.destroy();
+        answer
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+}
+
 /// SIGTERM or SIGINT (a plain `kill`, Ctrl-C, the launcher test) quits like closing the window, so the server
 /// is stopped too.
 #[cfg(unix)]
@@ -145,6 +209,7 @@ fn main() {
     let server = Arc::new(server::Server::default());
     let srv = server.clone();
     let app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![read_transcript])
         .setup(move |app| {
             quit_on_sigterm(app.handle().clone());
             own_quit_item(app)?;
@@ -209,7 +274,14 @@ fn main() {
                 match srv.start(&res, &data, show) {
                     Ok(url) => match url.parse::<Url>() {
                         Ok(u) => {
-                            *origin.lock().unwrap() = Some(u.origin().ascii_serialization());
+                            let o = u.origin().ascii_serialization();
+                            // the server's page, and only it, may ask for a transcript (read_transcript)
+                            let page = CapabilityBuilder::new("page").remote(format!("{o}/*")).local(false)
+                                .window("main").permission("allow-read-transcript");
+                            if let Err(e) = win.app_handle().add_capability(page) {
+                                server::log(&data, &format!("shell: no transcripts for the page: {e}"));
+                            }
+                            *origin.lock().unwrap() = Some(o);
                             let _ = win.navigate(u);
                         }
                         Err(e) => server::log(&data, &format!("shell: bad server link {url}: {e}")),
