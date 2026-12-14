@@ -116,7 +116,29 @@ def descendants(pid):
         for k in kids.get(todo.pop(), []):
             out.append(k)
             todo.append(k)
+    for k in out:
+        BORN[k] = started(k)
     return out
+
+
+BORN = {}   # pid -> when that process started: Windows soon gives an ended process's pid to a new one
+
+
+def started(pid):
+    """When the process started (Windows: its creation time; elsewhere None, as pids aren't reused that soon)."""
+    if not WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.windll.kernel32
+    k.OpenProcess.argtypes, k.OpenProcess.restype = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD), wintypes.HANDLE
+    h = k.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return None
+    t = [wintypes.FILETIME() for _ in range(4)]
+    ok = k.GetProcessTimes(h, *[ctypes.byref(x) for x in t])
+    k.CloseHandle(h)
+    return (t[0].dwHighDateTime, t[0].dwLowDateTime) if ok else None
 
 
 def described(pids):
@@ -156,7 +178,8 @@ def alive(pid):
         code = wintypes.DWORD()
         k.GetExitCodeProcess(h, ctypes.byref(code))
         k.CloseHandle(h)
-        return code.value == STILL_ACTIVE
+        # the same pid started at another time is another program that got the number
+        return code.value == STILL_ACTIVE and (pid not in BORN or started(pid) == BORN[pid])
     try:
         os.kill(pid, 0)
         return True
