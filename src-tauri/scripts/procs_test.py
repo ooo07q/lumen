@@ -187,7 +187,7 @@ try:
     connect.SYSTEM = "windows"
     if connect.open_cmd(target) != ("startfile", target):
         fail("Windows open: %r" % (connect.open_cmd(target),))
-    if connect.open_cmd(target, reveal=True) != 'explorer /select,"%s"' % target:
+    if connect.open_cmd(target, reveal=True) != 'explorer /select,"%s"' % os.path.normpath(target):
         fail("Windows show in folder: %r" % connect.open_cmd(target, reveal=True))
     for tool, url in (("claude", "https://claude.ai/install.ps1"), ("uv", "https://astral.sh/uv/install.ps1")):
         c = connect.install_cmd(tool)
@@ -226,7 +226,8 @@ try:
     if code != 200 or [os.path.basename(x) for x in opened] != [want]:
         fail("terminal sign-in: %s %r" % (code, opened))
     text = open(opened[0], encoding="utf-8").read()
-    if ('"%s" auth login --claudeai' % connect.claude_bin()) not in text if WIN else "auth login --claudeai" not in text:
+    want = '"%s" auth login --claudeai' % connect.claude_bin() if WIN else "auth login --claudeai"
+    if want not in text:
         fail("terminal sign-in file: %r" % text)
 finally:
     connect.open_with_system, connect.claude_bin = real_open, real_bin

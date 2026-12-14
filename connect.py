@@ -124,8 +124,9 @@ def open_cmd(target, reveal=False):
     if SYSTEM == "mac":
         return ["open", "-R", target] if reveal else ["open", target]
     if SYSTEM == "windows":
-        # explorer takes /select,"path" as written (a list would quote the whole argument); a path holds no "
-        return 'explorer /select,"%s"' % target if reveal else ("startfile", target)
+        # explorer takes /select,"path" as written (a list would quote the whole argument; a path holds no "), and
+        # selects the file only when the path has backslashes alone
+        return 'explorer /select,"%s"' % os.path.normpath(target) if reveal else ("startfile", target)
     return ["xdg-open", os.path.dirname(target) if reveal else target]
 
 
@@ -448,7 +449,9 @@ def claude_terminal():
     if SYSTEM == "windows":                       # a .cmd file opens in a console window; chcp: its lines are UTF-8
         path = os.path.join(APP, "Claude login.cmd")
         with open(path, "w", encoding="utf-8", newline="\r\n") as f:
-            f.write('@echo off\nchcp 65001 >nul\necho %s\necho %s\necho.\n"%s" auth login --claudeai\n' % (say + (exe,)))
+            # %% : a % in the path stays a %; pause: the window stays open, as Terminal's does
+            f.write('@echo off\nchcp 65001 >nul\necho %s\necho %s\necho.\n"%s" auth login --claudeai\npause\n'
+                    % (say + (exe.replace("%", "%%"),)))
     else:
         path = os.path.join(APP, "Claude login.command")
         with open(path, "w", encoding="utf-8") as f:
