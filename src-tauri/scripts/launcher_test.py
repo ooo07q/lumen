@@ -197,6 +197,14 @@ def open_app(env, secs):
     return p, port
 
 
+def main_window(u, hwnd):
+    """Windows: a window the person sees, not the single-instance plugin's message window: that one is marked visible
+    but is a transparent tool window, and a WM_CLOSE would destroy it, so `Lumen.exe --quit` could no longer reach
+    Lumen (the close button only ever closes the main window)."""
+    WS_EX_TOOLWINDOW = 0x80
+    return u.IsWindowVisible(hwnd) and not u.GetWindowLongW(hwnd, -20) & WS_EX_TOOLWINDOW   # GWL_EXSTYLE
+
+
 def close_windows_window(pid):
     """Windows: asks the app's windows to close (WM_CLOSE), as the close button does. True when there was one."""
     import ctypes
@@ -209,7 +217,7 @@ def close_windows_window(pid):
     def each(hwnd, _):
         owner = wintypes.DWORD()
         u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and u.IsWindowVisible(hwnd):
+        if owner.value == pid and main_window(u, hwnd):
             found.append(hwnd)
         return True
     u.EnumWindows(each, 0)
@@ -229,7 +237,7 @@ def minimized(pid):
     def each(hwnd, _):
         owner = wintypes.DWORD()
         u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and u.IsWindowVisible(hwnd):
+        if owner.value == pid and main_window(u, hwnd):
             found.append(bool(u.IsIconic(hwnd)))
         return True
     u.EnumWindows(each, 0)
