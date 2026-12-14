@@ -37,7 +37,7 @@ UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills
 the window closes. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
 work is running (`/api/busy`) or a note can't be saved; links to other sites open in the default browser and downloads
 go to the Downloads folder. For a saved YouTube video, the page asks the shell (`read_transcript`, the one command its
-page may call) to open a small window that reads the transcript panel with `src-tauri/youtube.js` and closes itself; in a
+page may call) to read the transcript panel in a hidden window with `src-tauri/youtube.js`; in a
 browser, or when that fails, the person pastes the transcript. `python3 server.py` stays the developer path. Build and
 test on a Mac (Rust from rustup, `cargo install tauri-cli --version "^2"`):
 

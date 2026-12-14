@@ -1,7 +1,7 @@
 // 加入網頁或檔案 (2026-12-08). Things from outside become raw notes that can then be organised into Lumen:
 // - a web address, from the ＋ in 資料夾 or typed in the search box (Enter): the server reads the page (clip.py) and saves a
 //   note; a page saved before opens instead, a page with too little text asks for the text; a YouTube video keeps its title,
-//   description and transcript (read by the desktop app's small YouTube window, else pasted). The page itself is not kept.
+//   description and transcript (read by the desktop app in a hidden window, else pasted). The page itself is not kept.
 // - files dropped anywhere on the window (an open note you can edit still takes them as attachments, as before), or chosen;
 // - plain text or an image pasted where nothing takes it;
 // - in 還沒整理, ticks to organise several notes one after another.
@@ -207,16 +207,16 @@
     if (r.video) return video(r);
     await done(r, r.image ? KL("圖片儲存成筆記「{0}」，圖片放在附件。", r.title) : "");
   }
-  // a video note: the desktop app reads its transcript in a small window that closes itself (main.rs read_transcript);
+  // a video note: the desktop app reads its transcript in a hidden window (main.rs read_transcript);
   // when it can't, or in a browser, the person can paste it. Then Claude writes the 說明 from it.
   async function video(r) {
     const saved = KL("已儲存成筆記「{0}」。", r.title), noAI = r.ai ? "" : " " + T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。");
     const ask = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
     let lines = null;
     if (ask && r.vid) {
-      await done(r, saved + " " + T("正在用小視窗讀取字幕，讀完會自己關閉。"));
+      await done(r, saved + " " + T("正在讀取字幕…"));
       try {
-        const x = JSON.parse(await ask("read_transcript", { vid: r.vid, hl: LANG2() === "zh" ? "zh-TW" : LANG2(), title: T("正在讀取字幕…") }));
+        const x = JSON.parse(await ask("read_transcript", { vid: r.vid, hl: LANG2() === "zh" ? "zh-TW" : LANG2() }));
         if (x && Array.isArray(x.lines) && x.lines.length) lines = x.lines;
       } catch (e) {}
       if (lines) {

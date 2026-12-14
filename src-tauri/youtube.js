@@ -1,4 +1,4 @@
-// Runs in the desktop app's small YouTube window (main.rs read_transcript), on the video's own page: keeps the video
+// Runs in the desktop app's hidden YouTube window (main.rs read_transcript), on the video's own page: keeps the video
 // silent, presses 「顯示轉錄稿」 under it, reads the transcript panel line by line (scrolling it until no more lines
 // come) and leaves the answer in window.__lumenTranscript, which the app reads before closing the window:
 //   {lines: [[seconds, text], ...]}, or {error: "none"} (the video has no transcript) or {error: "timeout"}.
