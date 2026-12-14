@@ -55,32 +55,103 @@ fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
-/// ⌘Q and Quit Lumen (and on Windows the window's close button): the page's lumenBeforeQuit() says "quit" when nothing
-/// would be lost, or "ask" when it asks the user itself (it then opens QUIT_PATH to go on; a hidden window comes back
-/// first so the question can be seen). The loading page, or a page that doesn't answer within 5 seconds, quits at once:
-/// a page that hangs can't save anything anyway.
+/// ⌘Q and Quit Lumen (and on Windows 結束 Lumen in the taskbar menu, Ctrl+Q): asks the page first (ask_page), then
+/// quits, or shows the window when the page asks the user itself.
 fn before_quit(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else { return quit(app) };
+    ask_page(app, quit, show_main);
+}
+
+/// The page's lumenBeforeQuit() says "quit" when nothing would be lost, or "ask" when it asks the user itself (it then
+/// opens QUIT_PATH to go on). The loading page, or a page that doesn't answer within 5 seconds, counts as "quit": a page
+/// that hangs can't save anything anyway. `go` runs on "quit", `wait` on "ask"; either may run on another thread.
+fn ask_page(app: &AppHandle, go: fn(&AppHandle), wait: fn(&AppHandle)) {
+    let Some(win) = app.get_webview_window("main") else { return go(app) };
     let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
     let js = r#"(function () { try { return typeof lumenBeforeQuit === "function" ? lumenBeforeQuit() : "quit"; } catch (e) { return "quit"; } })()"#;
     let a = app.clone();
     if win.eval_with_callback(js, move |r| {
-        ANSWERED.fetch_max(n, Ordering::SeqCst);
+        if ANSWERED.fetch_max(n, Ordering::SeqCst) >= n {
+            return; // (already given up on)
+        }
         if r.trim() != "\"ask\"" {
-            quit(&a);
+            go(&a);
         } else {
-            show_main(&a);
+            wait(&a);
         }
     }).is_err() {
-        return quit(app);
+        return go(app);
     }
     let a = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
-        if ANSWERED.load(Ordering::SeqCst) < n {
-            quit(&a);
+        if ANSWERED.fetch_max(n, Ordering::SeqCst) < n {
+            go(&a);
         }
     });
+}
+
+/// On a Mac, Quit in the Dock's menu, logging out and shutting down end an app through the system, not through
+/// Lumen's menu: tao (Tauri's window layer) has no hook for it, so Lumen adds applicationShouldTerminate: to tao's app
+/// delegate. It answers "later", asks the page (ask_page) and then tells the system: go on when nothing would be lost,
+/// stop when the page asks the user (logging out stops too, as with any Mac app holding unsaved work).
+#[cfg(target_os = "macos")]
+mod mac_quit {
+    use super::*;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    use objc2::{msg_send, sel};
+    use std::sync::OnceLock;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    static WAITING: AtomicBool = AtomicBool::new(false); // the system waits for Lumen's answer
+
+    const NOW: usize = 1; // NSTerminateNow
+    const LATER: usize = 2; // NSTerminateLater
+
+    extern "C-unwind" fn should_terminate(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+        let Some(app) = APP.get() else { return NOW };
+        if QUITTING.load(Ordering::SeqCst) || !SERVING.load(Ordering::SeqCst) {
+            return NOW; // quitting already, or only the loading page shows: nothing to lose
+        }
+        if WAITING.swap(true, Ordering::SeqCst) {
+            return LATER; // (asked twice: the first answer counts)
+        }
+        ask_page(app, |a| reply(a, true), |a| {
+            reply(a, false);
+            show_main(a);
+        });
+        LATER
+    }
+
+    fn reply(app: &AppHandle, go_on: bool) {
+        let _ = app.run_on_main_thread(move || {
+            if !WAITING.swap(false, Ordering::SeqCst) {
+                return;
+            }
+            if go_on {
+                QUITTING.store(true, Ordering::SeqCst);
+            }
+            unsafe {
+                let ns_app: *mut AnyObject = msg_send![objc2::class!(NSApplication), sharedApplication];
+                let _: () = msg_send![ns_app, replyToApplicationShouldTerminate: Bool::new(go_on)];
+            }
+        });
+    }
+
+    pub fn install(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        let Some(cls) = AnyClass::get(c"TaoAppDelegateParent") else {
+            return eprintln!("Lumen: no app delegate, the Dock's Quit won't ask first");
+        };
+        unsafe {
+            let imp: Imp = std::mem::transmute(should_terminate as extern "C-unwind" fn(_, _, _) -> usize);
+            // returns NSApplicationTerminateReply (an unsigned long) and takes the application
+            let ok = objc2::ffi::class_addMethod(cls as *const AnyClass as *mut AnyClass,
+                                                 sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
+            if !ok.as_bool() {
+                eprintln!("Lumen: the app delegate already answers applicationShouldTerminate:");
+            }
+        }
+    }
 }
 
 /// The main window, shown and in front (the Dock icon, or a question before quitting while it was hidden).
@@ -303,6 +374,8 @@ fn main() {
                 return Ok(());
             }
             own_quit_item(app)?;
+            #[cfg(target_os = "macos")]
+            mac_quit::install(app.handle());
             let line = Arc::new(Mutex::new(Line::default()));
             let on_load = line.clone();
             let origin: Arc<Mutex<Option<String>>> = Arc::default(); // the server's http://127.0.0.1:<port>, once known

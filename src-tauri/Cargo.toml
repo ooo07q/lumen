@@ -14,6 +14,10 @@ tauri = { version = "2", features = [] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# the Dock's Quit, logging out and shutting down ask first, as ⌘Q does (main.rs mac_quit)
+objc2 = "0.6"
+
 [target.'cfg(windows)'.dependencies]
 # opening Lumen again shows the window already open; `Lumen.exe --quit` (the taskbar menu's 結束 Lumen) quits it
 tauri-plugin-single-instance = "2"

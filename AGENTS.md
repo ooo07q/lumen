@@ -37,7 +37,8 @@ UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills
 Lumen quits. The close button (and ⌘W / Ctrl+W with no tab open) only puts Lumen away, which goes on running: on a
 Mac it hides the window (the Dock icon shows it again), on Windows it minimizes it to its taskbar button. ⌘Q / Ctrl+Q,
 Quit in the app menu or the Dock, and 結束 Lumen in the taskbar button's menu (`Lumen.exe --quit`, passed to the Lumen
-already open by the single-instance plugin) quit; while only the loading page shows, closing quits. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
+already open by the single-instance plugin) quit, each asking first when AI work runs or a note is unsaved (on a Mac
+the Dock's Quit, logging out and shutting down too: main.rs mac_quit); while only the loading page shows, closing quits. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
 work is running (`/api/busy`) or a note can't be saved; links to other sites open in the default browser and downloads
 go to the Downloads folder. For a saved YouTube video, the page asks the shell (`read_transcript`, the one command its
 page may call) to read the transcript panel in a hidden window with `src-tauri/youtube.js`; in a

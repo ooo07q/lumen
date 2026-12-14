@@ -1784,6 +1784,7 @@ name = "lumen"
 version = "0.3.0"
 dependencies = [
  "libc",
+ "objc2",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
