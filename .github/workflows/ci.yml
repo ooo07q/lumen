@@ -1,4 +1,4 @@
-# Builds the Mac and Windows apps and checks them from outside (spec #2, seam 2; tickets #5, #6). Needs no Jev key
+# Builds the Mac and Windows apps and checks them from outside (spec #2, seam 2; tickets #5, #6, #7). Needs no Jev key
 # and no test vault.
 name: CI
 
@@ -27,6 +27,20 @@ jobs:
         run: python3 tools/ui_check.py
       - name: i18n_check
         run: python3 tools/i18n_check.py
+      - name: Notes in subfolders, over HTTP (ticket #7; on a Mac: nothing changed)
+        run: python3 src-tauri/scripts/paths_test.py
+
+  paths-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"                # the Python the app's uv installs
+      - name: Notes in subfolders, over HTTP (ticket #7)
+        run: python src-tauri/scripts/paths_test.py
+
 
   launcher-macos:
     runs-on: macos-latest                    # Apple Silicon
