@@ -321,6 +321,7 @@ def install(tmp):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")         # 結束 Lumen, desktop.log: a Windows console is cp1252
     tmp = tempfile.mkdtemp(prefix="lumen-launcher-")
     uninstall = install(tmp) if WINDOWS else None
     data, vault = os.path.join(tmp, "data"), os.path.join(tmp, "vault")
