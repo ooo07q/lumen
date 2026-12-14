@@ -6697,7 +6697,7 @@ def _hidden(p):
     """Windows: a folder marked hidden or system ($Recycle.Bin, System Volume Information…), left out like a .folder;
     one that can't be read is left out too."""
     try:
-        a = getattr(os.stat(p), "st_file_attributes", 0)
+        a = getattr(os.lstat(p), "st_file_attributes", 0)   # the entry itself: a hidden link (Documents and Settings → Users) is hidden
     except OSError:
         return True
     return bool(a & 0x6)                            # FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
