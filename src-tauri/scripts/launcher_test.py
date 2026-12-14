@@ -8,7 +8,9 @@ On Windows it first installs the app silently, per user, into a temporary folder
 It opens the app with a fresh app data folder and an empty vault, then checks from outside:
   1. the server answers on the port the app saved in its data folder;
   2. after the app is opened again, it uses the same port;
-  3. after the window is closed, no server or child process is left and the port is free.
+  3. after the window is closed, no server or child process is left and the port is free;
+  4. with the saved port taken by another program, the app says so on its loading page (desktop.log: "shows busy"),
+     doesn't move to another port, and still quits on close.
 The first run downloads Python into the fresh data folder, so it needs the network.
 """
 import glob
@@ -292,6 +294,37 @@ def main():
     if listening(port):
         fail("port %d still answers after the window closed" % port)
     print("ok  3. %s: no server or child process left, port free" % ("window closed" if clicked else "SIGTERM"))
+
+    taken = socket.socket()                         # another program on the saved port (the server's last connections
+    if WINDOWS:                                     # may still wait there: on Windows this one owns it alone)
+        taken.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    taken.bind(("127.0.0.1", port))
+    taken.listen(1)
+    log = os.path.join(data, "desktop.log")
+    seen = os.path.getsize(log) if os.path.exists(log) else 0
+    before = front_app()
+    p = subprocess.Popen([EXE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    RUNNING[:] = [p]
+    if not WINDOWS:
+        give_focus_back(before)
+    def says_busy():
+        try:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                f.seek(seen)
+                return "shell: shows busy" in f.read()
+        except OSError:
+            return False
+    wait(says_busy, START, "the busy-port message")
+    if p.poll() is not None:
+        fail("the app quit instead of showing the busy-port message")
+    if saved_port(data) != port:
+        fail("the app saved another port (%s) instead of saying %d is busy" % (saved_port(data), port))
+    close_window(p)
+    wait(lambda: p.poll() is not None, 20, "the app to quit after the busy-port message")
+    taken.close()
+    print("ok  4. saved port taken: the app says so, keeps port %d and quits on close" % port)
     if "--keep" not in sys.argv:
         if WINDOWS:                                      # the temporary folder stays (no Trash to move it to)
             if os.path.isfile(uninstall):

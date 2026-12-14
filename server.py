@@ -33,7 +33,7 @@ import unicodedata
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from collections import Counter
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -6552,6 +6552,15 @@ def api_agent_poll(q):
     return (200, agent_view(job)) if job else (404, {"error": "沒有這個工作"})
 
 
+def api_busy(q):
+    """AI work that quitting would end: answers being written, a tidy-up planning or acting, web pages being saved.
+    The desktop app asks the page, and the page asks here, before it quits (src-tauri/src/main.rs)."""
+    n = sum(j["status"] == "running" for j in list(AI_JOBS.values()))
+    n += sum(j["status"] in ("planning", "acting") for j in list(AGENT_JOBS.values()))
+    h = sys.modules.get("html2md")               # imported on the first saved web page
+    return 200, {"ai": n + (h.running() if h else 0)}
+
+
 def api_agent_running(q):
     """The tidy-up that is running (or waiting for an OK) in this vault: a page that was reloaded shows it again, with its buttons."""
     js = [j for j in AGENT_JOBS.values() if j["vault"] == VAULT and j["status"] in ("planning", "waiting", "acting")]
@@ -7291,7 +7300,7 @@ POST = {"/api/search/stop": api_search_stop, "/api/mentions": api_mentions, "/ap
 # Saving a web page can take minutes (a big page taken apart). Asked with the header X-Lumen-Wait: 1, these answer slowly:
 # see Handler.answer_slowly.
 SLOW_POST = {"/api/clip", "/api/clip/html", "/api/html2note"}
-GET_APP = {"/api/vaults": api_vaults, "/api/browse": api_browse}
+GET_APP = {"/api/busy": api_busy, "/api/vaults": api_vaults, "/api/browse": api_browse}
 POST_APP = {"/api/vault/open": api_vault_open, "/api/vault/create": api_vault_create, "/api/pdf/setup": api_pdf_setup, "/api/vault/forget": api_vault_forget}
 COOKIE = "lumen_key"
 
@@ -7471,7 +7480,8 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "text/plain; charset=utf-8"
         else:
             ctype = "application/octet-stream"
-            extra.append(("Content-Disposition", "attachment"))
+            # its own name when saved (not "file", from the link /file?path=...)
+            extra.append(("Content-Disposition", "attachment; filename*=UTF-8''" + quote(os.path.basename(rel), safe="")))
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))

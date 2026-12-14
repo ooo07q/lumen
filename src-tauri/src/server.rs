@@ -18,6 +18,8 @@ const PORTS: std::ops::Range<u16> = 20000..30000; // below every system's epheme
 pub enum Show {
     Download, // first launch: Python is being downloaded
     Failed,
+    Busy,     // the saved port is taken (another program, or a Lumen already open)
+    Offline,  // first launch without network: Python can't be downloaded
 }
 
 impl Show {
@@ -25,6 +27,8 @@ impl Show {
         match self {
             Show::Download => "download",
             Show::Failed => "failed",
+            Show::Busy => "busy",
+            Show::Offline => "offline",
         }
     }
 }
@@ -32,6 +36,7 @@ impl Show {
 pub enum StartError {
     Stopped, // the app quit while the server was starting
     Failed(String),
+    Says(Show, String), // failed, with a message of its own on the loading page (the string goes to desktop.log)
 }
 
 impl From<String> for StartError {
@@ -83,13 +88,17 @@ impl Server {
         *self.logdir.lock().unwrap() = Some(data.to_path_buf());
         let port = saved_port(data)?;
         if TcpListener::bind(("127.0.0.1", port)).is_err() {
-            return Err(format!("port {port} is busy").into());
+            // not another port: the page's settings are kept per origin, and would be lost
+            return Err(StartError::Says(Show::Busy, format!("port {port} is busy")));
         }
         let python = match self.find_python(data) {
             Some(p) => p,
             None => {
                 show(Show::Download);
-                self.run(uv(data).args(["python", "install", PYTHON]), data)?;
+                match self.run(uv(data).args(["python", "install", PYTHON]), data) {
+                    Err(StartError::Failed(e)) if !online() => return Err(StartError::Says(Show::Offline, e)),
+                    r => r?,
+                }
                 self.find_python(data).ok_or("Python is missing after uv installed it")?
             }
         };
@@ -231,6 +240,13 @@ fn ends_with_app(child: &Child) -> Result<(), String> {
         return Err(format!("the server is not in Lumen's job: {}", std::io::Error::last_os_error()));
     }
     Ok(())
+}
+
+/// Whether GitHub, where uv downloads Python from, can be reached at all.
+fn online() -> bool {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let Ok(addrs) = ("github.com", 443).to_socket_addrs() else { return false }; // no name lookup: no network
+    addrs.into_iter().any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(5)).is_ok())
 }
 
 fn uv(data: &Path) -> Command {

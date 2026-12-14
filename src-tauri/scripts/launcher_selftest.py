@@ -41,6 +41,15 @@ except OSError:                     # like the app: a free port below the epheme
                 break
     open(path, "w").write(str(port))
 say("port %%d" %% port)
+with socket.socket() as s:          # like the app: a taken saved port is said on the loading page, not replaced
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError:
+        open(os.path.join(data, "desktop.log"), "a").write("shell: shows busy\n")
+        say("port %%d is busy" %% port)
+        signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+        while True:
+            time.sleep(1)
 if MODE == "no-server":
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], stderr=log)
 else:

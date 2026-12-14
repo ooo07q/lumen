@@ -1,12 +1,20 @@
-//! Lumen's desktop shell: one window that shows the page server.py serves. The shell only starts and stops
-//! the server; everything else is the same page as in a browser.
+//! Lumen's desktop shell: one window that shows the page server.py serves. The shell starts and stops the server
+//! and does what a browser would around the page: asks it before quitting, lets drops through, opens links to other
+//! sites in the default browser and saves downloads.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::webview::PageLoadEvent;
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use std::time::Duration;
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+/// The page opens this (static/app.js, QUIT.go) when the user still wants to quit after it asked.
+const QUIT_PATH: &str = "/__lumen/quit";
 
 /// The loading page's line: what to show is kept until the page has loaded, then passed to its say().
 #[derive(Default)]
@@ -29,6 +37,82 @@ impl Line {
         if let Some(what) = self.pending.take() {
             self.show(win, what);
         }
+    }
+}
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static ASKED: AtomicU64 = AtomicU64::new(0); // the latest request to quit
+static ANSWERED: AtomicU64 = AtomicU64::new(0); // the latest one the page answered
+
+fn quit(app: &AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// The window's close button, ⌘W and ⌘Q: the page's lumenBeforeQuit() says "quit" when nothing would be lost, or
+/// "ask" when it asks the user itself (it then opens QUIT_PATH to go on). The loading page, or a page that doesn't
+/// answer within 5 seconds, quits at once: a page that hangs can't save anything anyway.
+fn before_quit(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return quit(app) };
+    let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+    let js = r#"(function () { try { return typeof lumenBeforeQuit === "function" ? lumenBeforeQuit() : "quit"; } catch (e) { return "quit"; } })()"#;
+    let a = app.clone();
+    if win.eval_with_callback(js, move |r| {
+        ANSWERED.fetch_max(n, Ordering::SeqCst);
+        if r.trim() != "\"ask\"" {
+            quit(&a);
+        }
+    }).is_err() {
+        return quit(app);
+    }
+    let a = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        if ANSWERED.load(Ordering::SeqCst) < n {
+            quit(&a);
+        }
+    });
+}
+
+/// ⌘Q asks the page first too: the default menu's Quit item would end Lumen at once.
+#[cfg(target_os = "macos")]
+fn own_quit_item(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app.handle())?;
+    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
+        if let Some(MenuItemKind::Predefined(q)) = first.items()?.last() {
+            if q.text()?.starts_with("Quit") {
+                first.remove(q)?;
+                first.append(&MenuItem::with_id(app, "quit", "Quit Lumen", true, Some("CmdOrCtrl+Q"))?)?;
+            }
+        }
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn own_quit_item(_: &tauri::App) -> tauri::Result<()> {
+    Ok(())
+}
+
+/// A link to another site, in the default browser (only web and mail links; never a file or a program).
+fn open_in_browser(url: &Url) {
+    if !matches!(url.scheme(), "http" | "https" | "mailto") {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url.as_str()).spawn();
+    #[cfg(windows)]
+    let r = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url.as_str()])
+            .creation_flags(0x0800_0000).spawn() // CREATE_NO_WINDOW
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let r = std::process::Command::new("xdg-open").arg(url.as_str()).spawn();
+    if let Ok(mut c) = r {
+        std::thread::spawn(move || c.wait());
     }
 }
 
@@ -63,12 +147,50 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(move |app| {
             quit_on_sigterm(app.handle().clone());
+            own_quit_item(app)?;
             let line = Arc::new(Mutex::new(Line::default()));
             let on_load = line.clone();
+            let origin: Arc<Mutex<Option<String>>> = Arc::default(); // the server's http://127.0.0.1:<port>, once known
+            let (o1, o2) = (origin.clone(), origin.clone());
+            let a = app.handle().clone();
+            let saving: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default(); // download link -> where it goes
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Lumen")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(640.0, 480.0)
+                .disable_drag_drop_handler() // files dropped from Finder / File Explorer reach the page, as in a browser
+                .on_navigation(move |u| {
+                    let ours = o1.lock().unwrap().as_deref() == Some(u.origin().ascii_serialization().as_str());
+                    if ours && u.path() == QUIT_PATH {
+                        quit(&a);
+                        return false;
+                    }
+                    true
+                })
+                .on_new_window(move |u, _| {
+                    // the server's own pages (a file 在新視窗打開) in a window of Lumen's, which has the access key;
+                    // anything else in the default browser
+                    if o2.lock().unwrap().as_deref() == Some(u.origin().ascii_serialization().as_str()) {
+                        return NewWindowResponse::Allow;
+                    }
+                    open_in_browser(&u);
+                    NewWindowResponse::Deny
+                })
+                .on_download(move |w, e| {
+                    match e {
+                        // the system's Downloads folder, under a name not taken yet (as a browser does)
+                        DownloadEvent::Requested { url, destination } => {
+                            saving.lock().unwrap().insert(url.to_string(), destination.clone());
+                        }
+                        DownloadEvent::Finished { url, path, success } => {
+                            let to = path.or_else(|| saving.lock().unwrap().remove(url.as_str())); // none on macOS
+                            let name = to.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                            let _ = w.eval(format!("window.lumenSaved && lumenSaved({:?}, {})", name.unwrap_or_default(), success));
+                        }
+                        _ => {}
+                    }
+                    true
+                })
                 .on_page_load(move |w, p| {
                     // the loading page, not the server's (on Windows the bundled page is http://tauri.localhost too)
                     if p.event() == PageLoadEvent::Finished && p.url().host_str() != Some("127.0.0.1") {
@@ -85,8 +207,9 @@ fn main() {
                     line.lock().unwrap().show(&win, what);
                 };
                 match srv.start(&res, &data, show) {
-                    Ok(url) => match url.parse() {
+                    Ok(url) => match url.parse::<Url>() {
                         Ok(u) => {
+                            *origin.lock().unwrap() = Some(u.origin().ascii_serialization());
                             let _ = win.navigate(u);
                         }
                         Err(e) => server::log(&data, &format!("shell: bad server link {url}: {e}")),
@@ -96,13 +219,30 @@ fn main() {
                         server::log(&data, &format!("shell: {e}"));
                         show(server::Show::Failed);
                     }
+                    Err(server::StartError::Says(what, e)) => {
+                        server::log(&data, &format!("shell: {e}"));
+                        show(what);
+                    }
                 }
             });
             Ok(())
         })
+        .on_menu_event(|app, e| {
+            if e.id() == "quit" {
+                before_quit(app);
+            }
+        })
         .on_window_event(|w, e| {
-            if w.label() == "main" && matches!(e, WindowEvent::Destroyed) {
-                w.app_handle().exit(0); // closing the window quits Lumen
+            if w.label() != "main" {
+                return;
+            }
+            match e {
+                WindowEvent::CloseRequested { api, .. } if !QUITTING.load(Ordering::SeqCst) => {
+                    api.prevent_close(); // closing the window quits Lumen, once the page agrees
+                    before_quit(w.app_handle());
+                }
+                WindowEvent::Destroyed => w.app_handle().exit(0),
+                _ => {}
             }
         })
         .build(tauri::generate_context!())

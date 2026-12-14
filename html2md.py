@@ -621,6 +621,12 @@ class job:
                 _ASKS.pop(self.jid, None)
 
 
+def running():
+    """How many pages are being converted now (the desktop app asks before quitting)."""
+    with _LOCK:
+        return len(_JOBS)
+
+
 def stop(jid):
     with _LOCK:
         if jid not in _JOBS:
