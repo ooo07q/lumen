@@ -42,7 +42,7 @@ NAMED = [
     ("「和 AI 對話」", "[c:chat]"), ("「+」", "[c:plus]"),
 ]
 SCREEN_AT = {"start": "enter", "home": "home", "search": "type", "walk": "trail", "note": "note", "folders": "folders",
-             "ask": "ask", "job": "job", "prefs": "prefs"}       # 互動畫面's screens → the 使用流程 part about the same place
+             "ask": "ask", "job": "job", "prefs": "prefs", "desktop": "desktop"}       # 互動畫面's screens → the 使用流程 part about the same place
 SKIP_PARTS = {"diff"}
 WORDS = [("依意思找到", "依語意找到"), ("筆記庫", "資料夾"), ("認得出", "找出")]     # the interface's own words (tools/ui_check.py BAN; 2026-12-12: 筆記庫 was the whole folder, now 資料夾)
 
@@ -51,6 +51,7 @@ def text(h):
     """One passage as plain text: names on screen in 「」, keys as they are, the spec's own marks left out."""
     h = re.sub(r'<span class="tag[^"]*">[\s\S]*?</span>', "", h)          # 實測 / 只從程式碼讀到
     h = re.sub(r'<span class="d">[^<]*</span>\s*[：:]\s*', "", h)          # 判斷：
+    h = re.sub(r"（\d{4}-\d{2}-\d{2} 決定）", "", h)                         # the spec's note of when the user decided
     h = re.sub(r'<span class="k">([\s\S]*?)</span>', r"「\1」", h)
     h = re.sub(r"<br\s*/?>", " ", h)
     h = re.sub(r"<[^>]+>", "", h)
