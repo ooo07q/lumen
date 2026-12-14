@@ -43,11 +43,11 @@ async function api(path, body) {
 }
 
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, action) {   // action: {label, fn}, or a list of them (buttons side by side)
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  if (action) {
-    const b = document.createElement("button"); b.textContent = action.label;
-    b.onclick = () => { t.hidden = true; action.fn(); };
+  for (const a of [].concat(action || [])) {
+    const b = document.createElement("button"); b.textContent = a.label;
+    b.onclick = () => { t.hidden = true; a.fn(); };
     t.append(" ", b);
   }
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), action ? 8000 : 3500);

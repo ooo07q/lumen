@@ -3815,12 +3815,12 @@ def api_clip_summary(body):
         os.makedirs(cwd, exist_ok=True)
         r = subprocess.run(cmd, input=words, capture_output=True, **connect.UTF8, timeout=180, cwd=cwd)
     except subprocess.TimeoutExpired:
-        return 400, {"error": "摘要寫太久，先保留影片原本的說明。"}
+        return 400, {"error": "影片摘要失敗，先保留影片原本的說明。"}
     out = re.sub(r"\s+", " ", (r.stdout or "").strip())
     if LIMIT_TEXT.search(out[:200]):                  # the plan's usage limit: said plainly, never saved as the description
         return 400, {"error": limit_say({}, {"result": out}, "job")}
     if r.returncode or not out:
-        return 400, {"error": "摘要沒有寫成，先保留影片原本的說明。"}
+        return 400, {"error": "影片摘要失敗，先保留影片原本的說明。"}
     now = open(full, encoding="utf-8").read()
     with open(full, "w", encoding="utf-8") as f:
         f.write(set_prop(now, "description", out[:600]))
@@ -3863,14 +3863,13 @@ def api_clip_transcript(body):
 
 
 # why the desktop app could not read a video's transcript (src-tauri/youtube.js, static/addsrc.js video), as the error
-# record says it: the first two mostly mean YouTube changed its page
-UNREAD = {"nobutton": "找不到「顯示轉錄稿」按鈕，YouTube 可能改版了",
-          "norows": "打開了轉錄稿，但讀不出字幕，YouTube 可能改版了",
-          "partial": "只讀到一部分字幕，沒有存進筆記",
+# record says it; nobutton and norows mostly mean YouTube changed its page (src-tauri/scripts/youtube_test.py tells)
+UNREAD = {"nobutton": "找不到「顯示轉錄稿」按鈕",
+          "norows": "打開了轉錄稿，但無法讀取字幕",
+          "partial": "只讀取到部分字幕，尚未儲存到筆記",
           "blocked": "YouTube 要求同意、登入或驗證",
           "noload": "影片頁沒有載入",
-          "app": "讀取字幕的視窗沒有打開",
-          "save": "字幕沒有寫進筆記"}
+          "save": "無法儲存影片字幕到筆記"}
 
 
 def api_clip_unread(body):
@@ -3879,7 +3878,7 @@ def api_clip_unread(body):
     why = UNREAD.get(str(body.get("reason") or ""))
     if not why:
         return 400, {"error": "unknown reason"}
-    errlog_put({"kind": "transcript", "task": "transcript", "when": int(time.time()), "why": "讀不到 YouTube 字幕：" + why,
+    errlog_put({"kind": "transcript", "task": "transcript", "when": int(time.time()), "why": "無法讀取 YouTube 字幕：" + why,
                 "resets": None, "provider": "youtube"})
     return 200, {"ok": True}
 

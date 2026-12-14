@@ -161,7 +161,7 @@
     const say = m => { if (!r.quiet) toast(m); };   // quiet: the toast offering 貼上字幕 stays on screen
     if (!r.ai) return say(T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。"));
     say(T("正在寫影片摘要…"));
-    try { const x = await api("/api/clip/summary", { path: r.path, lang: LANG2() }); if (x.off) return say(T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。")); if (x.description) { reopen(r.path); say(T("影片摘要寫好了，在「說明」。")); } }
+    try { const x = await api("/api/clip/summary", { path: r.path, lang: LANG2() }); if (x.off) return say(T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。")); if (x.description) { reopen(r.path); say(T("影片摘要已完成。")); } }
     catch (e) { toast(e.message); }
   }
   // no transcript came with the video: the person can copy it from YouTube's own transcript panel and paste it here
@@ -209,15 +209,18 @@
   }
   // a video note. YouTube's own data says whether the video has a transcript (r.captions). If it has one, the desktop
   // app reads it in a hidden window (main.rs read_transcript) and it goes under 字幕; when that fails, why goes into the
-  // error record and the person can paste it, as in a browser. Then Claude writes the 說明 from it.
+  // error record, and the person can have it read again or paste it, as in a browser. Then Claude writes the 說明 from it.
   async function video(r) {
-    const saved = KL("已儲存成筆記「{0}」。", r.title), noAI = r.ai ? "" : " " + T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。");
+    const noAI = r.ai ? "" : " " + T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。");
     const quietly = () => summary(Object.assign({}, r, { quiet: true }));   // the toast before it stays on screen
-    const offer = say => { toast(saved + " " + say + noAI, { label: T("貼上字幕"), fn: () => pasteTranscript(r) }); return quietly(); };
-    if (!r.captions) { await done(r, saved + " " + T("這部影片沒有字幕。") + noAI); return quietly(); }
+    const paste = { label: T("貼上字幕"), fn: () => pasteTranscript(r) };
+    if (!r.captions) { await done(r, KL("已儲存成筆記「{0}」，這部影片沒有字幕。", r.title) + noAI); return quietly(); }
     const ask = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
-    if (!ask) { await done(r, saved); return offer(T("瀏覽器版不會自動讀字幕，可以自己貼上。")); }
-    await done(r, saved + " " + T("正在讀取字幕…"));
+    if (!ask) { await done(r); toast(KL("已儲存成筆記「{0}」。", r.title) + " " + T("瀏覽器版不會自動讀字幕，可以自己貼上。") + noAI, paste); return quietly(); }
+    await done(r, KL("已儲存成筆記「{0}」，正在讀取字幕…", r.title));
+    return readTranscript(r, ask, noAI, paste);
+  }
+  async function readTranscript(r, ask, noAI, paste) {
     let x;
     try { x = JSON.parse(await ask("read_transcript", { vid: r.vid, hl: LANG2() === "zh" ? "zh-TW" : LANG2(), length: r.length || 0 })); }
     catch (e) { x = { error: "app" }; }
@@ -226,11 +229,14 @@
         const t = S.tabs.find(t => t.kind === "note" && t.path === r.path);
         if (t && t.dirty) await saveTab(t, true);    // what the person typed meanwhile is saved first; the transcript goes after it
         await api("/api/clip/transcript", { path: r.path, lines: x.lines, lang: LANG2() });
-        reopen(r.path); toast(T("字幕讀好了，在「字幕」。") + noAI); return r.ai && summary(r);
+        reopen(r.path); toast(T("字幕讀取完成") + (noAI ? "。" + noAI : "")); return r.ai && summary(r);
       } catch (e) { x = { error: "save" }; }
     }
-    api("/api/clip/unread", { reason: (x && x.error) || "app" }).catch(() => {});
-    return offer(T("Lumen 這次讀不到字幕，可以自己貼上。"));
+    const why = (x && x.error) || "app";
+    if (why !== "app") api("/api/clip/unread", { reason: why }).catch(() => {});   // (no window at all: nothing to look into)
+    const again = { label: T("再儲存一次"), fn: () => { toast(T("正在讀取字幕…")); readTranscript(r, ask, noAI, paste); } };
+    toast(T("Lumen 無法讀取字幕。") + noAI, [again, paste]);
+    return summary(Object.assign({}, r, { quiet: true }));
   }
 
   // ---------- files: an image becomes a note showing it (the image goes to the attachments), a saved page a note
