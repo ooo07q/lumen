@@ -1,5 +1,5 @@
 {
- "made": "2026-12-13",
+ "made": "2026-12-15",
  "lang": "en",
  "controls": {
   "gear": "Settings",
@@ -205,7 +205,7 @@
       "A floating name below the card: with Jev connected it is labelled “Jev: the most helpful page”, the page Jev thinks helps most with the whole sentence you typed (never the card itself), placed there however low its score; below 0.8, the name and line fade in the three steps, while the label stays as usual. This slot is empty until Jev answers, and never holds a page Jev didn't choose. However small the window, this slot stays: when space is short, the card makes a little room; in a very short strip it moves up, with the pages you have seen below it and “You are here” last. Without Jev, this slot is empty while you type. In dark appearance its background is a little lighter.",
       "How Jev's scores are shown: 0.8 or more as usual; names and lines from 0.6 to 0.8 are fainter; 0.2 to 0.6 fainter still; 0.2 or below aren't listed. There are no extra words and no numbers.",
       "The grey text on the right: summaries of the pages above and of the page below the card, up to two lines each.",
-      "The left column has two groups, each with a small heading: with Jev connected, “Other related pages” and “Linked to this page”; without Jev, the first group is “Name matches”. After you press search, the first group is also “Other related pages”.",
+      "The left column has two groups, each with a small heading: with Jev connected, “Other related pages” and “Linked to this page”; without Jev, the first group is “Name matches”. After you press search, the first group is also “Other related pages”. With Jev connected, “Linked to this page” is ordered by Jev too, the same way as when you walk the map: asked once when the card changes to a new page, pages already under “Other related pages” are not repeated, only 0.2 and above are listed, and below 0.8 they are fainter; until Jev answers this group is empty.",
       "When no page matches: with Jev connected, if every score Jev gives the whole sentence is below 0.2, the map doesn't change and stays as it was before you typed; the line under the card says “Nothing in the knowledge base is related to “X”.”, and the search button is still there (after a search with results, it is “List every page about “X””). Without Jev connected, the card shows only what you typed, with no buttons and no names beside it, and below it are “No matching name.” and the search button. Without Jev connected, when it looks like a typo, the card stays on the page you were just on, as if the name still matched: what you typed is close enough to that page's name or alias (similarity 0.55 or more, counted by how many characters would need changing), and no other page or note is closer. If it isn't close enough, the normal search applies."
      ]
     },
@@ -949,7 +949,41 @@
     "split"
    ],
    "rel": [
-    "reload"
+    "reload",
+    "desktop"
+   ]
+  },
+  {
+   "id": "desktop",
+   "t": "Desktop app",
+   "sum": "Lumen's desktop app works like Lumen in a browser, and asks before it closes.",
+   "secs": [
+    {
+     "h": "Desktop app",
+     "x": [
+      "Closing: the window's close button, ⌘W or ⌘Q first saves the notes that aren't saved yet. When the AI is still working, or a note can't be saved, Lumen asks “Close Lumen?”, with “The AI is still working and will stop if you close Lumen.” or “Some notes aren't saved yet, and closing discards those changes.” below; “Cancel” keeps it open, and only “Close” closes it, stopping the server too. Otherwise it simply closes. If the page doesn't answer within 5 seconds, it also simply closes.",
+      "When it doesn't ask first: on a Mac, choosing “Quit” from the Dock, logging out or shutting down.",
+      "Dragging files: drag files from Finder or File Explorer into the window, and they are added as in a browser.",
+      "Links: links to other sites open in your default browser. An attachment's “Open in a new window” opens another Lumen window, because an outside browser can't open Lumen's files.",
+      "Downloads: attachments are saved under their own names to your Downloads folder, with (1), (2) added when the name is taken; once saved, a line below says “Saved “X” to your Downloads folder.”, and if it fails, “The file wasn't saved, so please download it again.”. Downloads in a browser also keep the file's own name.",
+      "The opening screen: one sentence only. When the first start downloads files: “The first time it opens, Lumen downloads the files it needs, so please stay online.”; with no network: “The first time it opens, Lumen needs the internet, so connect and then open Lumen again.”; when the connection used last time is taken: “Lumen may already be open, so close the other Lumen or the program using its place, then open it again.” Lumen doesn't switch to another connection, so your settings don't disappear; any other problem: “Lumen didn't start, so close it and open it again.”"
+     ]
+    },
+    {
+     "h": "Screen: Desktop app",
+     "x": [
+      "In the desktop app, Lumen works as it does in a browser.",
+      "The window's close button, ⌘W or ⌘Q: Lumen first saves the notes that aren't saved yet. Only when the AI is still working, or a note can't be saved, does it ask Close Lumen?: “Cancel” keeps it open, and only “Close” closes it, stopping the server too. Otherwise it simply closes. Choosing “Quit” from the Dock, logging out or shutting down doesn't ask first.",
+      "Drag files from Finder or File Explorer into the window, and they are added as in a browser.",
+      "Links to other sites open in your default browser; an attachment's “Open in a new window” opens another Lumen window, because an outside browser can't open Lumen's files.",
+      "Downloaded attachments are saved under their own names to your Downloads folder, with (1), (2) added when the name is taken; once saved, a line below says “Saved “X” to your Downloads folder.”.",
+      "The opening screen says one sentence only: on the first start it asks you to stay online while files download; with no network: “The first time it opens, Lumen needs the internet, so connect and then open Lumen again.”; when the connection used last time is taken: “Lumen may already be open, so close the other Lumen or the program using its place, then open it again.” Lumen doesn't switch to another connection, so your settings don't disappear."
+     ]
+    }
+   ],
+   "on": [],
+   "rel": [
+    "roles"
    ]
   }
  ],
