@@ -2790,7 +2790,7 @@ $("#brand").addEventListener("click", async e => {
   const items = shown.map(x => ({ label: (x.path === v.current ? "✓ " : T("　 ")) + x.name + (dup(x.name) ? "（" + where(x) + "）" : ""),
     fn: () => x.path !== v.current && switchVault("/api/vault/open", { path: x.path }), x: x.path !== v.current ? () => forgetVault(x) : null }));
   items.push({ label: T("　 ") + T("其他資料夾…"), fn: () => showStart() }, null,
-    { label: T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
+    { label: SYS_WIN ? T("在檔案總管中顯示") : T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
   showMenu(r.right + 6, r.top, items, [r.right, r.top + r.height / 2], false, $("#brand"));   // the vault sits in the rail: the menu opens beside it
 });
 

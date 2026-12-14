@@ -85,7 +85,7 @@
   q("#nx-logo").addEventListener("click", async e => { const b = e.currentTarget, r = b.getBoundingClientRect(); let d; try { d = await api("/api/vaults"); } catch (err) { return; }
     const cur = d.vaults.find(x => x.path === d.current), shown = (cur ? [cur] : []).concat(d.vaults.filter(x => x.exists && x.path !== d.current).slice(0, 3)), twin = n => shown.filter(x => x.name === n).length > 1;
     const items = shown.map(x => ({ label: (x.path === d.current ? "✓ " : "　 ") + x.name + (twin(x.name) ? "（" + (x.path.split("/").slice(-2, -1)[0] || "") + "）" : ""), fn: () => x.path !== d.current && switchVault("/api/vault/open", { path: x.path }), x: x.path !== d.current ? () => forgetVault(x) : null }));   // ×: off the list (app.js forgetVault, 2026-12-10)
-    items.push({ label: "　 " + T("其他資料夾…"), fn: () => showStart() }, null, { label: T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
+    items.push({ label: "　 " + T("其他資料夾…"), fn: () => showStart() }, null, { label: SYS_WIN ? T("在檔案總管中顯示") : T("在 Finder 中顯示"), fn: () => api("/api/reveal", {}).catch(err => toast(err.message)) });
     showMenu(r.left, r.bottom + 6, items, [r.left, r.bottom], false, b); });
   // ---- AI: asking happens in 知識庫, work shows on the top line
   const sa0 = window.startAgent; window.startAgent = function (t, x) { if (S.tree && !S.tree.read_only) NX.jobTab(); acting = true; const p = sa0(t, x); acting = false; jobOpen = true; job(); return p; };

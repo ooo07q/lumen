@@ -3,6 +3,8 @@
 // (docs/design-rules.md › Words). keysIn() rewrites text written with a Mac's keys (the usage guide) the same way.
 // The keys themselves already take ⌘ or Ctrl everywhere (e.metaKey || e.ctrlKey).
 var KEY_MAC = /Mac|iPhone|iPad|iPod/.test((typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || "");
+// Windows: where files are shown is File Explorer, not Finder (「在檔案總管中顯示」, ticket #8)
+var SYS_WIN = /Win/.test((typeof navigator !== "undefined" && (navigator.platform || navigator.userAgent)) || "");
 var KEY_MODS = ["Ctrl", "Alt", "Shift", "Mod"];   // a Mac's order (⌃⌥⇧⌘); elsewhere Ctrl (or Mod) comes first
 var KEY_GLYPH = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Mod: "⌘" };
 

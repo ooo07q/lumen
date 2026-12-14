@@ -2643,8 +2643,8 @@ def api_pdf_setup(body):
     def run():
         try:
             env = dict(os.environ, UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
-            r = subprocess.run(["/bin/sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env,
-                               capture_output=True, **connect.UTF8, timeout=600)
+            r = subprocess.run(connect.install_cmd("uv"), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                               **connect.UTF8, errors="replace", timeout=600)
             if not pdf_tool():
                 raise RuntimeError((r.stderr or r.stdout or "").strip()[-300:] or "安裝沒有完成")
             _PDFSETUP["status"] = "idle"
@@ -5331,7 +5331,8 @@ def activity(block):
 
 
 def kill_proc(p):
-    """Stop what a run has running: Claude Code or a tool server (with its whole process group), or an open response."""
+    """Stop what a run has running: Claude Code or a tool server with everything it started (connect.kill_tree), or
+    an open response."""
     if not p:
         return
     if not hasattr(p, "pid"):                      # ChatGPT: the open response; the loop stops itself
@@ -5341,14 +5342,7 @@ def kill_proc(p):
         except Exception:                          # noqa: BLE001 - already closed
             pass
         return
-    import signal
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except OSError:
-        try:
-            p.kill()
-        except OSError:
-            pass
+    connect.kill_tree(p)
 
 
 def ended(job, r=None):
@@ -5431,7 +5425,7 @@ def run_agent_phase(job, phase, message):
         env = dict(os.environ, MCP_TOOL_TIMEOUT="900000")
         proc = subprocess.Popen(agent_cmd(job, phase), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
-                                start_new_session=True)   # its own process group: stopping it stops the tools too
+                                **connect.own_group())    # stopping it stops the tools it started too
         job["proc"] = proc
         if job["stopped"]:                         # stopped in the moment it was starting
             kill_proc(proc)
@@ -5498,7 +5492,7 @@ class NotesTools:
         self.job = job
         self.proc = subprocess.Popen([sys.executable, MCP_SCRIPT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env,
-                                     start_new_session=True)
+                                     **connect.own_group())
         self.n = 0
         if job is not None:
             job.setdefault("helpers", []).append(self.proc)
@@ -6833,15 +6827,13 @@ def api_vault_forget(body):
 
 
 def api_reveal(body):
-    """Show a vault (or a file in it) in Finder."""
-    import subprocess
+    """Show a vault in Finder or File Explorer, or a file in it selected in its folder."""
     rel = body.get("path")
     target = VAULT if not rel else os.path.join(VAULT, safe_rel(rel) or "")
     if not target or not os.path.exists(target):
         return 400, {"error": "找不到"}
-    if sys.platform == "darwin":
-        subprocess.run(["open", "-R", target] if rel else ["open", target])
-    return 200, {"ok": True}
+    err = connect.open_with_system(target, reveal=bool(rel))
+    return (500, {"error": err}) if err else (200, {"ok": True})
 
 
 
