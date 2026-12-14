@@ -3728,10 +3728,10 @@ def _clip(body, jid):
     try:
         vid = clip.youtube_id(url)
         if vid:
-            title, text = clip.youtube(url, lang, connect._ssl())
+            title, text, about = clip.youtube(url, lang, connect._ssl())
             if html2md.stopped(jid):
                 raise html2md.Stopped()
-            return 200, {"path": clip_save(title, text), "title": title, "video": True, "vid": vid,
+            return 200, {"path": clip_save(title, text), "title": title, "video": True, "vid": vid, "captions": about["captions"], "length": about["length"],
                          "ai": bool(connect.claude_bin()) and not connect.is_off("claude")}
         r = clip.page(url, connect._ssl(), job=jid)
     except clip.Refused as e:
@@ -3860,6 +3860,28 @@ def api_clip_transcript(body):
     with open(full, "w", encoding="utf-8") as f:
         f.write(text + "\n\n## " + head + "\n\n" + words + "\n")
     return 200, {"path": rel}
+
+
+# why the desktop app could not read a video's transcript (src-tauri/youtube.js, static/addsrc.js video), as the error
+# record says it: the first two mostly mean YouTube changed its page
+UNREAD = {"nobutton": "找不到「顯示轉錄稿」按鈕，YouTube 可能改版了",
+          "norows": "打開了轉錄稿，但讀不出字幕，YouTube 可能改版了",
+          "partial": "只讀到一部分字幕，沒有存進筆記",
+          "blocked": "YouTube 要求同意、登入或驗證",
+          "noload": "影片頁沒有載入",
+          "app": "讀取字幕的視窗沒有打開",
+          "save": "字幕沒有寫進筆記"}
+
+
+def api_clip_unread(body):
+    """{reason} → one line in the error record: why the desktop app could not read a video's transcript (the person was
+    offered to paste it)."""
+    why = UNREAD.get(str(body.get("reason") or ""))
+    if not why:
+        return 400, {"error": "unknown reason"}
+    errlog_put({"kind": "transcript", "task": "transcript", "when": int(time.time()), "why": "讀不到 YouTube 字幕：" + why,
+                "resets": None, "provider": "youtube"})
+    return 200, {"ok": True}
 
 
 def api_clip_text(body):
@@ -4493,9 +4515,13 @@ def errlog_add(job):
         return
     job["logged"] = True
     kind = "job" if "task_text" in job else "ask"
-    row = {"kind": kind, "task": job.get("task") if kind == "job" else "ask", "when": int(job.get("started") or time.time()),
-           "why": errlog_clean(job["error"]), "resets": job.get("resets") if isinstance(job.get("resets"), (int, float)) else None,
-           "provider": job.get("provider", "claude")}
+    errlog_put({"kind": kind, "task": job.get("task") if kind == "job" else "ask", "when": int(job.get("started") or time.time()),
+                "why": errlog_clean(job["error"]), "resets": job.get("resets") if isinstance(job.get("resets"), (int, float)) else None,
+                "provider": job.get("provider", "claude")})
+
+
+def errlog_put(row):
+    """One row at the end of the record (the oldest roll off)."""
     try:
         with ERRLOG_LOCK:
             rows = (errlog_read() + [row])[-ERRLOG_N:]
@@ -7307,7 +7333,7 @@ GET = {"/api/tree": api_tree, "/api/changes": api_changes, "/api/note": api_note
        "/api/guide/find": api_guide_find, "/api/guide/state": api_guide_state}
 POST = {"/api/search/stop": api_search_stop, "/api/mentions": api_mentions, "/api/home/km": api_home_km, "/api/home/suggest": api_home_suggest, "/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
         "/api/journal": api_journal, "/api/journal/share": api_journal_share, "/api/private": api_private, "/api/attach": api_attach, "/api/move": api_move,
-        "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/clip": api_clip, "/api/clip/stop": api_clip_stop, "/api/clip/answer": api_clip_answer, "/api/clip/text": api_clip_text, "/api/clip/html": api_clip_html, "/api/clip/summary": api_clip_summary, "/api/clip/transcript": api_clip_transcript, "/api/restore": api_restore, "/api/import": api_import,
+        "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/clip": api_clip, "/api/clip/stop": api_clip_stop, "/api/clip/answer": api_clip_answer, "/api/clip/text": api_clip_text, "/api/clip/html": api_clip_html, "/api/clip/summary": api_clip_summary, "/api/clip/transcript": api_clip_transcript, "/api/clip/unread": api_clip_unread, "/api/restore": api_restore, "/api/import": api_import,
         "/api/new": api_new, "/api/rename": api_rename, "/api/history/restore": api_history_restore,
         "/api/reveal": api_reveal, "/api/ai/ask": api_ai_ask, "/api/ai/stop": api_ai_stop, "/api/ai/related": api_ai_related,
         "/api/agent/start": api_agent_start, "/api/agent/approve": api_agent_approve, "/api/agent/stop": api_agent_stop,

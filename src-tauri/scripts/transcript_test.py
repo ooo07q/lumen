@@ -8,7 +8,8 @@ does (title, source, the player), and gives it a transcript over HTTP the two wa
   1. lines read by the desktop app's YouTube window ({lines: [[seconds, text], ...]}): they go under 「字幕」 as
      paragraphs of about 30 seconds, each starting with its moment as a link into the video;
   2. text the person pasted ({text}): it goes under 「字幕」 as it is (the only way in a browser);
-and that bad input is refused with nothing written.
+that bad input is refused with nothing written, and that when the app could not read a transcript, why goes into the
+error record the 使用說明 state check reads (/api/clip/unread), so a YouTube redesign shows there.
 """
 import json
 import os
@@ -142,6 +143,16 @@ def run(app, vault, port, server, logfile):
             fail("%r was not refused: %d %s" % (body, code, out))
     if lumen.read(rel) != before:
         fail("a refused transcript still changed the note:\n" + lumen.read(rel))
+
+    # 4. why the app could not read one: in the error record, in words; anything else is refused
+    lumen.call("/api/clip/unread", {"reason": "nobutton"})
+    code, out = lumen.call("/api/clip/unread", {"reason": "<script>"}, ok=False)
+    if code != 400:
+        fail("an unknown reason was not refused: %d %s" % (code, out))
+    req = urllib.request.Request(lumen.base + "/api/guide/state", headers={"Cookie": "lumen_key=" + lumen.key})
+    errs = json.loads(urllib.request.urlopen(req, timeout=30).read().decode("utf-8"))["errors"]
+    if len(errs) != 1 or "顯示轉錄稿" not in errs[0]["why"] or "YouTube" not in errs[0]["why"]:
+        fail("the error record does not say why the transcript was not read: %s" % errs)
 
 
 if __name__ == "__main__":

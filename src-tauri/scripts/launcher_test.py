@@ -8,7 +8,9 @@ On Windows it first installs the app silently, per user, into a temporary folder
 It opens the app with a fresh app data folder and an empty vault, then checks from outside:
   1. the server answers on the port the app saved in its data folder;
   2. after the app is opened again, it uses the same port;
-  3. after the window is closed, no server or child process is left and the port is free;
+  3. after Lumen quits, no server or child process is left and the port is free (on a Mac, --click-close first
+     checks that the close button only hides the window, then quits with Quit Lumen in the menu, as ⌘Q does; on
+     Windows, that it only minimizes the window, then quits with `Lumen.exe --quit`, the taskbar menu's 結束 Lumen);
   4. with the saved port taken by another program, the app says so on its loading page (desktop.log: "shows busy"),
      doesn't move to another port, and still quits on close.
 The first run downloads Python into the fresh data folder, so it needs the network.
@@ -216,24 +218,80 @@ def close_windows_window(pid):
     return bool(found)
 
 
-def close_window(p):
-    """With --click-close, click the window's close button (needs Accessibility for the terminal); else send
-    SIGTERM, which the app treats the same way. On Windows, close the window itself. Returns True when the window
-    was closed (not signalled)."""
-    if WINDOWS:
-        end = time.time() + 20                           # (the window may not be shown yet)
+def minimized(pid):
+    """Windows: whether the app's main window is minimized (IsIconic)."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and u.IsWindowVisible(hwnd):
+            found.append(bool(u.IsIconic(hwnd)))
+        return True
+    u.EnumWindows(each, 0)
+    return any(found)
+
+
+def close_window(p, put_away=True):
+    """With --click-close, click the window's close button, which only hides it, then Quit Lumen in the menu (needs
+    Accessibility for the terminal); else send SIGTERM, which the app treats as quitting. On Windows, close the window,
+    which only minimizes it, then quit with `Lumen.exe --quit`, as the taskbar menu's 結束 Lumen does. With
+    put_away=False (the loading page, where closing quits), only close the window (or SIGTERM). Returns True when
+    the window was closed (not signalled)."""
+    if WINDOWS and not put_away:                         # the loading page: closing quits
+        end = time.time() + 20
         while time.time() < end:
             if close_windows_window(p.pid):
                 return True
             time.sleep(0.5)
         fail("the app has no window to close")
-    if "--click-close" in sys.argv:
+    if WINDOWS:
+        # the close button only minimizes Lumen to its taskbar button (the user, 2026-12-15): it must go on running,
+        # then `Lumen.exe --quit` (the taskbar menu's 結束 Lumen) ends it
+        end = time.time() + 20                           # (the window may not be shown yet)
+        while time.time() < end:
+            if close_windows_window(p.pid):
+                time.sleep(2)
+                if p.poll() is not None:
+                    fail("the close button quit Lumen; it should only minimize it")
+                if not minimized(p.pid):
+                    fail("the window is not minimized after the close button")
+                print("ok     the close button minimized the window; Lumen goes on running")
+                subprocess.run([EXE, "--quit"], timeout=60)
+                return True
+            time.sleep(0.5)
+        fail("the app has no window to close")
+    if "--click-close" in sys.argv and not put_away:
         r = subprocess.run(["osascript", "-e", 'tell application "System Events" to tell (first process whose unix id '
                             'is %d) to click (first button of window 1 whose subrole is "AXCloseButton")' % p.pid],
                            capture_output=True, text=True)
         if r.returncode == 0:
             return True
-        print("  (could not click the close button, sending SIGTERM: %s)" % r.stderr.strip())
+    elif "--click-close" in sys.argv:
+        # on a Mac the close button only hides Lumen (the user, 2026-12-15): it must go on running, then Quit Lumen
+        # in its menu (what ⌘Q does) ends it
+        r = subprocess.run(["osascript", "-e", 'tell application "System Events" to tell (first process whose unix id '
+                            'is %d) to click (first button of window 1 whose subrole is "AXCloseButton")' % p.pid],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            time.sleep(2)
+            if p.poll() is not None:
+                fail("the close button quit Lumen; on a Mac it should only hide the window")
+            shown = subprocess.run(["osascript", "-e", 'tell application "System Events" to count windows of (first '
+                                    'process whose unix id is %d)' % p.pid], capture_output=True, text=True).stdout.strip()
+            if shown not in ("0", ""):
+                fail("the window is still shown after the close button (%s)" % shown)
+            print("ok     the close button hid the window; Lumen goes on running")
+            r = subprocess.run(["osascript", "-e", 'tell application "System Events" to tell (first process whose unix id '
+                                'is %d) to click last menu item of menu 1 of menu bar item 2 of menu bar 1' % p.pid],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                return True
+        print("  (could not click the close button or Quit Lumen, sending SIGTERM: %s)" % r.stderr.strip())
     p.terminate()
     return False
 
@@ -293,7 +351,8 @@ def main():
         fail("still running 10 s after the window closed: " + described(left))
     if listening(port):
         fail("port %d still answers after the window closed" % port)
-    print("ok  3. %s: no server or child process left, port free" % ("window closed" if clicked else "SIGTERM"))
+    print("ok  3. %s: no server or child process left, port free" % (("Quit Lumen after the close button hid it" if not WINDOWS else "結束 Lumen after the close button minimized it")
+                                                                    if clicked else "SIGTERM"))
 
     taken = socket.socket()                         # another program on the saved port (the server's last connections
     if WINDOWS:                                     # may still wait there: on Windows this one owns it alone)
@@ -321,7 +380,7 @@ def main():
         fail("the app quit instead of showing the busy-port message")
     if saved_port(data) != port:
         fail("the app saved another port (%s) instead of saying %d is busy" % (saved_port(data), port))
-    close_window(p)
+    close_window(p, put_away=False)                  # the loading page only: closing it quits
     wait(lambda: p.poll() is not None, 20, "the app to quit after the busy-port message")
     taken.close()
     print("ok  4. saved port taken: the app says so, keeps port %d and quits on close" % port)

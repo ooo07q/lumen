@@ -302,10 +302,11 @@ def transcript_md(lines, watch=""):
 
 
 def youtube(url, lang="zh", ssl_ctx=None):
-    """(title, note text) for a YouTube video: the player, its title, channel, date and description. The transcript comes
-    later (server.py api_clip_transcript): YouTube answers its caption links with nothing, so the desktop app reads it
-    from the video's transcript panel, or the person pastes it. `description:` starts as the video's own; server.py
-    replaces it with a summary of the transcript."""
+    """(title, note text, about) for a YouTube video: the player, its title, channel, date and description; `about` is
+    {captions: whether the video has a transcript, length: its seconds}, from YouTube's own data about the video, not
+    from how its page looks. The transcript comes later (server.py api_clip_transcript): YouTube answers its caption
+    links with nothing, so the desktop app reads it from the video's transcript panel, or the person pastes it.
+    `description:` starts as the video's own; server.py replaces it with a summary of the transcript."""
     vid = youtube_id(url)
     watch = "https://www.youtube.com/watch?v=" + vid
     data, _, _ = fetch(watch + "&hl=" + ("zh-TW" if lang == "zh" else lang), ssl_ctx, {"Cookie": "CONSENT=YES+1; SOCS=CAI"})
@@ -317,6 +318,9 @@ def youtube(url, lang="zh", ssl_ctx=None):
     if not title:
         raise Refused("無法讀取這部影片，可能是私人影片或已經刪除。", "gone")
     desc, who = (vd.get("shortDescription") or "").strip(), vd.get("author") or ""
+    tracks = (((pr.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}).get("captionTracks")) or []
+    length = vd.get("lengthSeconds") or ""
+    about = {"captions": bool(tracks), "length": int(length) if str(length).isdigit() else 0}
     w = WORDS.get(lang, WORDS["en"])
     body = ["![](%s)" % watch, ""]                   # the player, at the top (md.js shows a YouTube link's image as its player)
     if desc:
@@ -329,4 +333,4 @@ def youtube(url, lang="zh", ssl_ctx=None):
         extra.append("published: " + mf["publishDate"][:10])
     if desc:
         extra.append("description: " + html2md.yaml_str(desc[:300]))
-    return title, note(title, "\n".join(body), watch, extra)
+    return title, note(title, "\n".join(body), watch, extra), about

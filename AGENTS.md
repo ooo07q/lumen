@@ -34,11 +34,17 @@ UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills
 
 `src-tauri/` is a Tauri shell around the same `server.py`: it starts the server with Python from its bundled uv
 (downloaded into the app data folder on first launch), on a port saved there, and stops the whole process tree when
-the window closes. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
+Lumen quits. The close button (and ⌘W / Ctrl+W with no tab open) only puts Lumen away, which goes on running: on a
+Mac it hides the window (the Dock icon shows it again), on Windows it minimizes it to its taskbar button. ⌘Q / Ctrl+Q,
+Quit in the app menu or the Dock, and 結束 Lumen in the taskbar button's menu (`Lumen.exe --quit`, passed to the Lumen
+already open by the single-instance plugin) quit; while only the loading page shows, closing quits. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
 work is running (`/api/busy`) or a note can't be saved; links to other sites open in the default browser and downloads
 go to the Downloads folder. For a saved YouTube video, the page asks the shell (`read_transcript`, the one command its
 page may call) to read the transcript panel in a hidden window with `src-tauri/youtube.js`; in a
-browser, or when that fails, the person pastes the transcript. `python3 server.py` stays the developer path. Build and
+browser, or when that fails, the person pastes the transcript.
+`python3 src-tauri/scripts/youtube_test.py <app>` reads real videos in the packaged app's hidden window (needs the
+network): run it before a release, and when every video asks for a pasted transcript (nobutton or norows means YouTube
+changed its page). Exit 2 means YouTube refused the machine, which proves nothing either way. `python3 server.py` stays the developer path. Build and
 test on a Mac (Rust from rustup, `cargo install tauri-cli --version "^2"`):
 
 ```
