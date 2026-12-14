@@ -261,7 +261,8 @@ def close_window(p, put_away=True):
                 if not minimized(p.pid):
                     fail("the window is not minimized after the close button")
                 print("ok     the close button minimized the window; Lumen goes on running")
-                subprocess.run([EXE, "--quit"], timeout=60)
+                r = subprocess.run([EXE, "--quit"], timeout=60, capture_output=True, text=True)
+                print("       Lumen.exe --quit: exit %s %s" % (r.returncode, (r.stdout + r.stderr).strip()[-500:]))
                 return True
             time.sleep(0.5)
         fail("the app has no window to close")

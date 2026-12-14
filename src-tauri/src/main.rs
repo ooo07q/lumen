@@ -49,8 +49,17 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 static SERVING: AtomicBool = AtomicBool::new(false); // the window shows the server's page (not the loading page)
 static ASKED: AtomicU64 = AtomicU64::new(0); // the latest request to quit
 static ANSWERED: AtomicU64 = AtomicU64::new(0); // the latest one the page answered
+static LOG: std::sync::OnceLock<Arc<server::Server>> = std::sync::OnceLock::new(); // desktop.log, for note()
+
+/// A line in desktop.log (what the shell did, for a test or a bug report).
+fn note(line: &str) {
+    if let Some(s) = LOG.get() {
+        s.note(line);
+    }
+}
 
 fn quit(app: &AppHandle) {
+    note("shell: quit");
     QUITTING.store(true, Ordering::SeqCst);
     app.exit(0);
 }
@@ -67,24 +76,28 @@ fn before_quit(app: &AppHandle) {
 fn ask_page(app: &AppHandle, go: fn(&AppHandle), wait: fn(&AppHandle)) {
     let Some(win) = app.get_webview_window("main") else { return go(app) };
     let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+    note(&format!("shell: asks the page before quitting ({n})"));
     let js = r#"(function () { try { return typeof lumenBeforeQuit === "function" ? lumenBeforeQuit() : "quit"; } catch (e) { return "quit"; } })()"#;
     let a = app.clone();
     if win.eval_with_callback(js, move |r| {
         if ANSWERED.fetch_max(n, Ordering::SeqCst) >= n {
             return; // (already given up on)
         }
+        note(&format!("shell: the page answers {} ({n})", r.trim()));
         if r.trim() != "\"ask\"" {
             go(&a);
         } else {
             wait(&a);
         }
     }).is_err() {
+        note("shell: the page can't be asked; quitting");
         return go(app);
     }
     let a = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
         if ANSWERED.fetch_max(n, Ordering::SeqCst) < n {
+            note(&format!("shell: no answer from the page in 5 s; quitting ({n})"));
             go(&a);
         }
     });
@@ -354,11 +367,13 @@ fn quit_on_sigterm(_: tauri::AppHandle) {}
 fn main() {
     let server = Arc::new(server::Server::default());
     let srv = server.clone();
+    let _ = LOG.set(server.clone());
     let builder = tauri::Builder::default();
     // Windows: opening Lumen again shows the window already open, and `Lumen.exe --quit` (the taskbar menu's
     // 結束 Lumen) quits it; on a Mac the system does both (one Lumen, the Dock's Quit)
     #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _| {
+        note(&format!("shell: opened again with {:?}", argv.iter().skip(1).collect::<Vec<_>>()));
         if argv.iter().any(|a| a == "--quit") {
             before_quit(app);
         } else {
