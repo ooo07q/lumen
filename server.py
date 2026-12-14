@@ -5423,9 +5423,9 @@ def run_agent_phase(job, phase, message):
     refused = False
     try:
         env = dict(os.environ, MCP_TOOL_TIMEOUT="900000")
-        proc = subprocess.Popen(agent_cmd(job, phase), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
-                                **connect.own_group())    # stopping it stops the tools it started too
+        proc = connect.start_tree(agent_cmd(job, phase), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                  env=env)        # stopping it stops the tools it started too
         job["proc"] = proc
         if job["stopped"]:                         # stopped in the moment it was starting
             kill_proc(proc)
@@ -5490,9 +5490,8 @@ class NotesTools:
     def __init__(self, env, job=None):
         import subprocess
         self.job = job
-        self.proc = subprocess.Popen([sys.executable, MCP_SCRIPT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env,
-                                     **connect.own_group())
+        self.proc = connect.start_tree([sys.executable, MCP_SCRIPT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
         self.n = 0
         if job is not None:
             job.setdefault("helpers", []).append(self.proc)
@@ -5588,7 +5587,8 @@ def lean_context(job):
                 cov = "the paragraphs Jev rates as carrying %d%% of its key points (%d of %d paragraphs) and its " \
                       "headings; where substantive paragraphs are left out, their main sentences stand in, marked " \
                       "›" % (round(st["coverage"] * 100), st["kept"], st["paragraphs"])
-            except Exception:                     # noqa: BLE001 - Jev off or failing: the whole note (or part)
+            except (Exception, SystemExit):       # noqa: BLE001 - Jev off or failing: the whole note (or part). Jev
+                                                  # exits when it has no key (#25: the job's thread ended, planning forever)
                 keep, cov, pointers = set(span), "the whole text (Jev couldn't pick the key passages)", {}
             out, last = [], span.start - 1
             for k in sorted(keep):
@@ -6137,8 +6137,8 @@ def agent_plan(job):
             try:
                 msg += "\n\n" + lean_context(job)
                 job["steps"][-1]["ok"] = True
-            except Exception as e:                # noqa: BLE001 - say so and plan without it
-                msg += "\n\n(The app couldn't gather the material: %s)" % e
+            except (Exception, SystemExit) as e:  # noqa: BLE001 - say so and plan without it (a tool's sys.exit too:
+                msg += "\n\n(The app couldn't gather the material: %s)" % e   # it would end this thread silently)
                 job["steps"][-1]["ok"] = False
         agent_run(job, "plan", msg + "\n\nPhase: plan.")
     note_refusal(job)
@@ -6833,7 +6833,9 @@ def api_reveal(body):
     if not target or not os.path.exists(target):
         return 400, {"error": "找不到"}
     err = connect.open_with_system(target, reveal=bool(rel))
-    return (500, {"error": err}) if err else (200, {"ok": True})
+    if err:                                       # as before: the page says nothing; the log has why
+        print("reveal %s: %s" % (target, err), file=sys.stderr)
+    return 200, {"ok": True}
 
 
 

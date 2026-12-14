@@ -90,15 +90,51 @@ SYSTEM = "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" els
 
 def own_group():
     """Popen keywords for a process whose whole tree kill_tree stops: its own process group outside Windows (on
-    Windows taskkill finds the tree by its id)."""
+    Windows, start_tree puts it in a job object)."""
     return {} if os.name == "nt" else {"start_new_session": True}
 
 
-def kill_tree(p, hard=True):
-    """Stop a process and everything it started. Windows: taskkill /T /F, the tree under its id (a console program
-    has no gentler stop). Elsewhere: SIGKILL (hard) or SIGTERM to its process group (own_group), or to it alone when
-    it leads none."""
+def start_tree(cmd, **kw):
+    """subprocess.Popen for a process whose whole tree kill_tree stops, even what it started after it ended itself:
+    its own process group, or on Windows a job object (every process it starts joins it; taskkill /T can't find those
+    once their parent is gone)."""
+    p = subprocess.Popen(cmd, **kw, **own_group())
     if os.name == "nt":
+        _win_job(p)
+    return p
+
+
+def _win_job(p):
+    import ctypes
+    import weakref
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return
+    if k.AssignProcessToJobObject(job, int(p._handle)):    # noqa: SLF001 - Popen's own process handle
+        p.lumen_job = job
+        weakref.finalize(p, k.CloseHandle, job)
+    else:                                       # (an old Windows, in a job that allows none inside): taskkill alone
+        k.CloseHandle(job)
+
+
+def kill_tree(p, hard=True):
+    """Stop a process and everything it started. Windows: its job object (start_tree), then taskkill /T /F for the
+    tree under its id (a console program has no gentler stop). Elsewhere: SIGKILL (hard) or SIGTERM to its process
+    group (own_group), or to it alone when it leads none."""
+    if os.name == "nt":
+        job = getattr(p, "lumen_job", None)
+        if job:
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+            k.TerminateJobObject(job, 1)
         if p.poll() is None:
             subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
@@ -148,8 +184,9 @@ def install_cmd(script):
     """The command that runs an official installer: script "claude" (claude.ai/install.sh, install.ps1 on Windows) or
     "uv" (astral.sh/uv/install.sh, install.ps1)."""
     base = {"claude": "https://claude.ai/install", "uv": "https://astral.sh/uv/install"}[script]
-    if SYSTEM == "windows":
+    if SYSTEM == "windows":                     # output in UTF-8, as UTF8 reads it (else the console's code page)
         return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8; "
                 "irm %s.ps1 | iex" % base]
     return ["/bin/bash", "-c", "curl -fsSL %s.sh | bash" % base] if script == "claude" else \
         ["/bin/sh", "-c", "curl -LsSf %s.sh | sh" % base]
@@ -379,8 +416,8 @@ def _install():
             return
         if ch:
             env["CURL_HOME"] = ch
-        p = subprocess.Popen(install_cmd("claude"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, **UTF8, errors="replace", env=env, **own_group())
+        p = start_tree(install_cmd("claude"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, **UTF8, errors="replace", env=env)
         j["proc"] = p
         for line in p.stdout:
             j["out"] += line
@@ -430,8 +467,8 @@ def claude_login():
     if not exe:
         return 400, {"error": "還沒安裝 Claude Code"}
     _stop_login()
-    p = subprocess.Popen([exe, "auth", "login", "--claudeai"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, **own_group())
+    p = start_tree([exe, "auth", "login", "--claudeai"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
     CLAUDE_JOB.update({"kind": "login", "status": "waiting", "error": None, "started": time.time(), "proc": p})
     return 200, {"ok": True, "step": "login"}
 

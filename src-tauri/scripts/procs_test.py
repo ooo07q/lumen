@@ -8,7 +8,8 @@ pages) and checks that
   1. the tools process answers the way NotesTools drives it: initialize, tools/list, outline, search (#25);
   2. lean_context, the step 「Jev 判斷重點、搜尋相關的頁面」 of 「AI 整理」 with Jev off (outline in one tools process,
      search in a second one at the same time), ends and finds the related page (#25);
-  3. stopping a run (kill_proc) stops the process and what it started, a grandchild included (#8);
+  3. stopping a run (kill_proc) stops the process and what it started, a grandchild included, also when the process
+     itself has ended (#8);
   4. open, show in folder, the terminal sign-in and both installers use the system's own ways: checked for Windows,
      the Mac and other systems alike, by the commands they would run (#8; nothing is opened or installed).
 Every wait has a limit. A tools process that hangs writes where it waits (faulthandler) and the test prints it, with
@@ -152,8 +153,12 @@ finally:
     t.close()
 
 # ---------------------------------------------------------------- 2. lean_context: two tools processes at once (#25)
+# with no Jev key on this computer (the Windows runner had none): Jev's sys.exit ended the job's thread, which stayed
+# in planning; now the note goes whole
+server.jev.KEY_FILE = os.path.join(TMP, "no-jev-key")
 ctx = within("lean_context (outline and search at the same time)", lambda: server.lean_context(job()))
-for want in ("# The outline for the note", "# The note `%s`" % NOTE, "wiki/concepts/習慣迴路.md"):
+for want in ("# The outline for the note", "# The note `%s`" % NOTE, "Jev couldn't pick the key passages",
+             "wiki/concepts/習慣迴路.md"):
     if want not in ctx:
         fail("lean_context lacks %r:\n%s" % (want, ctx[:1500]))
 
@@ -161,14 +166,25 @@ for want in ("# The outline for the note", "# The note `%s`" % NOTE, "wiki/conce
 # a parent that starts a child and says its id, as Claude Code starts the tools process
 CHILD = "import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']);" \
         " print(c.pid, flush=True); time.sleep(120)"
-p = subprocess.Popen([sys.executable, "-c", CHILD], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-                     **connect.own_group())
+p = connect.start_tree([sys.executable, "-c", CHILD], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
 kid = int(within("a process with a child starts", p.stdout.readline).strip())
 server.kill_proc(p)
 if not gone(p.pid) or not gone(kid):
     fail("after kill_proc: parent %s, child %s" % ("alive" if alive(p.pid) else "gone", "alive" if alive(kid) else "gone"))
 p.wait(timeout=10)
 print("ok   kill_proc stops the process and its child")
+
+# the parent has ended, its child goes on (on Windows taskkill /T can't find it then; the job object can)
+p = connect.start_tree([sys.executable, "-c", CHILD.rsplit("time.sleep(120)", 1)[0] + "pass"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+kid = int(within("a process that leaves a child behind starts", p.stdout.readline).strip())
+p.wait(timeout=10)
+if not alive(kid):
+    fail("the child ended with its parent: this case is not tested")
+connect.kill_tree(p)
+if not gone(kid):
+    fail("kill_tree left the child of an ended process")
+print("ok   kill_tree stops what an ended process left behind")
 
 j = job()
 t = within("a run's tools process starts", lambda: server.helper(j, env))
@@ -191,7 +207,7 @@ try:
         fail("Windows show in folder: %r" % connect.open_cmd(target, reveal=True))
     for tool, url in (("claude", "https://claude.ai/install.ps1"), ("uv", "https://astral.sh/uv/install.ps1")):
         c = connect.install_cmd(tool)
-        if c[0] != "powershell" or c[-1] != "irm %s | iex" % url:
+        if c[0] != "powershell" or not c[-1].endswith("irm %s | iex" % url) or "UTF8" not in c[-1]:
             fail("Windows %s installer: %r" % (tool, c))
     uname = getattr(os, "uname", None)
     if uname:
