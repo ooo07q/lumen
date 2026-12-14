@@ -247,7 +247,7 @@ def triage_units(pages):
     done = wiki.processed_paths(pages)
     units = defaultdict(list)
     for r in wiki.raw_files():
-        if r.endswith(".md") and os.path.normpath(r) not in done:
+        if r.endswith(".md") and wiki.norm(r) not in done:
             unit = wiki.unit_of(r)
             if private(r):   # the journal never goes to Jev
                 continue
@@ -422,7 +422,7 @@ def cmd_hits(args):
                 "matched": sorted(names), "mentions": n,
                 "snippets": [text[max(m.start() - SNIPPET, 0):m.end() + SNIPPET] for m in pick]}, HITS_Q
     rows = ask_all(top, q)
-    print("%s: %d pages mentioned, %d checked\n" % (os.path.relpath(path, wiki.VAULT), len(found), len(top)))
+    print("%s: %d pages mentioned, %d checked\n" % (wiki.vrel(path), len(found), len(top)))
     for label, keep in (("about the page (weight 2 = main subject)", "yes"), ("check", "check"),
                         ("false matches (consider not_aliases)", "no")):
         sel = [(p, a) for p, a in rows if a and band(noul(a, "refers")) == keep]
@@ -475,7 +475,7 @@ def cmd_terms(args):
     """New terms, cached: a second run on an unchanged note (nothing new in raw/ or the wiki) prints the same
     answer at once instead of measuring the whole library again (~45 s on a 300 KB book)."""
     path = note_path(args.file)
-    rel = os.path.relpath(path, wiki.VAULT)
+    rel = wiki.vrel(path)
     cf = os.path.join(wiki.DATA, "terms_cache.json")
     part = getattr(args, "lines", None)
     key = terms_key(path, args.max) + "|" + (part or "")
@@ -523,7 +523,7 @@ def _terms(args, path, out_):
         return {"term": term, "snippets": contexts(text, name_rx(wiki.zh(term))),
                 "candidates": [page_card(p) for p in cands]}, qs
     res = ask_all(terms, q)
-    out_.write("%s: %d new terms checked\n\n" % (os.path.relpath(path, wiki.VAULT), len(terms)))
+    out_.write("%s: %d new terms checked\n\n" % (wiki.vrel(path), len(terms)))
     out = defaultdict(list)
     for term, a in res:
         if a is None:
@@ -694,7 +694,7 @@ def cmd_images(args):
                          "position": "%d%% into the note" % (100 * m.start() // max(len(text), 1)), "run": run}))
     res = ask_all(todo, lambda t: (t[1], IMG_Q))
     skip = []
-    print("%s: %d images, %d auto-decided, %d asked\n" % (os.path.relpath(path, wiki.VAULT), len(items),
+    print("%s: %d images, %d auto-decided, %d asked\n" % (wiki.vrel(path), len(items),
           len(items) - len(todo), len(todo)))
     for (i, st), a in res:
         if a is None:
@@ -709,7 +709,7 @@ def cmd_images(args):
             i, "keep" if keep else "get", kind or "?(%s)" % a["kind"]["choice"], noul(a, "referenced"),
             noul(a, "carries_info"), noul(a, "gallery"), noul(a, "site"), (st["alt"] or st["caption"])[:50]))
     print("\nthen: python3 tools/wiki.py images \"%s\" --apply%s" % (
-        os.path.relpath(path, wiki.VAULT), " --skip " + ",".join(map(str, skip)) if skip else ""))
+        wiki.vrel(path), " --skip " + ",".join(map(str, skip)) if skip else ""))
 
 
 # ------------------------------------------------------------ aliases
@@ -998,7 +998,7 @@ CJK_END = re.compile(r"[\u3000-\u9fff\uff00-\uffef]")
 def rate_paragraphs(path, paras, title):
     """Jev's rating of each paragraph (0 filler … 3 central, as an expected value) and its main sentence; kept in
     the data folder per note and paragraph text, so prep's skim and the agent's reading share one set of answers."""
-    rel = os.path.relpath(path, wiki.VAULT)
+    rel = wiki.vrel(path)
     try:
         cache = json.load(open(ratings_file(), encoding="utf-8"))
     except (OSError, ValueError):
@@ -1119,7 +1119,7 @@ def note_parts(path):
     that each part holds about one chapter's worth of key points and no cut falls inside a topic. Kept per note
     in the data folder, so the parts stay the same from one run to the next."""
     text = read(path)
-    rel = os.path.relpath(path, wiki.VAULT)
+    rel = wiki.vrel(path)
     sha = hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
     cf = os.path.join(wiki.DATA, "note_parts.json")
     try:
@@ -1237,7 +1237,7 @@ def cmd_skim(args):
     main sentence picked; per part, the best paragraphs' sentences up to ~SKIM_RATIO of the part.
     Tested 2026-11-22 on three notes read whole: 52 of 100 key points covered vs 37 for outline --skim."""
     path = note_path(args.file)
-    rel = os.path.relpath(path, wiki.VAULT)
+    rel = wiki.vrel(path)
     lines = read(path).split("\n")
     fm, _, _ = wiki.parse_frontmatter("\n".join(lines))
     title = str(fm.get("title") or os.path.splitext(os.path.basename(path))[0])
@@ -1647,7 +1647,7 @@ def section(title, fn, ns):
 def cmd_prep(args):
     """Ingest step 2 in one run: the note's map, images, page mentions, new terms, not_aliases phrases, skim."""
     path = note_path(args.file)
-    rel = os.path.relpath(path, wiki.VAULT)
+    rel = wiki.vrel(path)
     total = wiki.est_tokens(read(path))
     ns = argparse.Namespace
     part = getattr(args, "lines", None)                  # one part of a long note (a chapter): map and skim of it
@@ -1709,7 +1709,7 @@ def query_pages():
     journal source pages and pages citing one are left out."""
     pages = [p for p in wiki.load_pages() if p.name not in wiki.SPECIAL]
     at = lambda p: str(p.fm.get("source_path", "")).replace("\\", "/").strip("[]\" ").rstrip("/")
-    journal = {p.name for p in pages if p.type == "source" and at(p) and (at(p) == wiki.JOURNAL_REL.replace(os.sep, "/") or private(at(p)))}
+    journal = {p.name for p in pages if p.type == "source" and at(p) and (at(p) == wiki.JOURNAL_REL or private(at(p)))}
     cites = lambda p: any(m.group(2).strip() in journal for m in wiki.LINK_RE.finditer(" ".join(map(str, p.fm.get("sources") or []))))
     return [p for p in pages if p.name not in journal and not cites(p)]
 

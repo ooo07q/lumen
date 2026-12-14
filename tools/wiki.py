@@ -18,6 +18,7 @@ import argparse
 import json
 import math
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -29,11 +30,31 @@ from collections import Counter, defaultdict
 # The vault: $LUMEN_VAULT (the app sets it), else the folder this tools/ folder sits in.
 VAULT = os.path.abspath(os.path.expanduser(os.environ.get("LUMEN_VAULT")
                                            or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+
+# A path inside the vault is held with / between its parts on every system (ticket #7): what the page gets, what the
+# indexes store, what every check compares. Windows' \ is turned at the edge, where a path comes from the system; on a
+# Mac these change nothing.
+def slash(p):
+    """`p` with this system's separator turned into /."""
+    return p.replace(os.sep, "/") if os.sep != "/" else p
+
+
+def vrel(path, start=None):
+    """`path` relative to `start` (the vault by default), with /."""
+    return slash(os.path.relpath(path, VAULT if start is None else start))
+
+
+def norm(p):
+    """A relative path made normal (a/./b, a//b, a/x/../b → a/b), with /."""
+    return posixpath.normpath(slash(p))
+
+
 WIKI = os.path.join(VAULT, "wiki")
 # The human's notes: raw/ in a vault laid out that way, else the whole vault except the AI's wiki/ and
 # the folders below (hidden folders never count).
 RAW = os.path.join(VAULT, "raw") if os.path.isdir(os.path.join(VAULT, "raw")) else VAULT
-RAW_REL = os.path.relpath(RAW, VAULT) if RAW != VAULT else ""
+RAW_REL = vrel(RAW) if RAW != VAULT else ""
 NOT_NOTES = {"wiki", "tools", "templates"}       # top-level folders that aren't notes when RAW is the vault
 NOT_NOTE_FILES = {"CLAUDE.md", "AGENTS.md"}       # top-level instructions for an agent, not notes
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))    # these scripts and their fixed data (t2s_chars.json)
@@ -53,7 +74,7 @@ def write_whole(path, text):
 
 def in_journal(rel):
     """In the journal folder: the only place the journal page's switches (Jev / Claude / ChatGPT) are about."""
-    return os.path.normpath(rel).startswith(JOURNAL_REL + os.sep)
+    return norm(rel).startswith(JOURNAL_REL + "/")
 
 
 # ---- What is never sent to an AI, besides the journal folder. Everyone names their folders their own way, so in a
@@ -94,7 +115,7 @@ def _journal():
 
 
 JOURNAL = _journal()
-JOURNAL_REL = os.path.relpath(JOURNAL, VAULT)
+JOURNAL_REL = vrel(JOURNAL)
 DAYS = {"zh": ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"],
         "zhs": ["週一", "週二", "週三", "週四", "週五", "週六", "週日"],
         "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
@@ -108,14 +129,14 @@ def journal_name(t):
     shapes = Counter()
     for root, dirs, files in os.walk(JOURNAL):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
-        sub = os.path.relpath(root, JOURNAL)
+        sub = vrel(root, JOURNAL)
         for f in files:
             m = _NAME.match(f[:-3]) if f.endswith(".md") else None
             if not m:
                 continue
             y, mo = m.group(1), m.group(3)
             folders = tuple("" if sub == "." else
-                            [c.replace(y, "{Y}").replace(mo.zfill(2), "{M}") for c in sub.split(os.sep)])
+                            [c.replace(y, "{Y}").replace(mo.zfill(2), "{M}") for c in sub.split("/")])
             if any(re.search(r"\d", c) for c in folders):
                 folders = ()                                   # folders named some other way: today's note goes on top
             rest = m.group(7)
@@ -128,7 +149,7 @@ def journal_name(t):
         name += gap + DAYS[day][t.tm_wday]
         name += {"(": ")", "（": "）"}.get(gap.strip()[-1:], "")
     sub = [c.replace("{Y}", "%04d" % t.tm_year).replace("{M}", "%02d" % t.tm_mon) for c in folders]
-    return os.path.relpath(os.path.join(JOURNAL, *sub, name + ".md"), VAULT)
+    return vrel(os.path.join(JOURNAL, *sub, name + ".md"))
 
 
 def private_found():
@@ -150,12 +171,12 @@ def private_found():
                 dated[d] += bool(DATED.match(os.path.basename(rel)[:-3].lower()))
             d = os.path.dirname(d)
     out = {}
-    for d in sorted(dirs, key=lambda x: x.count(os.sep)):
-        if d == JOURNAL_REL or in_journal(d) or any(d.startswith(o + os.sep) for o in out):
+    for d in sorted(dirs, key=lambda x: x.count("/")):
+        if d == JOURNAL_REL or in_journal(d) or any(d.startswith(o + "/") for o in out):
             continue
         why = "name" if _diary_word(os.path.basename(d)) else "dates" if count[d] >= 3 and dated[d] >= .6 * count[d] and sum(own[d]) >= .6 * len(own[d]) else ""
         # a folder that holds the journal folder is closed by that one, not as a whole
-        if why and not (JOURNAL_REL + os.sep).startswith(d + os.sep):
+        if why and not (JOURNAL_REL + "/").startswith(d + "/"):
             out[d] = (why, count[d])
     _PRIVATE.update(t=now, v=out)
     return out
@@ -190,7 +211,7 @@ def private_note(rel):
 def private(path):
     """Never sent to an AI: the daily notes, and what the paragraph above says. The innermost folder decides; between a
     folder and its inside, what the user answered goes before what Lumen found."""
-    rel = os.path.normpath(os.path.relpath(os.path.join(VAULT, path), VAULT))
+    rel = norm(vrel(os.path.join(VAULT, path)))
     return _private(rel, private_choices_cached(), private_found())
 
 
@@ -202,7 +223,7 @@ def private_all(rels):
 
 
 def _private(rel, ch, found):
-    if rel.startswith(JOURNAL_REL + os.sep):          # in_journal(rel); rel is normal here
+    if rel.startswith(JOURNAL_REL + "/"):             # in_journal(rel); rel is normal here
         return True
     d = rel
     while d:
@@ -231,8 +252,8 @@ def private_list():
     """(folders, notes) to keep every AI out of: a folder is listed as one, but not where something inside it was opened."""
     ch = private_choices_cached()
     folders = [d for d in list(ch) + [f for f in private_found() if f not in ch] if d != LOOSE and ch.get(d, True)
-               and not any(o.startswith(d + os.sep) and not v for o, v in ch.items())]
-    inside = lambda r: in_journal(r) or any(r.startswith(d + os.sep) for d in folders)
+               and not any(o.startswith(d + "/") and not v for o, v in ch.items())]
+    inside = lambda r: in_journal(r) or any(r.startswith(d + "/") for d in folders)
     return [JOURNAL_REL] + folders, [r for r in raw_files() if r.endswith(".md") and not inside(r) and private(r)]
 
 
@@ -248,7 +269,7 @@ def in_notes(rel):
     full = os.path.abspath(os.path.join(VAULT, rel))
     if not full.startswith(RAW + os.sep):
         return False
-    parts = os.path.relpath(full, RAW).split(os.sep)
+    parts = vrel(full, RAW).split("/")
     if any(x.startswith(".") for x in parts):
         return False
     return not (RAW == VAULT and (parts[0] in NOT_NOTES or (len(parts) == 1 and parts[0] in NOT_NOTE_FILES)))
@@ -291,15 +312,15 @@ def unit_of(rel):
     original layout), every top-level folder of raw/ is a book; elsewhere the notes are the user's own folders,
     so only a folder that is a converted book (book_folder) counts as one, and every other note is its own unit."""
     full = os.path.join(VAULT, rel)
-    p = os.path.relpath(full, RAW).split(os.sep)
+    p = vrel(full, RAW).split("/")
     if len(p) == 1:
         return rel
     if RAW != VAULT:
-        return os.path.join(RAW_REL, p[0])
+        return posixpath.join(RAW_REL, p[0])
     d = os.path.dirname(full)
     while d != RAW and d.startswith(RAW + os.sep):
         if book_folder(d):
-            return os.path.relpath(d, VAULT)
+            return vrel(d)
         d = os.path.dirname(d)
     return rel
 SPECIAL = {"index", "log"}
@@ -381,7 +402,7 @@ def unquote(v):
 class Page:
     def __init__(self, path):
         self.path = path
-        self.rel = os.path.relpath(path, VAULT)
+        self.rel = vrel(path)
         self.name = os.path.splitext(os.path.basename(path))[0]
         with open(path, encoding="utf-8") as f:
             self.text = f.read()
@@ -413,13 +434,13 @@ def raw_files():
     for root, dirs, files in os.walk(RAW):
         dirs[:] = [d for d in dirs if not skip_dir(root, d)]
         top = RAW == VAULT and os.path.abspath(root) == VAULT
-        here = os.path.relpath(root, VAULT)            # worked out once per folder, not once per file
+        here = vrel(root)                              # worked out once per folder, not once per file
         for fn in sorted(files):
             if fn in IGNORED_RAW or fn.startswith(".") or fn == "README.md":
                 continue
             if top and (fn in NOT_NOTE_FILES or not fn.endswith(".md")):
                 continue
-            out.append(fn if here == "." else os.path.join(here, fn))
+            out.append(fn if here == "." else here + "/" + fn)
     return out
 
 
@@ -429,7 +450,7 @@ def all_vault_names():
     for root, dirs, files in os.walk(VAULT):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
         for fn in files:
-            rel = os.path.relpath(os.path.join(root, fn), VAULT)
+            rel = vrel(os.path.join(root, fn))
             names.add(rel.lower())
             names.add(fn.lower())
             if fn.endswith(".md"):
@@ -486,11 +507,11 @@ def processed_paths(pages):
             sp = p.fm.get("source_path")
             for v in (sp if isinstance(sp, list) else [sp]):
                 if v:
-                    v = os.path.normpath(str(v).strip().strip("[]"))
+                    v = norm(str(v).strip().strip("[]"))
                     done.add(v)
                     if os.path.isdir(os.path.join(VAULT, v)):   # a book folder: every note in it
                         for root, _, files in os.walk(os.path.join(VAULT, v)):
-                            done.update(os.path.relpath(os.path.join(root, f), VAULT) for f in files)
+                            done.update(vrel(os.path.join(root, f)) for f in files)
     return done
 
 
@@ -548,9 +569,9 @@ def pdf_links():
                 except OSError:
                     continue
                 m = re.search(r'^pdf:\s*"?\[\[([^\]|]+)', head, re.M)
-                c = _PDF_LINKS[full] = (mt, os.path.normpath(m.group(1).strip()) if m else None)
+                c = _PDF_LINKS[full] = (mt, norm(m.group(1).strip()) if m else None)
             if c[1]:
-                out.setdefault(c[1], os.path.relpath(full, VAULT))
+                out.setdefault(c[1], vrel(full))
     for k in [k for k in _PDF_LINKS if k not in seen]:
         _PDF_LINKS.pop(k, None)
     return out
@@ -579,8 +600,8 @@ def waiting_pdfs():
         for fn in sorted(files):
             if not fn.lower().endswith(".pdf"):
                 continue
-            rel = os.path.relpath(os.path.join(root, fn), VAULT)
-            if os.path.normpath(rel) in done:
+            rel = vrel(os.path.join(root, fn))
+            if norm(rel) in done:
                 continue
             s = skipped.get(rel)
             if s and s.get("mtime") == os.path.getmtime(os.path.join(VAULT, rel)):
@@ -1290,7 +1311,7 @@ def cmd_outline(args):
                 % (sk_all, READ_BUDGET))
     else:
         mode = "short: read it whole"
-    print("%s: ~%d tokens, %d lines -> %s" % (os.path.relpath(path, VAULT), total, len(lines), mode))
+    print("%s: ~%d tokens, %d lines -> %s" % (vrel(path), total, len(lines), mode))
     if body_start:
         print("frontmatter: lines 1-%d" % body_start)
     # section tokens: text between one heading and the next
@@ -1347,7 +1368,7 @@ def cmd_status(args):
         convert_pdfs()
     pages = load_pages()
     done = processed_paths(pages)
-    pending = [r for r in raw_files() if os.path.normpath(r) not in done]
+    pending = [r for r in raw_files() if norm(r) not in done]
     counts = Counter(p.type or "?" for p in pages if p.name not in SPECIAL)
     print("Wiki pages: " + (", ".join("%s %d" % (k, v) for k, v in sorted(counts.items())) or "none yet"))
     units = defaultdict(list)
@@ -1435,7 +1456,7 @@ def cmd_phrases(args):
     terms, names = wiki_terms(), names_by_page(pages)
     if args.file:
         path = args.file if os.path.isabs(args.file) else os.path.join(VAULT, args.file)
-        files = [os.path.relpath(path, VAULT)]
+        files = [vrel(path)]
     else:
         files = [r for r in raw_files() if r.endswith(".md")]
     rows = defaultdict(list)
@@ -1584,7 +1605,7 @@ def cmd_lint(args):
 
     # unprocessed raw
     done = processed_paths(pages)
-    pending = [r for r in raw_files() if os.path.normpath(r) not in done]
+    pending = [r for r in raw_files() if norm(r) not in done]
     if pending:
         warnings.append("%d notes not organised yet" % len(pending))
     todo, failed = waiting_pdfs()
@@ -1897,7 +1918,7 @@ def parse_nums(s):
 def cmd_images(args):
     import hashlib
     path = os.path.abspath(args.file if os.path.exists(args.file) else os.path.join(VAULT, args.file))
-    rel = os.path.relpath(path, VAULT)
+    rel = vrel(path)
     in_vault = not rel.startswith("..")
     if not path.endswith(".md") or (in_vault and not in_notes(rel)):
         sys.exit("images: give a note")
@@ -1977,7 +1998,7 @@ def cmd_images(args):
     if new != text:
         with open(path, "w", encoding="utf-8") as f:
             f.write(new)
-    print(f"{done} downloaded to {os.path.relpath(folder, VAULT)}/, "
+    print(f"{done} downloaded to {vrel(folder)}/, "
           f"{sum(1 for it in items if it['get'] and by_url.get(it['url']))} links now local")
     if small:
         print("too small, kept URL: " + ", ".join(map(str, small)))
@@ -2497,10 +2518,10 @@ def sync_note(rep, lacks=False):
 def _named_pages(args, pages, what):
     if args.all:
         return pages
-    by_name, by_rel = resolver(pages), {os.path.normpath(p.rel): p for p in pages}
+    by_name, by_rel = resolver(pages), {norm(p.rel): p for p in pages}
     todo = []
     for a in args.pages:
-        p = by_rel.get(os.path.normpath(a)) or by_rel.get(os.path.normpath(os.path.join("wiki", a))) or \
+        p = by_rel.get(norm(a)) or by_rel.get(norm("wiki/" + a)) or \
             by_name.get(re.sub(r"\.md$", "", os.path.basename(a)).strip("[]").lower())
         if not p:
             sys.exit("wiki: no wiki page %r" % a)

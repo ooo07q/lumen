@@ -632,7 +632,7 @@ def unreadable(text):
 
 
 def process(pdf, dry, out_dir, force_ocr=False):
-    rel_pdf = os.path.relpath(pdf, VAULT)
+    rel_pdf = wiki.vrel(pdf)
     doc = pymupdf.open(pdf)
     key = cache_key(pdf, force_ocr) if CACHE_DIR else None
     got, tmp = cache_get(key) if key else (None, None)
@@ -708,10 +708,10 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
 
     if not is_book:
         path = unique_path(base, title)
-        rel_pdf = os.path.relpath(rename_pdf(pdf, os.path.splitext(os.path.basename(path))[0], dry, out_dir), VAULT)
+        rel_pdf = wiki.vrel(rename_pdf(pdf, os.path.splitext(os.path.basename(path))[0], dry, out_dir))
         text = fm(meta, rel_pdf, ocr_fm) + "\n\n" + body_of(pages) + "\n"
         write(path, text, dry)
-        new_rel = os.path.relpath(path, VAULT)
+        new_rel = wiki.vrel(path)
         relinked = relink_wiki(meta, new_rel, dry or bool(out_dir))
         msg = f"add   {os.path.basename(path)}  ({npages} pages, {nimg} images"
     else:
@@ -722,7 +722,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
             new_list = os.path.join(CHAPTERS_DIR, os.path.splitext(os.path.basename(new_pdf))[0] + ".txt")
             if not os.path.exists(new_list):
                 os.rename(old_list, new_list)
-        rel_pdf = os.path.relpath(new_pdf, VAULT)
+        rel_pdf = wiki.vrel(new_pdf)
         bounds = [p for _, p in toc1] + [npages + 1]
         chapters = []
         if toc1 and toc1[0][1] > 1:
@@ -735,14 +735,14 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
                 continue                              # no text (e.g. a cover page): no note
             cname = f"{len(links):02d} {safe_name(ct)[:80]}"
             cmeta = dict(meta, title=f"{meta['title']} — {ct}", abstract="")
-            index_rel = os.path.relpath(os.path.join(folder, title), VAULT)
+            index_rel = wiki.vrel(os.path.join(folder, title))
             extra = {"book": q(f"[[{index_rel}|{title}]]"), "pages": q(f"{a}–{b}"), **ocr_fm}
             ctext = fm(cmeta, rel_pdf, extra) + "\n\n" + body + "\n"
             write(os.path.join(folder, cname + ".md"), ctext, dry)
-            links.append(f"- [[{os.path.relpath(os.path.join(folder, cname), VAULT)}|{cname}]] (pp. {a}–{b})")
+            links.append(f"- [[{wiki.vrel(os.path.join(folder, cname))}|{cname}]] (pp. {a}–{b})")
         index = fm(meta, rel_pdf, {"chapters": len(links), **ocr_fm}) + "\n\n## Chapters\n\n" + "\n".join(links) + "\n"
         write(os.path.join(folder, title + ".md"), index, dry)
-        relinked = relink_wiki(meta, os.path.relpath(os.path.join(folder, title + ".md"), VAULT), dry or bool(out_dir))
+        relinked = relink_wiki(meta, wiki.vrel(os.path.join(folder, title + ".md")), dry or bool(out_dir))
         msg = f"add   {title}/ (book: {len(chapters)} chapters, {npages} pages, {nimg} images"
     if relinked:
         msg += "; wiki page relinked: " + ", ".join(relinked)
@@ -779,8 +779,8 @@ def run(out):
     done = converted_pdfs()
     todo = [os.path.abspath(p) for p in a.pdfs] or sorted(
         p for d in PDF_DIRS for p in glob.glob(os.path.join(d, "**", "*.pdf"), recursive=True)
-        if os.path.relpath(p, VAULT) not in done
-        and skipped().get(os.path.relpath(p, VAULT), {}).get("mtime") != os.path.getmtime(p))
+        if wiki.vrel(p) not in done
+        and skipped().get(wiki.vrel(p), {}).get("mtime") != os.path.getmtime(p))
     if not todo:
         print("no new PDFs", file=out)
         return

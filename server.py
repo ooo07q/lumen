@@ -384,14 +384,14 @@ class Vault:
             for v in (sp if isinstance(sp, list) else [sp]):
                 if not v:
                     continue
-                v = os.path.normpath(str(v).strip().strip("[]"))
+                v = wiki.norm(str(v).strip().strip("[]"))
                 full = os.path.join(VAULT, v)
                 if os.path.isdir(full):
                     if not wiki.is_book_unit(v):      # an ordinary folder: its notes each need their own page
                         continue
                     for root, _, files in os.walk(full):
                         for f in files:
-                            self.source_of.setdefault(os.path.relpath(os.path.join(root, f), VAULT), p.name)
+                            self.source_of.setdefault(vrel(os.path.join(root, f), VAULT), p.name)
                 else:
                     self.source_of.setdefault(v, p.name)
         self.inbound = {}
@@ -417,6 +417,18 @@ class Vault:
 
 # ------------------------------------------------------------------ helpers
 
+def slash(p):
+    """A path with this system's separator turned into / (as wiki.slash; this one works before a vault is open). Every
+    path the page gets has / (ticket #7): C:\\Users\\me goes out as C:/Users/me, and comes back so (Windows takes both)."""
+    return p.replace(os.sep, "/") if os.sep != "/" and isinstance(p, str) else p
+
+
+def vrel(path, start=None):
+    """os.path.relpath from the vault (or `start`), with /: every vault-relative path the server keeps, compares or
+    sends to the page has / on every system."""
+    return slash(os.path.relpath(path, VAULT if start is None else start))
+
+
 def attachment_files():
     """Every non-note file among the human's notes (any type, any folder: the attachment folder, or next to
     a note), as vault-relative paths."""
@@ -424,11 +436,11 @@ def attachment_files():
     for root, dirs, files in os.walk(wiki.RAW):
         top = os.path.abspath(root) == wiki.VAULT and wiki.RAW == wiki.VAULT
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (top and d in wiki.NOT_NOTES))
-        here = os.path.relpath(root, VAULT)            # worked out once per folder, not once per file
+        here = vrel(root, VAULT)            # worked out once per folder, not once per file
         for f in sorted(files):
             if f.startswith(".") or f == ".gitkeep" or os.path.splitext(f)[1].lower() in NOT_ATTACHMENTS:
                 continue
-            out.append(f if here == "." else os.path.join(here, f))
+            out.append(f if here == "." else here + "/" + f)
     return out
 
 
@@ -451,7 +463,7 @@ def safe_rel(rel):
     full = os.path.realpath(os.path.join(VAULT, rel))
     if not full.startswith(os.path.realpath(VAULT) + os.sep) or not os.path.exists(full):
         return None
-    return os.path.relpath(full, os.path.realpath(VAULT))
+    return vrel(full, os.path.realpath(VAULT))
 
 
 def is_raw(rel):
@@ -1437,9 +1449,10 @@ def api_tree(q):
         names.setdefault(r["path"][:-3].lower(), r["path"])
         names.setdefault(os.path.basename(r["path"])[:-3].lower(), r["path"])
     return {"vault": os.path.basename(VAULT), "raw": raw, "pages": pages, "names": names,
-            "images": v.images, "journal": journal_dir(), "assets": os.path.relpath(ASSETS, VAULT),
-            "attach_to": os.path.relpath(ATTACH_DIR, VAULT),
-            "notes_root": wiki.RAW_REL, "read_only": READ_ONLY, "protected": PROTECTED, "vault_path": VAULT,
+            "images": v.images, "journal": journal_dir(), "assets": vrel(ASSETS, VAULT),
+            "attach_to": vrel(ATTACH_DIR, VAULT),
+            "notes_root": wiki.RAW_REL, "read_only": READ_ONLY, "protected": PROTECTED, "vault_path": slash(VAULT),
+            "home": slash(os.path.expanduser("~")),
             "jev": has_jev(), "journal_share": journal_share(), "private": private_state(), "moves": moves,
             "diary": {"word": wiki.DIARY.pattern, "day": wiki.DAY.pattern} if wiki.RAW == VAULT else None}
 
@@ -1450,7 +1463,7 @@ def private_state():
     rows = [{"path": d, "on": ch.get(d, True), "why": found[d][0] if d in found else "", "n": found[d][1] if d in found else None, "ask": d not in ch}
             for d in dict.fromkeys(list(found) + [c for c in ch if c != wiki.LOOSE and os.path.isdir(os.path.join(VAULT, c))])]
     loose = [r for r in wiki.raw_files() if wiki.private_note(r) and not wiki.in_journal(r)
-             and not any(r.startswith(x["path"] + os.sep) for x in rows)] if wiki.RAW == VAULT else []
+             and not any(r.startswith(x["path"] + "/") for x in rows)] if wiki.RAW == VAULT else []
     if loose:
         rows.append({"path": wiki.LOOSE, "on": ch.get(wiki.LOOSE, True), "why": "notes", "n": len(loose), "ask": wiki.LOOSE not in ch, "names": [os.path.basename(x)[:-3] for x in loose[:3]]})
     return rows
@@ -1850,11 +1863,21 @@ def api_home_brain(q):
     return 200, {"nodes": nodes[:60], "count": count, "recent": recent}
 
 
+def _ident(st, path=None):
+    """The identity in a stat (disk and file number), or None where the disk keeps no file numbers (FAT, exFAT: 0).
+    A Windows folder listing's stat carries no number either: given the file's path, the file itself is asked."""
+    if not st.st_ino and path:
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+    return "%d-%d" % (st.st_dev, st.st_ino) if st.st_ino else None
+
+
 def _fid(path):
-    """A file's identity, kept through a rename or a move inside the same disk."""
+    """A file's identity, kept through a rename or a move inside the same disk ("" when it has none)."""
     try:
-        st = os.stat(path)
-        return "%d-%d" % (st.st_dev, st.st_ino)
+        return _ident(os.stat(path)) or ""
     except OSError:
         return ""
 
@@ -2686,7 +2709,7 @@ def api_queue(q):
         if os.path.isdir(os.path.join(VAULT, unit)):
             if allnotes is None:
                 allnotes = [r for r in wiki.raw_files() if r.endswith(".md")]
-            notes = [r for r in allnotes if r.startswith(unit + os.sep)]
+            notes = [r for r in allnotes if r.startswith(unit + "/")]
             left = [r for r in notes if r not in v.source_of]
             if not left:                                  # every chapter done
                 continue
@@ -2787,7 +2810,7 @@ def api_save_fork(rel, text, suffix):
         text = "---\n" + new_fm + "---\n" + text[fm.end():]
     with open(dst, "x", encoding="utf-8", newline="") as f:
         f.write(line_ends(os.path.join(folder, name), text))
-    return 200, {"ok": True, "path": os.path.relpath(dst, VAULT), "forked": rel, "text": text, "mtime": os.stat(dst).st_mtime}
+    return 200, {"ok": True, "path": vrel(dst, VAULT), "forked": rel, "text": text, "mtime": os.stat(dst).st_mtime}
 
 
 # ------------------------------------------------------------------ version history
@@ -2892,7 +2915,7 @@ def move_history(old_rel, new_rel):
         os.makedirs(os.path.dirname(b), exist_ok=True)
         os.rename(a, b)
     all_ = _parts_all()                     # and its part-by-part progress (a folder: every note in it)
-    moved = {k: v for k, v in all_.items() if k == old_rel or k.startswith(old_rel + os.sep)}
+    moved = {k: v for k, v in all_.items() if k == old_rel or k.startswith(old_rel + "/")}
     if moved:
         for k, v in moved.items():
             del all_[k]
@@ -2999,8 +3022,8 @@ def _fid_walk():
         except OSError:
             continue
         seen.add(rel)
-        if rel:
-            dirs[rel] = "%d-%d" % (st.st_dev, st.st_ino)
+        if rel and _ident(st):
+            dirs[rel] = _ident(st)
         c = dc.get(rel)
         if not c or c[0] != st.st_mtime_ns or c[3] != dirs.get(rel):
             subs, fs = [], {}
@@ -3013,22 +3036,23 @@ def _fid_walk():
                             if e.is_dir(follow_symlinks=False):
                                 subs.append(e.name)
                             elif e.is_file():
-                                x = e.stat()
-                                fs[e.name] = "%d-%d" % (x.st_dev, x.st_ino)
+                                x = _ident(e.stat(), e.path)
+                                if x:               # a file with no identity is never taken for another
+                                    fs[e.name] = x
                         except OSError:
                             pass
             except OSError:
                 continue
             c = dc[rel] = (st.st_mtime_ns, subs, fs, dirs.get(rel))
             changed = True
-        stack.extend(os.path.join(rel, n) for n in c[1])
+        stack.extend(rel + "/" + n if rel else n for n in c[1])
     for k in [k for k in dc if k not in seen]:
         del dc[k]
         changed = True
     if changed or FIDX["files"] is None:              # the files' places, only when a folder changed
         for rel in seen:
             for n, f in (dc[rel][2] if rel in dc else {}).items():
-                files[os.path.join(rel, n)] = f
+                files[rel + "/" + n if rel else n] = f
     return files, dirs, changed
 
 
@@ -3067,8 +3091,8 @@ def fid_look():
                     found.append((g[0], q, isdir))
                     del gone[f]
         moves = []
-        for p, q, isdir in sorted(found, key=lambda m: (not m[2], m[0].count(os.sep))):   # a folder's move carries what is in it
-            if not any(p.startswith(a + os.sep) and q == b + p[len(a):] for a, b in moves):
+        for p, q, isdir in sorted(found, key=lambda m: (not m[2], m[0].count("/"))):   # a folder's move carries what is in it
+            if not any(p.startswith(a + "/") and q == b + p[len(a):] for a, b in moves):
                 moves.append((p, q))
         for p, q in moves:
             FIDX["seq"] += 1
@@ -3113,7 +3137,7 @@ def fid_moves(since=None, mid=None):
     fid_look()
     with FIDX_LOCK:
         log = FIDX["log"] if since is None or mid != FIDX["id"] else [x for x in FIDX["log"] if x[0] > since]
-        return {"id": FIDX["id"], "seq": FIDX["seq"], "log": [[n, a.replace(os.sep, "/"), b.replace(os.sep, "/")] for n, a, b in log]}
+        return {"id": FIDX["id"], "seq": FIDX["seq"], "log": [[n, a, b] for n, a, b in log]}
 
 
 def fid_flush():
@@ -3137,7 +3161,7 @@ def fid_rel(fid, sig=None):
 def _moved(pairs, k):
     """A place after the moves, in order (a -> b, then b -> c ends at c); a folder's move carries the places inside it."""
     for a, b in pairs:
-        if k == a or k.startswith(a + os.sep):
+        if k == a or k.startswith(a + "/"):
             k = b + k[len(a):]
     return k
 
@@ -3264,7 +3288,7 @@ def api_journal(body):
     if READ_ONLY:
         return 403, {"error": RO_ERR}
     t = time.localtime()
-    rel = os.path.normpath(wiki.journal_name(t))
+    rel = wiki.norm(wiki.journal_name(t))
     full = os.path.join(VAULT, rel)
     if not os.path.realpath(full).startswith(os.path.realpath(wiki.RAW) + os.sep):
         return 400, {"error": "日記資料夾要放在筆記裡"}
@@ -3304,7 +3328,7 @@ def raw_dir(rel):
     raw = os.path.realpath(wiki.RAW)
     if full == raw:
         return full
-    if not full.startswith(raw + os.sep) or not wiki.in_notes(os.path.join(os.path.relpath(full, os.path.realpath(VAULT)), "x")):
+    if not full.startswith(raw + os.sep) or not wiki.in_notes(vrel(full, os.path.realpath(VAULT)) + "/x"):
         return None
     return full
 
@@ -3352,7 +3376,7 @@ def api_move(body):
     os.makedirs(dest, exist_ok=True)
     new = os.path.join(dest, os.path.basename(rel))
     os.rename(src, new)
-    new_rel = os.path.relpath(new, os.path.realpath(VAULT))
+    new_rel = vrel(new, os.path.realpath(VAULT))
     if rel.endswith(".md"):
         move_history(rel, new_rel)
     V.images = attachment_map()
@@ -3394,7 +3418,7 @@ def api_new(body):
     final = free_name(dest, title + ".md")
     with open(os.path.join(dest, final), "x", encoding="utf-8") as f:
         f.write(str(body.get("text") or ""))
-    return 200, {"path": os.path.relpath(os.path.join(dest, final), os.path.realpath(VAULT))}
+    return 200, {"path": vrel(os.path.join(dest, final), os.path.realpath(VAULT))}
 
 
 def link_rx(old_stem, old_name, *rel_stems):
@@ -3444,8 +3468,8 @@ def api_rename(body):
     warn = file_warnings(rel)
     old_name = os.path.basename(rel)
     old_stem = os.path.splitext(old_name)[0]
-    old_rel_stem = os.path.splitext(rel)[0].replace(os.sep, "/")
-    old_note_stem = os.path.relpath(os.path.splitext(src)[0], wiki.RAW).replace(os.sep, "/")   # [[folder/name]] from the notes' root
+    old_rel_stem = os.path.splitext(rel)[0]
+    old_note_stem = vrel(os.path.splitext(src)[0], wiki.RAW)   # [[folder/name]] from the notes' root
     tmp = dst + ".renaming"
     os.rename(src, tmp)                     # two steps, so a change of case alone works on macOS
     os.rename(tmp, dst)
@@ -3456,15 +3480,15 @@ def api_rename(body):
         if fm and re.search(r"^title:", fm.group(1), re.M):
             new_fm = re.sub(r"^title:.*$", lambda m: "title: " + json.dumps(str(body.get("name")).strip() or new_stem, ensure_ascii=False), fm.group(1), count=1, flags=re.M)
             if new_fm != fm.group(1):
-                keep_version(os.path.relpath(src, VAULT), text, force=True)
+                keep_version(vrel(src, VAULT), text, force=True)
                 write_text(dst, "---\n" + new_fm + "---\n" + text[fm.end():])
-    new_rel = os.path.relpath(dst, VAULT)
+    new_rel = vrel(dst, VAULT)
     if rel.endswith(".md"):
         move_history(rel, new_rel)
     # links in the human's notes
     rx = link_rx(old_stem if rel.endswith(".md") else "", old_name, old_rel_stem, old_note_stem)
-    new_rel_stem = os.path.splitext(new_rel)[0].replace(os.sep, "/")
-    new_note_stem = os.path.relpath(os.path.splitext(dst)[0], wiki.RAW).replace(os.sep, "/")
+    new_rel_stem = os.path.splitext(new_rel)[0]
+    new_note_stem = vrel(os.path.splitext(dst)[0], wiki.RAW)
     changed = []
     if body.get("links", True):
         forms = [old_name, old_rel_stem, old_rel_stem + ext, old_note_stem, old_note_stem + ext] + ([old_stem] if rel.endswith(".md") else [])
@@ -3520,7 +3544,7 @@ def api_restore(body):
         return 403, {"error": RO_ERR}
     name = os.path.basename(str(body.get("trash") or ""))
     src = os.path.join(TRASH, name)
-    rel = os.path.normpath(str(body.get("path") or ""))
+    rel = wiki.norm(str(body.get("path") or ""))
     dest_dir = raw_dir(os.path.dirname(rel))
     if not name or not os.path.isfile(src) or not dest_dir:
         return 400, {"error": "垃圾桶裡已經沒有這個檔案"}
@@ -3563,7 +3587,7 @@ def api_import(body):
     V.images = attachment_map()
     if final.lower().endswith(".pdf"):
         background_tidy(force=True)               # a PDF becomes a note to organise
-    return 200, {"path": os.path.relpath(full, os.path.realpath(VAULT)), "note": is_note,
+    return 200, {"path": vrel(full, os.path.realpath(VAULT)), "note": is_note,
                  "pdf_tool": bool(pdf_tool()) if final.lower().endswith(".pdf") else None}
 
 
@@ -3618,7 +3642,7 @@ def _html2note(body, jid):
     final = free_name(wiki.RAW, name + ".md")
     with open(os.path.join(wiki.RAW, final), "x", encoding="utf-8") as f:
         f.write(text)
-    return 200, {"path": os.path.relpath(os.path.join(wiki.RAW, final), VAULT), "existing": False,
+    return 200, {"path": vrel(os.path.join(wiki.RAW, final), VAULT), "existing": False,
                  "chars": len(text)}
 
 
@@ -3632,7 +3656,7 @@ def clip_seen(url):
     import clip
     want = clip.same(url)
     for root, dirs, files in os.walk(wiki.RAW):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and is_raw(os.path.relpath(os.path.join(root, d, "x.md"), VAULT))]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and is_raw(vrel(os.path.join(root, d, "x.md"), VAULT))]
         for f in files:
             if not f.endswith(".md"):
                 continue
@@ -3643,7 +3667,7 @@ def clip_seen(url):
                 continue
             m = head.startswith("---") and SOURCE_RE.search(head)
             if m and clip.same(m.group(1).strip()) == want:
-                return os.path.relpath(full, VAULT)
+                return vrel(full, VAULT)
     return None
 
 
@@ -3660,7 +3684,7 @@ def clip_save(title, text, folder=None):
     final = free_name(folder, name + ".md")
     with open(os.path.join(folder, final), "x", encoding="utf-8") as f:
         f.write(text)
-    return os.path.relpath(os.path.realpath(os.path.join(folder, final)), os.path.realpath(VAULT))
+    return vrel(os.path.realpath(os.path.join(folder, final)), os.path.realpath(VAULT))
 
 
 def api_clip(body):
@@ -3725,7 +3749,7 @@ def _clip(body, jid):
         V.images = attachment_map()
         if r["ctype"] == "pdf":
             background_tidy(force=True)               # a PDF becomes a note to organise
-            return 200, {"file": os.path.relpath(full, VAULT), "title": final, "pdf": True}
+            return 200, {"file": vrel(full, VAULT), "title": final, "pdf": True}
         title = os.path.splitext(final)[0]
         return 200, {"path": clip_save(title, clip.note(title, "![[%s]]" % final, clip.clean(url))), "title": title, "image": True}
     if r.get("problem") and not body.get("anyway"):
@@ -3913,7 +3937,7 @@ def api_attach(body):
     if not os.path.exists(full):
         with open(full, "wb") as f:
             f.write(data)
-    rel = os.path.relpath(full, VAULT)
+    rel = vrel(full, VAULT)
     V.images.setdefault(final.lower(), rel)
     if final.lower().endswith(".pdf"):
         background_tidy(force=True)               # a PDF becomes a note to organise
@@ -3986,7 +4010,7 @@ def api_attachments(q):
         if os.path.splitext(rel)[1].lower() in (".html", ".htm"):
             f["note"] = html_note(rel, f["used_by"])
         elif rel.lower().endswith(".pdf"):
-            f["note"] = pdfs.get(os.path.normpath(rel))
+            f["note"] = pdfs.get(wiki.norm(rel))
             if not f["note"] and pdf_tool():
                 if waiting is None:
                     try:
@@ -3998,7 +4022,7 @@ def api_attachments(q):
         out.append(f)
     if waiting:
         background_tidy()
-    return 200, {"files": out, "dir": os.path.relpath(ATTACH_DIR, VAULT)}
+    return 200, {"files": out, "dir": vrel(ATTACH_DIR, VAULT)}
 
 
 def api_t2s(q):
@@ -4435,7 +4459,7 @@ def errlog_clean(why):
     for root in sorted({os.path.realpath(VAULT), VAULT} if VAULT else set(), key=len, reverse=True):
         why = why.replace(root.rstrip(os.sep) + os.sep, "").replace(root, "")
     home = os.path.expanduser("~")
-    return why.replace(os.path.realpath(home), "~").replace(home, "~")[:200]
+    return slash(why.replace(os.path.realpath(home), "~").replace(home, "~"))[:200]   # Windows: written with /, as everywhere else
 
 
 def errlog_read():
@@ -5145,14 +5169,14 @@ def wiki_snapshot():
         for f in files:
             if f.endswith((".md", ".base", ".canvas")):
                 full = os.path.join(d, f)
-                out[os.path.relpath(full, VAULT)] = open(full, encoding="utf-8", errors="replace").read()
+                out[vrel(full, VAULT)] = open(full, encoding="utf-8", errors="replace").read()
     return out
 
 
 def outside_snapshot():
     out = {}
     for d, dirs, files in os.walk(VAULT):
-        rel_d = os.path.relpath(d, VAULT)
+        rel_d = vrel(d, VAULT)
         if rel_d == ".":
             dirs[:] = [x for x in dirs if x not in ("wiki", ".lumen", ".notesapp", ".trash", ".git")]   # hidden folders are checked too, all but Lumen's own, its trash and git (the user, 2026-12-12)
         for f in files:
@@ -5161,24 +5185,37 @@ def outside_snapshot():
                 st = os.stat(full)
             except OSError:
                 continue
-            out[os.path.relpath(full, VAULT)] = (st.st_mtime, st.st_size)
+            out[vrel(full, VAULT)] = (st.st_mtime, st.st_size)
     return out
 
 
+def rule_paths(path):
+    """An absolute path as Claude Code's permission rules match it: on Windows C:\\Users\\me becomes /c/Users/me
+    (code.claude.com/docs/en/permissions, "How path patterns match"). The docs show the drive in lowercase but don't say
+    whether its case counts, so a Windows rule is written for both (the user, 2026-12-14); elsewhere the path as it is."""
+    if os.name != "nt":
+        return [path]
+    drive, rest = os.path.splitdrive(path)
+    if drive.startswith("\\\\"):                  # a network share \\server\share: //server/share, the rule's // then a /
+        return [slash(path)[1:]]
+    d = drive.rstrip(":")
+    return list(dict.fromkeys("/" + x + slash(rest) for x in (d.lower(), d.upper())))
+
+
 def agent_rules():
-    v = os.path.realpath(VAULT)
-    a = lambda tool, rel="": "%s(/%s/%s**)" % (tool, v, rel)           # absolute: //path in rule syntax
-    allow = [a("Read"), a("Glob"), a("Grep"), "mcp__lumen"]
-    write = [a("Edit", "wiki/"), a("Write", "wiki/")]
+    vs = rule_paths(os.path.realpath(VAULT))
+    r = lambda tool, rel, tail="**": ["%s(/%s/%s%s)" % (tool, v, rel, tail) for v in vs]   # absolute: //path in rule syntax
+    allow = r("Read", "") + r("Glob", "") + r("Grep", "") + ["mcp__lumen"]
+    write = r("Edit", "wiki/") + r("Write", "wiki/")
     deny = []
     folders, files = wiki.private_list()
     for rel in [d.rstrip("/") + "/" for d in folders] + [".lumen/", ".notesapp/", ".trash/"]:
-        deny += [a("Read", rel), a("Glob", rel), a("Grep", rel)]
-    deny += ["%s(/%s/%s)" % (t, v, rel) for rel in files for t in ("Read", "Grep")]
+        deny += r("Read", rel) + r("Glob", rel) + r("Grep", rel)
+    deny += [x for rel in files for t in ("Read", "Grep") for x in r(t, rel, "")]
     vv = V.fresh()
     for p in vv.pages:
         if p.name not in vv.sendable:                                   # drawn from the journal
-            deny += ["Read(/%s/%s)" % (v, p.rel), "Edit(/%s/%s)" % (v, p.rel)]
+            deny += r("Read", p.rel, "") + r("Edit", p.rel, "")
     return allow, write, deny
 
 
@@ -5254,7 +5291,7 @@ def agent_cmd(job, phase):
 
 def short_path(path):
     try:
-        rel = os.path.relpath(path, VAULT)
+        rel = vrel(path, VAULT)
         return path if rel.startswith("..") else rel
     except ValueError:
         return path
@@ -6595,7 +6632,7 @@ def api_agent_diff(q):
 # ------------------------------------------------------------------ vaults (work with no vault open)
 
 def vault_info(path):
-    return {"path": path, "name": os.path.basename(path), "exists": os.path.isdir(path),
+    return {"path": slash(path), "name": os.path.basename(path), "exists": os.path.isdir(path),
             "protected": _protected(path)}
 
 
@@ -6623,21 +6660,47 @@ def vaults_moved(s):
 
 def api_vaults(q):
     s = vaults_moved(load_settings())
-    return 200, {"current": VAULT, "vaults": [dict(vault_info(v["path"]), opened=v.get("opened")) for v in s["vaults"]],
-                 "home": os.path.expanduser("~")}
+    return 200, {"current": slash(VAULT), "vaults": [dict(vault_info(v["path"]), opened=v.get("opened")) for v in s["vaults"]],
+                 "home": slash(os.path.expanduser("~"))}
+
+
+def drives():
+    """Windows: the drives (C:\\, D:\\…), each a root of the folder browser. None elsewhere."""
+    if os.name != "nt":
+        return []
+    try:
+        return os.listdrives()                      # Python 3.12+
+    except (AttributeError, OSError):
+        return [c + ":\\" for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(c + ":\\")]
 
 
 def roots():
-    """Where the folder browser may look: the home folder and mounted volumes."""
+    """Where the folder browser may look: the home folder, and mounted volumes (a Mac's /Volumes, Windows' drives; a
+    network drive also by the \\\\server\\share path realpath turns it into)."""
     r = [os.path.realpath(os.path.expanduser("~"))]
     if os.path.isdir("/Volumes"):
         r.append("/Volumes")
-    return r
+    return r + list(dict.fromkeys(x for d in drives() for x in (d, os.path.realpath(d))))
 
 
 def allowed_folder(path):
     full = os.path.realpath(os.path.expanduser(path or "~"))
-    return full if any(full == r or full.startswith(r + os.sep) for r in roots()) and os.path.isdir(full) else None
+    return full if any(full == r or full.startswith(r.rstrip(os.sep) + os.sep) for r in roots()) and os.path.isdir(full) else None
+
+
+def is_drive(full):
+    """Windows: is this the top of a drive (C:\\, or the \\\\server\\share a network drive resolves to)?"""
+    return any(full in (d, os.path.realpath(d)) for d in drives())
+
+
+def _hidden(p):
+    """Windows: a folder marked hidden or system ($Recycle.Bin, System Volume Information…), left out like a .folder;
+    one that can't be read is left out too."""
+    try:
+        a = getattr(os.stat(p), "st_file_attributes", 0)
+    except OSError:
+        return True
+    return bool(a & 0x6)                            # FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM
 
 
 def looks_like_vault(full, opened=None):
@@ -6648,46 +6711,64 @@ def looks_like_vault(full, opened=None):
     return os.path.realpath(full) in opened or any(os.path.isdir(os.path.join(full, d)) for d in (".lumen", ".notesapp"))
 
 
+def browse_places():
+    """The row on top: the folders the user's recent Lumen folders sit in, up to 3, most recent first; none used yet, no
+    row (the user, 2026-12-12: not a fixed list)."""
+    places, seen = [], set()
+    for v in load_settings()["vaults"]:
+        d = os.path.dirname(os.path.realpath(v.get("path", "")))
+        if d and d not in seen and allowed_folder(d):
+            seen.add(d); places.append({"name": os.path.basename(d) or slash(d).rstrip("/"), "path": slash(d)})
+        if len(places) == 3:
+            break
+    return places
+
+
+SKIP_FOLDERS = {"Library", "Applications", "System"} | (
+    {"Windows", "Program Files", "Program Files (x86)", "ProgramData"} if os.name == "nt" else set())
+
+
+DRIVES = ":drives"                  # the folder browser's place above Windows' drives (no folder has this name)
+
+
 def api_browse(q):
-    """The folder browser: subfolders of a folder (not hidden), and whether each looks like a vault."""
-    full = allowed_folder(q.get("path", ["~"])[0])
+    """The folder browser: subfolders of a folder (not hidden), and whether each looks like a vault. On Windows the
+    path DRIVES is the list of drives, one step above each drive (each drive's ← leads there)."""
+    want = q.get("path", ["~"])[0]
+    if want == DRIVES and drives():
+        return 200, {"path": DRIVES, "name": "", "parent": None, "vault": False, "places": browse_places(), "root": True, "drives": True,
+                     "folders": [{"name": d.rstrip("\\"), "path": slash(d), "vault": False} for d in drives()]}
+    full = allowed_folder(want)
     if not full:
         return 400, {"error": "這個位置不能瀏覽"}
     subs, opened = [], {os.path.realpath(v.get("path", "")) for v in load_settings()["vaults"]}
     try:
         for d in sorted(os.listdir(full), key=str.lower):
             p = os.path.join(full, d)
-            if d.startswith(".") or not os.path.isdir(p) or d in ("Library", "Applications", "System"):
+            if d.startswith(".") or not os.path.isdir(p) or d in SKIP_FOLDERS or (os.name == "nt" and _hidden(p)):
                 continue
-            subs.append({"name": d, "path": p, "vault": looks_like_vault(p, opened)})
+            subs.append({"name": d, "path": slash(p), "vault": looks_like_vault(p, opened)})
     except OSError as e:
         return 400, {"error": "無法讀取這個資料夾（%s）" % e.strerror}
     parent = os.path.dirname(full)
-    # the row on top: the folders the user's recent Lumen folders sit in, up to 3, most recent first; none used yet, no row
-    # (the user, 2026-12-12: not a fixed list)
-    places, seen = [], set()
-    for v in load_settings()["vaults"]:
-        d = os.path.dirname(os.path.realpath(v.get("path", "")))
-        if d and d not in seen and allowed_folder(d):
-            seen.add(d); places.append({"name": os.path.basename(d) or d, "path": d})
-        if len(places) == 3:
-            break
+    parent = slash(parent) if allowed_folder(parent) and parent != full else DRIVES if full in roots() and drives() and full != roots()[0] else None
     # iCloud Drive sits under Library, which the list skips: in the home folder it is shown first, so it can be reached
     icloud = os.path.expanduser("~/Library/Mobile Documents/com~apple~CloudDocs")
     if full == os.path.realpath(os.path.expanduser("~")) and os.path.isdir(icloud):
         subs.insert(0, {"name": "iCloud 雲碟", "sys": True, "path": icloud, "vault": looks_like_vault(icloud, opened)})
-    return 200, {"path": full, "name": os.path.basename(full) or full, "parent": parent if allowed_folder(parent) and parent != full else None,
-                 "folders": subs, "vault": looks_like_vault(full, opened), "places": places, "root": full in roots()}
+    return 200, {"path": slash(full), "name": os.path.basename(full) or full.rstrip("\\"), "parent": parent,
+                 "folders": subs, "vault": looks_like_vault(full, opened), "places": browse_places(), "root": full in roots(),
+                 "drive": is_drive(full)}
 
 
 def _open(path):
-    full = allowed_folder(path)
+    full = allowed_folder(path) if path else None     # (no path: not the home folder by default)
     if not full:
         return 400, {"error": "找不到這個資料夾，或它不在個人資料夾裡"}
     if full in roots():
-        return 400, {"error": "請選一個專門放筆記的資料夾，不要整個個人資料夾"}
+        return 400, {"error": "請選一個專門放筆記的資料夾，不要整個磁碟" if is_drive(full) else "請選一個專門放筆記的資料夾，不要整個個人資料夾"}
     open_vault(full)
-    return 200, {"path": VAULT, "read_only": READ_ONLY}
+    return 200, {"path": slash(VAULT), "read_only": READ_ONLY}
 
 
 def api_vault_open(body):
@@ -6697,7 +6778,7 @@ def api_vault_open(body):
 def api_vault_create(body):
     """A new vault: a folder <parent>/<name> with journal/, Attachments/ and wiki/ (scaffold/).
     In an existing folder only what is missing is added; nothing is ever overwritten."""
-    parent = allowed_folder(body.get("parent"))
+    parent = allowed_folder(body.get("parent")) if body.get("parent") else None
     name = clean_name(body.get("name"))
     if not parent or not name:
         return 400, {"error": "要選一個位置，並給資料夾一個名稱"}
@@ -6730,6 +6811,7 @@ def api_vault_forget(body):
         path = back.get("path")
         if not isinstance(path, str) or not os.path.isdir(path):
             return 400, {"error": "找不到"}
+        path = os.path.normpath(path) if os.name == "nt" else path   # (it went to the page with /)
         s["vaults"] = [v for v in s["vaults"] if v.get("path") != path]
         try:
             at = max(0, min(int(body.get("at") or 0), len(s["vaults"])))
@@ -6740,14 +6822,14 @@ def api_vault_forget(body):
         save_settings(s)
         return 200, {"ok": True}
     if body.get("all"):
-        s["vaults"] = [v for v in s["vaults"] if v.get("path") == VAULT]
+        s["vaults"] = [v for v in s["vaults"] if v.get("path") == VAULT]   # (both as the system writes them)
         save_settings(s)
         return 200, {"ok": True}
-    at = next((i for i, v in enumerate(s["vaults"]) if v.get("path") == body.get("path")), -1)
+    at = next((i for i, v in enumerate(s["vaults"]) if slash(v.get("path")) == body.get("path")), -1)
     was = s["vaults"][at] if at >= 0 else None
-    s["vaults"] = [v for v in s["vaults"] if v.get("path") != body.get("path")]
+    s["vaults"] = [v for v in s["vaults"] if slash(v.get("path")) != body.get("path")]
     save_settings(s)
-    return 200, {"ok": True, "was": was, "at": at}
+    return 200, {"ok": True, "was": dict(was, path=slash(was.get("path"))) if was else None, "at": at}
 
 
 def api_reveal(body):
