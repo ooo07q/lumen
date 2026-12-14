@@ -29,10 +29,12 @@ jobs:
         run: python3 tools/i18n_check.py
       - name: Notes in subfolders, over HTTP (ticket #7; on a Mac: nothing changed)
         run: python3 src-tauri/scripts/paths_test.py
+      - name: Child processes (tickets #8, #25; on a Mac: nothing changed)
+        run: python3 src-tauri/scripts/procs_test.py
 
   paths-windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -40,6 +42,8 @@ jobs:
           python-version: "3.12"                # the Python the app's uv installs
       - name: Notes in subfolders, over HTTP (ticket #7)
         run: python src-tauri/scripts/paths_test.py
+      - name: Child processes, the tools pipes of 「AI 整理」, stop, open, install (tickets #8, #25)
+        run: python src-tauri/scripts/procs_test.py
 
 
   launcher-macos:

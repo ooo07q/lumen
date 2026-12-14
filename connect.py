@@ -21,6 +21,7 @@ import shlex
 import shutil
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -80,6 +81,115 @@ def http(url, data=None, headers=None, form=False, timeout=30):
 
 # Text pipes to other programs: UTF-8 on every system (Windows would read them in its own code page).
 UTF8 = {"text": True, "encoding": "utf-8"}
+
+
+# ------------------------------------------------------------------ the system's own ways: open, stop, install
+# "mac", "windows" or "other", read at each call (tests set it to check another system's commands)
+SYSTEM = "windows" if os.name == "nt" else "mac" if sys.platform == "darwin" else "other"
+
+
+def own_group():
+    """Popen keywords for a process whose whole tree kill_tree stops: its own process group outside Windows (on
+    Windows, start_tree puts it in a job object)."""
+    return {} if os.name == "nt" else {"start_new_session": True}
+
+
+def start_tree(cmd, **kw):
+    """subprocess.Popen for a process whose whole tree kill_tree stops, even what it started after it ended itself:
+    its own process group, or on Windows a job object (every process it starts joins it; taskkill /T can't find those
+    once their parent is gone)."""
+    p = subprocess.Popen(cmd, **kw, **own_group())
+    if os.name == "nt":
+        _win_job(p)
+    return p
+
+
+def _win_job(p):
+    import ctypes
+    import weakref
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return
+    if k.AssignProcessToJobObject(job, int(p._handle)):    # noqa: SLF001 - Popen's own process handle
+        p.lumen_job = job
+        weakref.finalize(p, k.CloseHandle, job)
+    else:                                       # (an old Windows, in a job that allows none inside): taskkill alone
+        k.CloseHandle(job)
+
+
+def kill_tree(p, hard=True):
+    """Stop a process and everything it started. Windows: its job object (start_tree), then taskkill /T /F for the
+    tree under its id (a console program has no gentler stop). Elsewhere: SIGKILL (hard) or SIGTERM to its process
+    group (own_group), or to it alone when it leads none."""
+    if os.name == "nt":
+        job = getattr(p, "lumen_job", None)
+        if job:
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+            k.TerminateJobObject(job, 1)
+        if p.poll() is None:
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        try:
+            p.kill()                                # gone already: nothing happens
+        except OSError:
+            pass
+        return
+    import signal
+    sig = signal.SIGKILL if hard else signal.SIGTERM
+    try:
+        os.killpg(p.pid, sig)
+    except OSError:
+        try:
+            p.send_signal(sig)
+        except OSError:
+            pass
+
+
+def open_cmd(target, reveal=False):
+    """How the system opens a file, folder or web address with its default app, or (reveal) shows a file selected
+    in its folder: a command for subprocess, or ("startfile", target) on Windows."""
+    if SYSTEM == "mac":
+        return ["open", "-R", target] if reveal else ["open", target]
+    if SYSTEM == "windows":
+        # explorer takes /select,"path" as written (a list would quote the whole argument; a path holds no "), and
+        # selects the file only when the path has backslashes alone
+        return 'explorer /select,"%s"' % os.path.normpath(target) if reveal else ("startfile", target)
+    return ["xdg-open", os.path.dirname(target) if reveal else target]
+
+
+def open_with_system(target, reveal=False):
+    """Open (or reveal) with the system's default app. Returns an error message, or "" when it went."""
+    cmd = open_cmd(target, reveal)
+    try:
+        if isinstance(cmd, tuple):
+            os.startfile(cmd[1])                    # noqa: S606 - Windows: the file's default app, or the browser
+            return ""
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)[:200]
+    # explorer /select ends with 1 even when the window opened
+    return "" if r.returncode == 0 or SYSTEM == "windows" else (r.stderr or "").strip()[:200] or "exit %s" % r.returncode
+
+
+def install_cmd(script):
+    """The command that runs an official installer: script "claude" (claude.ai/install.sh, install.ps1 on Windows) or
+    "uv" (astral.sh/uv/install.sh, install.ps1)."""
+    base = {"claude": "https://claude.ai/install", "uv": "https://astral.sh/uv/install"}[script]
+    if SYSTEM == "windows":                     # output in UTF-8, as UTF8 reads it (else the console's code page)
+        return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8; "
+                "irm %s.ps1 | iex" % base]
+    return ["/bin/bash", "-c", "curl -fsSL %s.sh | bash" % base] if script == "claude" else \
+        ["/bin/sh", "-c", "curl -LsSf %s.sh | sh" % base]
 
 
 def exe_places(places):
@@ -222,7 +332,7 @@ def install_progress():
     p = {"phase": "start", "secs": int(now - j["started"])}
     d = os.path.expanduser("~/.claude/downloads")
     try:
-        files = [f for f in os.listdir(d) if re.match(r"claude-\d[\w.]*-[a-z0-9]+-[a-z0-9]+$", f)]
+        files = [f for f in os.listdir(d) if re.match(r"claude-\d[\w.]*-[a-z0-9]+-[a-z0-9]+(\.exe)?$", f)]   # .exe: Windows
     except OSError:
         files = []
     if not files:
@@ -233,7 +343,7 @@ def install_progress():
     except OSError:
         return p
     if "total" not in j or j.get("total_for") != f:
-        m = re.match(r"claude-(\d[\w.]*)-([a-z0-9]+-[a-z0-9]+)$", f)
+        m = re.match(r"claude-(\d[\w.]*)-([a-z0-9]+-[a-z0-9]+)(\.exe)?$", f)
         j["total_for"], j["total"] = f, None
         status, r = http("https://downloads.claude.ai/claude-code-releases/%s/manifest.json" % m.group(1), timeout=10)
         if status == 200 and isinstance(r, dict):
@@ -261,7 +371,10 @@ def _curl_home():
     installing, download from the release for 3 seconds over each and, if IPv4 is clearly faster, hand the installer a
     curl config that prefers it (`CURL_HOME`, read by curl itself). The installer stays as published: same script,
     same server, same checksum check. Returns the folder for CURL_HOME, or None to leave curl as it is."""
-    plat = "darwin-arm64" if os.uname().machine == "arm64" else "darwin-x64"
+    if SYSTEM != "mac":                         # Windows' installer downloads with PowerShell: CURL_HOME means nothing to it
+        return None
+    import platform
+    plat = "darwin-arm64" if platform.machine() == "arm64" else "darwin-x64"
     try:
         ver = subprocess.run(["curl", "-fsSL", "-m", "10", RELEASES + "/latest"], capture_output=True, **UTF8,
                              timeout=15).stdout.strip()
@@ -303,9 +416,8 @@ def _install():
             return
         if ch:
             env["CURL_HOME"] = ch
-        p = subprocess.Popen(["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **UTF8,
-                             start_new_session=True, env=env)
+        p = start_tree(install_cmd("claude"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, **UTF8, errors="replace", env=env)
         j["proc"] = p
         for line in p.stdout:
             j["out"] += line
@@ -341,11 +453,7 @@ def _stop_login():
         return
     p = CLAUDE_JOB.get("proc")
     if p and p.poll() is None:
-        import signal
-        try:
-            os.killpg(p.pid, signal.SIGTERM)
-        except OSError:
-            p.terminate()
+        kill_tree(p, hard=False)
     CLAUDE_JOB["proc"] = None
 
 
@@ -359,29 +467,36 @@ def claude_login():
     if not exe:
         return 400, {"error": "還沒安裝 Claude Code"}
     _stop_login()
-    p = subprocess.Popen([exe, "auth", "login", "--claudeai"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+    p = start_tree([exe, "auth", "login", "--claudeai"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
     CLAUDE_JOB.update({"kind": "login", "status": "waiting", "error": None, "started": time.time(), "proc": p})
     return 200, {"ok": True, "step": "login"}
 
 
 def claude_terminal():
     """The fallback when the browser didn't show the sign-in page: the same official command in a Terminal window
-    the user works in. The app writes a one-line .command file and opens it (an ordinary file open, so macOS
-    asks no permission to control Terminal); it never reads that window."""
+    the user works in. The app writes a one-line .command file (a .cmd file on Windows) and opens it (an ordinary
+    file open, so macOS asks no permission to control Terminal); it never reads that window."""
     exe = claude_bin()
     if not exe:
         return 400, {"error": "還沒安裝 Claude Code"}
     _stop_login()
-    path = os.path.join(APP, "Claude login.command")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("#!/bin/sh\necho '登入 Claude Code：瀏覽器會打開 Anthropic 的登入頁面。'\n"
-                "echo '在那裡登入並按 Authorize；如果瀏覽器沒有打開，照下面的說明複製網址。'\necho\n"
-                "%s auth login --claudeai\n" % shlex.quote(exe))
-    os.chmod(path, 0o700)
-    r = subprocess.run(["open", path], capture_output=True, text=True, timeout=30)
-    if r.returncode:
-        return 500, {"error": "打不開終端機：%s" % r.stderr.strip()[:200]}
+    say = ("登入 Claude Code：瀏覽器會打開 Anthropic 的登入頁面。",
+           "在那裡登入並按 Authorize；如果瀏覽器沒有打開，照下面的說明複製網址。")
+    if SYSTEM == "windows":                       # a .cmd file opens in a console window; chcp: its lines are UTF-8
+        path = os.path.join(APP, "Claude login.cmd")
+        with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+            # %% : a % in the path stays a %; pause: the window stays open, as Terminal's does
+            f.write('@echo off\nchcp 65001 >nul\necho %s\necho %s\necho.\n"%s" auth login --claudeai\npause\n'
+                    % (say + (exe.replace("%", "%%"),)))
+    else:
+        path = os.path.join(APP, "Claude login.command")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\necho '%s'\necho '%s'\necho\n%s auth login --claudeai\n" % (say + (shlex.quote(exe),)))
+        os.chmod(path, 0o700)
+    err = open_with_system(path)
+    if err:
+        return 500, {"error": "打不開終端機：%s" % err}
     CLAUDE_JOB.update({"kind": "login", "status": "waiting", "error": None, "started": time.time(), "proc": None,
                        "terminal": True})
     return 200, {"ok": True}
@@ -401,18 +516,11 @@ def claude_cancel():
     p = CLAUDE_JOB.get("proc")
     CLAUDE_JOB.update({"status": "idle", "proc": None})       # first, so the install thread doesn't report an error
     if p and p.poll() is None:
-        import signal
-        try:
-            os.killpg(p.pid, signal.SIGTERM)
-        except OSError:
-            p.terminate()
+        kill_tree(p, hard=False)
         try:
             p.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except OSError:
-                pass
+            kill_tree(p)
     return 200, {"ok": True}
 
 
@@ -488,7 +596,7 @@ def auth_url(retry=False):
 
 def gpt_start():
     url = auth_url()
-    subprocess.run(["open", url])               # the system browser, where the user is signed in to ChatGPT
+    open_with_system(url)                       # the system browser, where the user is signed in to ChatGPT
     return 200, {"ok": True}
 
 

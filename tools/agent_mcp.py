@@ -170,7 +170,8 @@ def t_read(a):
         end = min(end if b0.strip().isdigit() else pb, pb)
     keep, note, pointers = None, "", {}
     whole = WHOLE or a.get("whole") is True or str(a.get("whole")).lower() == "true"
-    if not rel.startswith("wiki/") and not whole and wiki.est_tokens("\n".join(lines)) > wiki.READ_WHOLE:
+    # Jev picks them only when it is connected (JEV_ON); else, as when it fails, the note as it is
+    if JEV_ON and not rel.startswith("wiki/") and not whole and wiki.est_tokens("\n".join(lines)) > wiki.READ_WHOLE:
         # a long note: its key passages, the paragraphs Jev rates as carrying ~80% of its key points, and headings
         try:
             keep, st = jev.key_lines(full, part=part)
@@ -179,7 +180,7 @@ def t_read(a):
                     "their main sentences stand in, marked ›; read those lines if you need one)\n"
                     % (round(st["coverage"] * 100), st["kept"], st["paragraphs"]))
             pointers = st.get("pointers") or {}
-        except Exception as e:                       # Jev off or failing: the note as it is
+        except (Exception, SystemExit) as e:         # Jev failing (it exits with no key): the note as it is
             note = "(Jev couldn't pick the key passages (%s): the lines as they are)\n" % str(e)[:120]
     if keep is None:
         out = "\n".join("%6d\t%s" % (i, lines[i - 1]) for i in range(start, end + 1))

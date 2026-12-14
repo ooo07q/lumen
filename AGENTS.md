@@ -48,10 +48,12 @@ the launcher test takes it, installs it silently into a temporary folder and uni
 
 The launcher test downloads Python into a fresh temporary data folder, so it needs the network.
 `python3 src-tauri/scripts/launcher_selftest.py` checks the launcher test itself against fake apps (no build, no
-network; macOS). `python3 src-tauri/scripts/pdf_utf8_test.py <uv>` checks that Chinese text comes through the tool
-pipes intact (Lumen converts a PDF named in Chinese; needs the network). CI (`.github/workflows/ci.yml`) runs the two
-checks, the self-test, the Mac and Windows builds, the launcher test on both, and the Chinese-text test on Windows, on
-pull requests and on `main`.
+network; macOS). `python3 src-tauri/scripts/procs_test.py` checks Lumen's child processes on this system: the tools
+process as 「AI 整理」 drives it (a hang prints where it waits), stopping a job's whole tree, and each system's open,
+show-in-folder and installer commands (no network, no AI). `python3 src-tauri/scripts/pdf_utf8_test.py <uv>` checks
+that Chinese text comes through the tool pipes intact (Lumen converts a PDF named in Chinese; needs the network). CI
+(`.github/workflows/ci.yml`) runs the two checks, the child-process test on both, the self-test, the Mac and Windows
+builds, the launcher test on both, and the Chinese-text test on Windows, on pull requests and on `main`.
 
 ## Interface text
 

@@ -2643,8 +2643,8 @@ def api_pdf_setup(body):
     def run():
         try:
             env = dict(os.environ, UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
-            r = subprocess.run(["/bin/sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"], env=env,
-                               capture_output=True, **connect.UTF8, timeout=600)
+            r = subprocess.run(connect.install_cmd("uv"), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                               **connect.UTF8, errors="replace", timeout=600)
             if not pdf_tool():
                 raise RuntimeError((r.stderr or r.stdout or "").strip()[-300:] or "安裝沒有完成")
             _PDFSETUP["status"] = "idle"
@@ -5331,7 +5331,8 @@ def activity(block):
 
 
 def kill_proc(p):
-    """Stop what a run has running: Claude Code or a tool server (with its whole process group), or an open response."""
+    """Stop what a run has running: Claude Code or a tool server with everything it started (connect.kill_tree), or
+    an open response."""
     if not p:
         return
     if not hasattr(p, "pid"):                      # ChatGPT: the open response; the loop stops itself
@@ -5341,14 +5342,7 @@ def kill_proc(p):
         except Exception:                          # noqa: BLE001 - already closed
             pass
         return
-    import signal
-    try:
-        os.killpg(p.pid, signal.SIGKILL)
-    except OSError:
-        try:
-            p.kill()
-        except OSError:
-            pass
+    connect.kill_tree(p)
 
 
 def ended(job, r=None):
@@ -5429,9 +5423,9 @@ def run_agent_phase(job, phase, message):
     refused = False
     try:
         env = dict(os.environ, MCP_TOOL_TIMEOUT="900000")
-        proc = subprocess.Popen(agent_cmd(job, phase), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
-                                start_new_session=True)   # its own process group: stopping it stops the tools too
+        proc = connect.start_tree(agent_cmd(job, phase), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                  env=env)        # stopping it stops the tools it started too
         job["proc"] = proc
         if job["stopped"]:                         # stopped in the moment it was starting
             kill_proc(proc)
@@ -5496,9 +5490,8 @@ class NotesTools:
     def __init__(self, env, job=None):
         import subprocess
         self.job = job
-        self.proc = subprocess.Popen([sys.executable, MCP_SCRIPT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env,
-                                     start_new_session=True)
+        self.proc = connect.start_tree([sys.executable, MCP_SCRIPT], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env)
         self.n = 0
         if job is not None:
             job.setdefault("helpers", []).append(self.proc)
@@ -5584,7 +5577,7 @@ def lean_context(job):
             pa, _, pb = pl.partition("-")
             span = range(int(pa) - 1, min(int(pb), len(lines)))
         total = wiki.est_tokens("\n".join(lines[i] for i in span))
-        if total <= wiki.READ_WHOLE or job.get("whole"):
+        if total <= wiki.READ_WHOLE or job.get("whole") or not job["jev"]:   # Jev not connected: never asked
             note, how = "\n".join("%d\t%s" % (i + 1, lines[i]) for i in span) if pl else "\n".join(lines), "whole"
         else:
             try:
@@ -5594,7 +5587,8 @@ def lean_context(job):
                 cov = "the paragraphs Jev rates as carrying %d%% of its key points (%d of %d paragraphs) and its " \
                       "headings; where substantive paragraphs are left out, their main sentences stand in, marked " \
                       "›" % (round(st["coverage"] * 100), st["kept"], st["paragraphs"])
-            except Exception:                     # noqa: BLE001 - Jev off or failing: the whole note (or part)
+            except (Exception, SystemExit):       # noqa: BLE001 - Jev failing: the whole note (or part). Jev exits
+                                                  # when it has no key (#25: the job's thread ended, planning forever)
                 keep, cov, pointers = set(span), "the whole text (Jev couldn't pick the key passages)", {}
             out, last = [], span.start - 1
             for k in sorted(keep):
@@ -6143,8 +6137,8 @@ def agent_plan(job):
             try:
                 msg += "\n\n" + lean_context(job)
                 job["steps"][-1]["ok"] = True
-            except Exception as e:                # noqa: BLE001 - say so and plan without it
-                msg += "\n\n(The app couldn't gather the material: %s)" % e
+            except (Exception, SystemExit) as e:  # noqa: BLE001 - say so and plan without it (a tool's sys.exit too:
+                msg += "\n\n(The app couldn't gather the material: %s)" % e   # it would end this thread silently)
                 job["steps"][-1]["ok"] = False
         agent_run(job, "plan", msg + "\n\nPhase: plan.")
     note_refusal(job)
@@ -6833,14 +6827,14 @@ def api_vault_forget(body):
 
 
 def api_reveal(body):
-    """Show a vault (or a file in it) in Finder."""
-    import subprocess
+    """Show a vault in Finder or File Explorer, or a file in it selected in its folder."""
     rel = body.get("path")
     target = VAULT if not rel else os.path.join(VAULT, safe_rel(rel) or "")
     if not target or not os.path.exists(target):
         return 400, {"error": "找不到"}
-    if sys.platform == "darwin":
-        subprocess.run(["open", "-R", target] if rel else ["open", target])
+    err = connect.open_with_system(target, reveal=bool(rel))
+    if err:                                       # as before: the page says nothing; the log has why
+        print("reveal %s: %s" % (target, err), file=sys.stderr)
     return 200, {"ok": True}
 
 

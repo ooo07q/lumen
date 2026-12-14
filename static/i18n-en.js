@@ -314,6 +314,7 @@ const LUMEN_EN = {
 "四": "Th",
 "圖片": "Images",
 "在 Finder 中顯示": "Show in Finder",
+"在檔案總管中顯示": "Show in File Explorer",
 "在新分頁打開": "Open in a new tab",
 "在這裡新增筆記": "New note here",
 "好": "OK",
