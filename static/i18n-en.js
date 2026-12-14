@@ -532,6 +532,8 @@ const LUMEN_EN = {
 "iCloud 雲碟": "iCloud Drive",
 "找不到這個資料夾，或它不在個人資料夾裡": "Folder not found, or not inside your home folder",
 "請選一個專門放筆記的資料夾，不要整個個人資料夾": "Pick a folder just for notes, not the whole home folder",
+"請選一個專門放筆記的資料夾，不要整個磁碟": "Pick a folder just for notes, not a whole drive",
+"本機": "This PC",
 "要選一個位置，並給資料夾一個名稱": "Pick a place and give the folder a name",
 "這個位置受保護，不能建立": "This place is protected; can't create here",
 "找不到": "Not found",

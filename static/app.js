@@ -2500,7 +2500,7 @@ applyLayout();
 (async function start() {
   try { await refreshTree(); } catch (e) { return; }       // no key or no vault: the start screen is showing
   $("#vault-name").textContent = S.tree.vault;
-  const where = S.tree.vault_path.replace(/^\/Users\/[^/]+/, "~");
+  const where = tilde(S.tree.vault_path, S.tree.home);
   $("#vault-where").textContent = S.tree.protected ? T("受保護・唯讀") : S.tree.read_only ? T("唯讀") : "";
   $("#vault-where").classList.toggle("prot", !!S.tree.protected);
   $("#brand").title = T("正在使用：") + where + (S.tree.protected ? "\n" + T("這個資料夾受保護：筆記、日記和知識庫都只能讀取，不能修改。") : "") + T("\n點擊切換資料夾");
@@ -2685,7 +2685,8 @@ async function showAgentDiff(id, path) {
 
 // ============================================================ vaults: start screen and switcher
 
-const tilde = p => String(p || "").replace(/^\/Users\/[^/]+/, "~");
+const tilde = (p, h = startState && startState.v && startState.v.home) => { const s = String(p || "");   // the home folder as ~ (C:/Users/me on Windows too)
+  return h && (s === h || s.startsWith(h + "/")) ? "~" + s.slice(h.length) : s.replace(/^\/Users\/[^/]+/, "~"); };
 let startState = null;
 
 async function showStart(mode) {
@@ -2726,11 +2727,14 @@ async function browse(path) {
   const create = startState.mode === "create";
   const pane = $("#start-pane");
   pane.innerHTML = '<div class="browser"><div class="places">' + b.places.map(p => '<button data-browse="' + esc(p.path) + '" class="' + (p.path === b.path ? "on" : "") + '">' + esc(p.name) + "</button>").join("") + "</div>" +
-    '<div class="crumbs">' + (b.parent ? '<button data-browse="' + esc(b.parent) + T('" title="上一層">←</button>') : "") + '<span>' + esc(tilde(b.path)) + "</span>" + (b.vault ? T('<span class="chip">Lumen 使用過的資料夾</span>') : "") + "</div>" +
+    '<div class="crumbs">' + (b.parent != null ? '<button data-browse="' + esc(b.parent) + T('" title="上一層">←</button>') : "") + '<span>' + (b.drives ? T("本機") : esc(tilde(b.path))) + "</span>"
+ + (b.vault ? T('<span class="chip">Lumen 使用過的資料夾</span>') : "") + "</div>" +
     '<div class="folders">' + (b.folders.length ? b.folders.map(f => '<button data-browse="' + esc(f.path) + '"><span>📁 ' + esc(f.sys ? TS(f.name) : f.name) + "</span>" + (f.vault ? T('<span class="chip">Lumen 使用過的資料夾</span>') : "") + "</button>").join("") : T('<p class="muted">沒有子資料夾</p>')) + "</div>" +
-    '<div class="browse-acts">' + (create
+    '<div class="browse-acts">' + (b.drives ? ""                  // Windows' list of drives: nothing to open or make here
+      : create
       ? T('<label>名稱 <input id="new-vault-name" class="dialog-input" placeholder="例如：讀書筆記"></label><button class="primary" data-s="do-create">在「') + esc(b.name) + T('」裡建立</button>')
-      : b.root ? T('<span class="muted small">選一個放筆記的資料夾，不能是整個個人資料夾</span>')
+      : b.root ? (b.drive ? T('<span class="muted small">選一個放筆記的資料夾，不能是整個磁碟</span>')   // the top of a Windows drive (the user, 2026-12-14)
+        : T('<span class="muted small">選一個放筆記的資料夾，不能是整個個人資料夾</span>'))
         : T('<button class="primary" data-s="do-open">打開「') + esc(b.name) + T("」</button>")) + "</div></div>" +
     '<p class="muted small">' + (create ? T("會建立一個新資料夾。")
       : T("打開既有的資料夾，不會改動裡面的檔案；AI 整理的頁面只寫在知識庫的資料夾。")) + "</p>";
@@ -2757,7 +2761,7 @@ $("#start").addEventListener("click", async e => {
     if (kb) { const n = $("#start").querySelectorAll("[data-forget]"), f = n[Math.min(i, n.length - 1)] || $("#start .vault-open:not([disabled])"); if (f) f.focus({ preventScroll: true }); }
     return;
   }
-  if (b.dataset.browse) return browse(b.dataset.browse);
+  if (b.dataset.browse != null) return browse(b.dataset.browse);
   const s = b.dataset.s;
   if (s === "close") { $("#start").hidden = true; return; }
   if (s === "open" || s === "create") { startState.mode = s; renderStart(); return browse(s === "create" ? startState.v.home + "/Documents" : startState.v.home); }

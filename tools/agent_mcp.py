@@ -42,7 +42,7 @@ PART = os.environ.get("LUMEN_AGENT_PART", "")
 
 def part_of(rel):
     """This run's part ("A-B") when `rel` is the note being organised a part at a time, else None."""
-    return PART if PART and NOTE and os.path.normpath(rel) == os.path.normpath(NOTE) else None
+    return PART if PART and NOTE and wiki.norm(rel) == wiki.norm(NOTE) else None
 MAX_OUT = 60000
 
 
@@ -87,7 +87,7 @@ def note_file(arg):
     vault = os.path.realpath(wiki.VAULT)
     if not full.startswith(vault + os.sep):
         raise ValueError("not a file in this vault: %s" % arg)
-    rel = os.path.relpath(full, vault)
+    rel = wiki.vrel(full, vault)
     if rel == wiki.JOURNAL_REL or wiki.private(rel):
         raise ValueError("off limits: the user keeps this note away from AI")
     if not rel.endswith(".md") or not os.path.isfile(full):
@@ -148,8 +148,8 @@ def t_read(a):
     arg = str(a.get("path") or "")
     full = os.path.realpath(arg if os.path.isabs(arg) else os.path.join(wiki.VAULT, arg))
     vault = os.path.realpath(wiki.VAULT)
-    rel = os.path.relpath(full, vault)
-    if rel.startswith("wiki" + os.sep) and rel.endswith(".md") and os.path.isfile(full):
+    rel = wiki.vrel(full, vault)
+    if rel.startswith("wiki/") and rel.endswith(".md") and os.path.isfile(full):
         _, rels = private_pages()
         if rel in rels:
             raise ValueError("this page is drawn from the journal: off limits")
@@ -170,7 +170,7 @@ def t_read(a):
         end = min(end if b0.strip().isdigit() else pb, pb)
     keep, note, pointers = None, "", {}
     whole = WHOLE or a.get("whole") is True or str(a.get("whole")).lower() == "true"
-    if not rel.startswith("wiki" + os.sep) and not whole and wiki.est_tokens("\n".join(lines)) > wiki.READ_WHOLE:
+    if not rel.startswith("wiki/") and not whole and wiki.est_tokens("\n".join(lines)) > wiki.READ_WHOLE:
         # a long note: its key passages, the paragraphs Jev rates as carrying ~80% of its key points, and headings
         try:
             keep, st = jev.key_lines(full, part=part)
@@ -202,7 +202,7 @@ def t_read(a):
                 gap.append(i)
         flush()
         out = note + "\n".join(rows)
-    if rel.startswith("wiki" + os.sep):              # index.md and others list journal-drawn pages: drop those lines
+    if rel.startswith("wiki/"):              # index.md and others list journal-drawn pages: drop those lines
         out = scrub(out)
     if end < len(lines):
         out += "\n… (%d lines in all; ask for lines='%d-…' to read on)" % (len(lines), end + 1)
@@ -218,12 +218,12 @@ def wiki_file(arg):
     root = os.path.join(vault, "wiki")
     if not full.startswith(root + os.sep) or not full.endswith(".md"):
         raise ValueError("only .md pages under wiki/ can be written: %s" % arg)
-    rel = os.path.relpath(full, vault)
+    rel = wiki.vrel(full, vault)
     bad = set(os.path.basename(full)[:-3]) & set(':*?"<>|#^[]\\')
     if bad:
         raise ValueError("a page title can't contain %s (links break): choose another title, e.g. ' — ' for '|'"
                          % " ".join(sorted(bad)))
-    if rel == os.path.join("wiki", "index.md"):
+    if rel == "wiki/index.md":
         raise ValueError("wiki/index.md is rebuilt by lint: don't write it")
     if os.path.exists(full):
         _, rels = private_pages()
