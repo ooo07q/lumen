@@ -222,7 +222,6 @@ for (const [z, e, j, k] of [
 ["正在讀取字幕…", "Reading the transcript…", "字幕を読んでいます…", "자막을 읽는 중…"],
 ["這個網頁已經儲存過：「{0}」。", "You saved this page before: “{0}”.", "このページは保存済みです：「{0}」。", "이미 저장한 페이지입니다: ‘{0}’."],
 ["打開「{0}」", "Open “{0}”", "「{0}」を開く", "‘{0}’ 열기"],
-["還是再儲存一次", "Save it again", "もう一度保存", "다시 저장"],
 ["改成貼上文字", "Paste the text instead", "本文を貼る", "본문 붙여넣기"],
 ["在瀏覽器打開這個網頁，全選、複製，貼到輸入框；網址會記在筆記裡。", "Open the page in your browser, select all, copy and paste it into the box; the link stays in the note.", "ブラウザでページを開き、全選択してコピーし、入力欄に貼ってください。URL はノートに残ります。", "브라우저에서 페이지를 열어 전체 선택, 복사한 뒤 입력란에 붙여넣으세요. 링크는 노트에 남습니다."],
 ["確認標題就儲存成一篇筆記。", "Check the title and it’s saved as a note.", "タイトルを確かめれば、ノートとして保存します。", "제목을 확인하면 노트로 저장합니다."],

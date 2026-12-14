@@ -201,7 +201,7 @@
     endWork(w);
     if (u) u.disabled = false;
     if (r.stopped) return hide();
-    if (r.dup) { hide(); openNote(r.dup, { newTab: true }); return toast(KL("這個網頁已經儲存過：「{0}」。", r.title), { label: T("還是再儲存一次"), fn: () => clip(url, from, true) }); }   // saved before: that note opens (2026-12-09, the user); saving again stays one press away
+    if (r.dup) { hide(); openNote(r.dup, { newTab: true }); return toast(KL("這個網頁已經儲存過：「{0}」。", r.title), { label: T("再儲存一次"), fn: () => clip(url, from, true) }); }   // saved before: that note opens (2026-12-09, the user); saving again stays one press away
     if (r.problem) return problem(r.problem, r, url, from);
     if (r.pdf) { hide(); await refreshTree().catch(() => {}); openNote(r.file, { newTab: true }); return toast(KL("PDF 儲存進附件「{0}」，Lumen 會把它轉成筆記。", r.title)); }
     if (r.video) return video(r);
@@ -209,7 +209,7 @@
   }
   // a video note. YouTube's own data says whether the video has a transcript (r.captions). If it has one, the desktop
   // app reads it in a hidden window (main.rs read_transcript) and it goes under 字幕; when that fails, why goes into the
-  // error record, and the person can have it read again or paste it, as in a browser. Then Claude writes the 說明 from it.
+  // error record and the person can paste it, as in a browser. Then Claude writes the 說明 from it.
   async function video(r) {
     const noAI = r.ai ? "" : " " + T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。");
     const quietly = () => summary(Object.assign({}, r, { quiet: true }));   // the toast before it stays on screen
@@ -218,9 +218,6 @@
     const ask = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
     if (!ask) { await done(r); toast(KL("已儲存成筆記「{0}」。", r.title) + " " + T("瀏覽器版不會自動讀字幕，可以自己貼上。") + noAI, paste); return quietly(); }
     await done(r, KL("已儲存成筆記「{0}」，正在讀取字幕…", r.title));
-    return readTranscript(r, ask, noAI, paste);
-  }
-  async function readTranscript(r, ask, noAI, paste) {
     let x;
     try { x = JSON.parse(await ask("read_transcript", { vid: r.vid, hl: LANG2() === "zh" ? "zh-TW" : LANG2(), length: r.length || 0 })); }
     catch (e) { x = { error: "app" }; }
@@ -234,9 +231,8 @@
     }
     const why = (x && x.error) || "app";
     if (why !== "app") api("/api/clip/unread", { reason: why }).catch(() => {});   // (no window at all: nothing to look into)
-    const again = { label: T("再儲存一次"), fn: () => { toast(T("正在讀取字幕…")); readTranscript(r, ask, noAI, paste); } };
-    toast(T("Lumen 無法讀取字幕。") + noAI, [again, paste]);
-    return summary(Object.assign({}, r, { quiet: true }));
+    toast(T("Lumen 無法讀取字幕。") + noAI, paste);
+    return quietly();
   }
 
   // ---------- files: an image becomes a note showing it (the image goes to the attachments), a saved page a note
