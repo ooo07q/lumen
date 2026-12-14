@@ -5577,7 +5577,7 @@ def lean_context(job):
             pa, _, pb = pl.partition("-")
             span = range(int(pa) - 1, min(int(pb), len(lines)))
         total = wiki.est_tokens("\n".join(lines[i] for i in span))
-        if total <= wiki.READ_WHOLE or job.get("whole"):
+        if total <= wiki.READ_WHOLE or job.get("whole") or not job["jev"]:   # Jev not connected: never asked
             note, how = "\n".join("%d\t%s" % (i + 1, lines[i]) for i in span) if pl else "\n".join(lines), "whole"
         else:
             try:
@@ -5587,8 +5587,8 @@ def lean_context(job):
                 cov = "the paragraphs Jev rates as carrying %d%% of its key points (%d of %d paragraphs) and its " \
                       "headings; where substantive paragraphs are left out, their main sentences stand in, marked " \
                       "›" % (round(st["coverage"] * 100), st["kept"], st["paragraphs"])
-            except (Exception, SystemExit):       # noqa: BLE001 - Jev off or failing: the whole note (or part). Jev
-                                                  # exits when it has no key (#25: the job's thread ended, planning forever)
+            except (Exception, SystemExit):       # noqa: BLE001 - Jev failing: the whole note (or part). Jev exits
+                                                  # when it has no key (#25: the job's thread ended, planning forever)
                 keep, cov, pointers = set(span), "the whole text (Jev couldn't pick the key passages)", {}
             out, last = [], span.start - 1
             for k in sorted(keep):

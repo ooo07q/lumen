@@ -149,15 +149,19 @@ try:
     out, err = within("search", lambda: t.call("search", {"query": "習慣 提示 獎賞", "n": 10}))
     if err or "習慣迴路" not in out:
         fail("search: %r" % out[:300])
+    # Jev not connected: read gives the note as it is, Jev never asked (it was, whenever a key file existed)
+    out, err = within("read, Jev not connected", lambda: t.call("read", {"path": NOTE}))
+    if err or "Jev" in out or "改變習慣" not in out:
+        fail("read with Jev not connected: %r" % out[:300])
 finally:
     t.close()
 
 # ---------------------------------------------------------------- 2. lean_context: two tools processes at once (#25)
-# with no Jev key on this computer (the Windows runner had none): Jev's sys.exit ended the job's thread, which stayed
-# in planning; now the note goes whole
+# Jev not connected: the note goes whole and Jev is never asked (with no key it exited, which ended the job's thread:
+# planning forever on the Windows runner). Its key file is moved out of reach, so a call would fail the test.
 server.jev.KEY_FILE = os.path.join(TMP, "no-jev-key")
 ctx = within("lean_context (outline and search at the same time)", lambda: server.lean_context(job()))
-for want in ("# The outline for the note", "# The note `%s`" % NOTE, "Jev couldn't pick the key passages",
+for want in ("# The outline for the note", "# The note `%s` (~" % NOTE, " tokens; whole)", "改變習慣",
              "wiki/concepts/習慣迴路.md"):
     if want not in ctx:
         fail("lean_context lacks %r:\n%s" % (want, ctx[:1500]))
