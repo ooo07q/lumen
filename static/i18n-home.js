@@ -393,6 +393,6 @@ for (const [z, e, j, k] of [
 ["關閉 Lumen？", "Close Lumen?", "Lumen を閉じますか？", "Lumen을 닫을까요?"],
 ["<p>AI 還在處理，關閉後會停止。</p>", "<p>The AI is still working and will stop if you close Lumen.</p>", "<p>AI がまだ処理中で、閉じると止まります。</p>", "<p>AI가 아직 작업 중이라 닫으면 멈춰요.</p>"],
 ["<p>有筆記還沒儲存，關閉會放棄這些修改。</p>", "<p>Some notes aren't saved yet, and closing discards those changes.</p>", "<p>まだ保存していないノートがあり、閉じるとその変更は失われます。</p>", "<p>아직 저장하지 않은 노트가 있어서 닫으면 그 수정 내용이 사라져요.</p>"],
-["「{0}」已存到「下載」資料夾。", "Saved “{0}” to your Downloads folder.", "「{0}」を「ダウンロード」フォルダに保存しました。", "‘{0}’을(를) ‘다운로드’ 폴더에 저장했어요."],
-["檔案沒有存好，請再下載一次。", "The file wasn't saved, so please download it again.", "ファイルを保存できなかったので、もう一度ダウンロードしてください。", "파일을 저장하지 못했으니 다시 내려받아 주세요."],
+["「{0}」已儲存到「下載」資料夾。", "Saved “{0}” to your Downloads folder.", "「{0}」を「ダウンロード」フォルダに保存しました。", "‘{0}’을(를) ‘다운로드’ 폴더에 저장했어요."],
+["檔案沒有儲存成功，請再下載一次。", "The file wasn't saved, so please download it again.", "ファイルを保存できなかったので、もう一度ダウンロードしてください。", "파일을 저장하지 못했으니 다시 내려받아 주세요."],
 ]) { if (LUMEN_EN[z] === undefined) LUMEN_EN[z] = e; if (LUMEN_JA[z] === undefined) LUMEN_JA[z] = j; if (LUMEN_KO[z] === undefined) LUMEN_KO[z] = k; }

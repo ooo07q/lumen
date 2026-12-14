@@ -1712,7 +1712,7 @@ window.lumenBeforeQuit = function () {
 };
 // the desktop app saved a download (exports, 下載): where it went
 window.lumenSaved = function (name, ok) {
-  toast(ok ? KL("「{0}」已存到「下載」資料夾。", name) : T("檔案沒有存好，請再下載一次。"));
+  toast(ok ? KL("「{0}」已儲存到「下載」資料夾。", name) : T("檔案沒有儲存成功，請再下載一次。"));
 };
 
 // ---------- attachments: drop or paste files into a note

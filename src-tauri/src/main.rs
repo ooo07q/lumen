@@ -51,7 +51,7 @@ fn quit(app: &AppHandle) {
 
 /// The window's close button, ⌘W and ⌘Q: the page's lumenBeforeQuit() says "quit" when nothing would be lost, or
 /// "ask" when it asks the user itself (it then opens QUIT_PATH to go on). The loading page, or a page that doesn't
-/// answer within 3 seconds, quits at once: a page that hangs can't save anything anyway.
+/// answer within 5 seconds, quits at once: a page that hangs can't save anything anyway.
 fn before_quit(app: &AppHandle) {
     let Some(win) = app.get_webview_window("main") else { return quit(app) };
     let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
@@ -67,7 +67,7 @@ fn before_quit(app: &AppHandle) {
     }
     let a = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
+        std::thread::sleep(Duration::from_secs(5));
         if ANSWERED.load(Ordering::SeqCst) < n {
             quit(&a);
         }
