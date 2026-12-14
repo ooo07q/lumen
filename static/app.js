@@ -43,11 +43,11 @@ async function api(path, body) {
 }
 
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, action) {   // action: {label, fn}, or a list of them (buttons side by side)
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  if (action) {
-    const b = document.createElement("button"); b.textContent = action.label;
-    b.onclick = () => { t.hidden = true; action.fn(); };
+  for (const a of [].concat(action || [])) {
+    const b = document.createElement("button"); b.textContent = a.label;
+    b.onclick = () => { t.hidden = true; a.fn(); };
     t.append(" ", b);
   }
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), action ? 8000 : 3500);
@@ -1714,6 +1714,17 @@ window.lumenBeforeQuit = function () {
 window.lumenSaved = function (name, ok) {
   toast(ok ? KL("「{0}」已儲存到「下載」資料夾。", name) : T("檔案沒有儲存成功，請再下載一次。"));
 };
+// The desktop app's own words follow Lumen's language: 結束 Lumen (Quit Lumen in a Mac's app menu, the taskbar button's
+// menu on Windows). On Windows the page gives the keys a Mac's menu gives: Ctrl+Q quits as ⌘Q does (asking first, as
+// above), and Ctrl+W with no tab open puts Lumen away as the close button does (minimized to its taskbar button).
+const SHELL = window.__TAURI_INTERNALS__;
+if (SHELL) SHELL.invoke("set_labels", { quit: T("結束 Lumen") }).catch(() => {});
+document.addEventListener("keydown", e => {
+  if (!SHELL || KEY_MAC || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "q") { e.preventDefault(); if (lumenBeforeQuit() === "quit") { QUIT.going = true; QUIT.go(); } }
+  else if (k === "w" && !tab()) { e.preventDefault(); SHELL.invoke("close_window").catch(() => {}); }
+});
 
 // ---------- attachments: drop or paste files into a note
 

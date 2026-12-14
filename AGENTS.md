@@ -34,10 +34,19 @@ UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills
 
 `src-tauri/` is a Tauri shell around the same `server.py`: it starts the server with Python from its bundled uv
 (downloaded into the app data folder on first launch), on a port saved there, and stops the whole process tree when
-the window closes. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
+Lumen quits. The close button (and ⌘W / Ctrl+W with no tab open) only puts Lumen away, which goes on running: on a
+Mac it hides the window (the Dock icon shows it again), on Windows it minimizes it to its taskbar button. ⌘Q / Ctrl+Q,
+Quit in the app menu or the Dock, and 結束 Lumen in the taskbar button's menu (`Lumen.exe --quit`, passed to the Lumen
+already open by the single-instance plugin) quit, each asking first when AI work runs or a note is unsaved (on a Mac
+the Dock's Quit, logging out and shutting down too: main.rs mac_quit); while only the loading page shows, closing quits. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
 work is running (`/api/busy`) or a note can't be saved; links to other sites open in the default browser and downloads
-go to the Downloads folder. `python3 server.py` stays the developer path. Build and test on a Mac (Rust from rustup,
-`cargo install tauri-cli --version "^2"`):
+go to the Downloads folder. For a saved YouTube video, the page asks the shell (`read_transcript`, the one command its
+page may call) to read the transcript panel in a hidden window with `src-tauri/youtube.js`; in a
+browser, or when that fails, the person pastes the transcript.
+`python3 src-tauri/scripts/youtube_test.py <app>` reads real videos in the packaged app's hidden window (needs the
+network): run it before a release, and when every video asks for a pasted transcript (nobutton or norows means YouTube
+changed its page). Exit 2 means YouTube refused the machine, which proves nothing either way. `python3 server.py` stays the developer path. Build and
+test on a Mac (Rust from rustup, `cargo install tauri-cli --version "^2"`):
 
 ```
 cd src-tauri && cargo tauri build
@@ -54,7 +63,8 @@ network; macOS). `python3 src-tauri/scripts/procs_test.py` checks Lumen's child 
 process as 「AI 整理」 drives it (a hang prints where it waits), stopping a job's whole tree, and each system's open,
 show-in-folder and installer commands (no network, no AI). `python3 src-tauri/scripts/pdf_utf8_test.py <uv>` checks
 that Chinese text comes through the tool pipes intact (Lumen converts a PDF named in Chinese; needs the network). CI
-(`.github/workflows/ci.yml`) runs the two checks, the child-process test on both, the self-test, the Mac and Windows
+(`.github/workflows/ci.yml`) runs the two checks, the child-process test and `transcript_test.py` (a video's transcript
+into its note, over HTTP) on both, the self-test, the Mac and Windows
 builds, the launcher test on both, and the Chinese-text test on Windows, on pull requests and on `main`.
 
 ## Interface text

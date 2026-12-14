@@ -1,7 +1,7 @@
 // 加入網頁或檔案 (2026-12-08). Things from outside become raw notes that can then be organised into Lumen:
 // - a web address, from the ＋ in 資料夾 or typed in the search box (Enter): the server reads the page (clip.py) and saves a
 //   note; a page saved before opens instead, a page with too little text asks for the text; a YouTube video keeps its title,
-//   description and transcript. The page itself is not kept.
+//   description and transcript (read by the desktop app in a hidden window, else pasted). The page itself is not kept.
 // - files dropped anywhere on the window (an open note you can edit still takes them as attachments, as before), or chosen;
 // - plain text or an image pasted where nothing takes it;
 // - in 還沒整理, ticks to organise several notes one after another.
@@ -161,7 +161,7 @@
     const say = m => { if (!r.quiet) toast(m); };   // quiet: the toast offering 貼上字幕 stays on screen
     if (!r.ai) return say(T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。"));
     say(T("正在寫影片摘要…"));
-    try { const x = await api("/api/clip/summary", { path: r.path, lang: LANG2() }); if (x.off) return say(T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。")); if (x.description) { reopen(r.path); say(T("影片摘要寫好了，在「說明」。")); } }
+    try { const x = await api("/api/clip/summary", { path: r.path, lang: LANG2() }); if (x.off) return say(T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。")); if (x.description) { reopen(r.path); say(T("影片摘要已完成。")); } }
     catch (e) { toast(e.message); }
   }
   // no transcript came with the video: the person can copy it from YouTube's own transcript panel and paste it here
@@ -192,7 +192,7 @@
     url = full(url);
     if (!pop) show(from);
     if (!pop.querySelector(".as-msg")) pop.innerHTML = "";
-    const job = newJob(), w = wait(isYT(url) ? T("正在讀取影片的標題、說明和字幕…") : T("正在把網頁轉成筆記，網頁越大越久。"), job); enter(pop, from);
+    const job = newJob(), w = wait(isYT(url) ? T("正在讀取影片的標題和說明…") : T("正在把網頁轉成筆記，網頁越大越久。"), job); enter(pop, from);
     const u = pop.querySelector(".as-url"); if (u) u.disabled = true;
     let r;
     try { r = await slowApi("/api/clip", { url, again: !!again, anyway: !!anyway, lang: LANG2(), job }, n => bigAsk(w, n)); }
@@ -201,17 +201,43 @@
     endWork(w);
     if (u) u.disabled = false;
     if (r.stopped) return hide();
-    if (r.dup) { hide(); openNote(r.dup, { newTab: true }); return toast(KL("這個網頁已經儲存過：「{0}」。", r.title), { label: T("還是再儲存一次"), fn: () => clip(url, from, true) }); }   // saved before: that note opens (2026-12-09, the user); saving again stays one press away
+    if (r.dup) { hide(); openNote(r.dup, { newTab: true }); return toast(KL("這個網頁已經儲存過：「{0}」。", r.title), { label: T("再儲存一次"), fn: () => clip(url, from, true) }); }   // saved before: that note opens (2026-12-09, the user); saving again stays one press away
     if (r.problem) return problem(r.problem, r, url, from);
     if (r.pdf) { hide(); await refreshTree().catch(() => {}); openNote(r.file, { newTab: true }); return toast(KL("PDF 儲存進附件「{0}」，Lumen 會把它轉成筆記。", r.title)); }
-    if (r.video && !r.transcript) {
-      const say = KL("已儲存成筆記「{0}」。", r.title) + " " + T("這部影片拿不到字幕，只儲存了標題和說明。") + (r.ai ? "" : " " + T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。"));
-      await done(r, say);
-      toast(say, { label: T("貼上字幕"), fn: () => pasteTranscript(r) });
-      return summary(Object.assign({}, r, { quiet: true }));
-    }
+    if (r.video) return video(r);
     await done(r, r.image ? KL("圖片儲存成筆記「{0}」，圖片放在附件。", r.title) : "");
-    if (r.video) summary(r);
+  }
+  // a video note. YouTube's own data says whether the video has a transcript (r.captions). If it has one, the desktop
+  // app reads it in a hidden window (main.rs read_transcript) and it goes under 字幕; when that fails, why goes into the
+  // error record, and the person can have it read again or paste it. In a browser (python3 server.py, for developers)
+  // there is no hidden window: pasting is the way. Then Claude writes the 說明 from it.
+  async function video(r) {
+    const noAI = r.ai ? "" : " " + T("還沒有連接 AI，說明欄先放 YouTube 上原本的影片介紹。");
+    const quietly = () => summary(Object.assign({}, r, { quiet: true }));   // the toast before it stays on screen
+    const paste = { label: T("貼上字幕"), fn: () => pasteTranscript(r) };
+    if (!r.captions) { await done(r, KL("已儲存成筆記「{0}」，這部影片沒有字幕。", r.title) + noAI); return quietly(); }
+    const ask = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+    if (!ask) { await done(r); toast(KL("已儲存成筆記「{0}」。", r.title) + noAI, paste); return quietly(); }
+    await done(r, KL("已儲存成筆記「{0}」，正在讀取字幕…", r.title));
+    return readTranscript(r, ask, noAI, paste);
+  }
+  async function readTranscript(r, ask, noAI, paste) {
+    let x;
+    try { x = JSON.parse(await ask("read_transcript", { vid: r.vid, hl: LANG2() === "zh" ? "zh-TW" : LANG2(), length: r.length || 0 })); }
+    catch (e) { x = { error: "app" }; }
+    if (x && Array.isArray(x.lines) && x.lines.length) {
+      try {
+        const t = S.tabs.find(t => t.kind === "note" && t.path === r.path);
+        if (t && t.dirty) await saveTab(t, true);    // what the person typed meanwhile is saved first; the transcript goes after it
+        await api("/api/clip/transcript", { path: r.path, lines: x.lines, lang: LANG2() });
+        reopen(r.path); toast(T("字幕讀取完成") + (noAI ? "。" + noAI : "")); return r.ai && summary(r);
+      } catch (e) { x = { error: "save" }; }
+    }
+    const why = (x && x.error) || "app";
+    if (why !== "app") api("/api/clip/unread", { reason: why }).catch(() => {});   // (no window at all: nothing to look into)
+    const again = { label: T("再讀取一次"), fn: () => { toast(T("正在讀取字幕…")); readTranscript(r, ask, noAI, paste); } };
+    toast(T("Lumen 無法讀取字幕。") + noAI, [again, paste]);
+    return summary(Object.assign({}, r, { quiet: true }));
   }
 
   // ---------- files: an image becomes a note showing it (the image goes to the attachments), a saved page a note

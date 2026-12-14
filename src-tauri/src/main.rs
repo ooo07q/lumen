@@ -1,16 +1,21 @@
 //! Lumen's desktop shell: one window that shows the page server.py serves. The shell starts and stops the server
 //! and does what a browser would around the page: asks it before quitting, lets drops through, opens links to other
-//! sites in the default browser and saves downloads.
+//! sites in the default browser and saves downloads. For a YouTube video saved as a note, it reads the video's
+//! transcript in a hidden window (read_transcript).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+#[cfg(windows)]
+mod jumplist;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
+use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 /// The page opens this (static/app.js, QUIT.go) when the user still wants to quit after it asked.
@@ -41,37 +46,171 @@ impl Line {
 }
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
+static SERVING: AtomicBool = AtomicBool::new(false); // the window shows the server's page (not the loading page)
 static ASKED: AtomicU64 = AtomicU64::new(0); // the latest request to quit
 static ANSWERED: AtomicU64 = AtomicU64::new(0); // the latest one the page answered
+static LOG: std::sync::OnceLock<Arc<server::Server>> = std::sync::OnceLock::new(); // desktop.log, for note()
+
+/// A line in desktop.log (what the shell did, for a test or a bug report).
+fn note(line: &str) {
+    if let Some(s) = LOG.get() {
+        s.note(line);
+    }
+}
 
 fn quit(app: &AppHandle) {
+    note("shell: quit");
     QUITTING.store(true, Ordering::SeqCst);
     app.exit(0);
 }
 
-/// The window's close button, ⌘W and ⌘Q: the page's lumenBeforeQuit() says "quit" when nothing would be lost, or
-/// "ask" when it asks the user itself (it then opens QUIT_PATH to go on). The loading page, or a page that doesn't
-/// answer within 5 seconds, quits at once: a page that hangs can't save anything anyway.
+/// ⌘Q and Quit Lumen (and on Windows 結束 Lumen in the taskbar menu, Ctrl+Q): asks the page first (ask_page), then
+/// quits, or shows the window when the page asks the user itself.
 fn before_quit(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else { return quit(app) };
+    ask_page(app, quit, show_main);
+}
+
+/// The page's lumenBeforeQuit() says "quit" when nothing would be lost, or "ask" when it asks the user itself (it then
+/// opens QUIT_PATH to go on). The loading page, or a page that doesn't answer within 5 seconds, counts as "quit": a page
+/// that hangs can't save anything anyway. `go` runs on "quit", `wait` on "ask"; either may run on another thread.
+fn ask_page(app: &AppHandle, go: fn(&AppHandle), wait: fn(&AppHandle)) {
+    let Some(win) = app.get_webview_window("main") else { return go(app) };
     let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+    note(&format!("shell: asks the page before quitting ({n})"));
     let js = r#"(function () { try { return typeof lumenBeforeQuit === "function" ? lumenBeforeQuit() : "quit"; } catch (e) { return "quit"; } })()"#;
     let a = app.clone();
     if win.eval_with_callback(js, move |r| {
-        ANSWERED.fetch_max(n, Ordering::SeqCst);
+        if ANSWERED.fetch_max(n, Ordering::SeqCst) >= n {
+            return; // (already given up on)
+        }
+        note(&format!("shell: the page answers {} ({n})", r.trim()));
         if r.trim() != "\"ask\"" {
-            quit(&a);
+            go(&a);
+        } else {
+            wait(&a);
         }
     }).is_err() {
-        return quit(app);
+        note("shell: the page can't be asked; quitting");
+        return go(app);
     }
     let a = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
-        if ANSWERED.load(Ordering::SeqCst) < n {
-            quit(&a);
+        if ANSWERED.fetch_max(n, Ordering::SeqCst) < n {
+            note(&format!("shell: no answer from the page in 5 s; quitting ({n})"));
+            go(&a);
         }
     });
+}
+
+/// On a Mac, Quit in the Dock's menu, logging out and shutting down end an app through the system, not through
+/// Lumen's menu: tao (Tauri's window layer) has no hook for it, so Lumen adds applicationShouldTerminate: to tao's app
+/// delegate. It answers "later", asks the page (ask_page) and then tells the system: go on when nothing would be lost,
+/// stop when the page asks the user (logging out stops too, as with any Mac app holding unsaved work).
+#[cfg(target_os = "macos")]
+mod mac_quit {
+    use super::*;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    use objc2::{msg_send, sel};
+    use std::sync::OnceLock;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    static WAITING: AtomicBool = AtomicBool::new(false); // the system waits for Lumen's answer
+
+    const NOW: usize = 1; // NSTerminateNow
+    const LATER: usize = 2; // NSTerminateLater
+
+    extern "C-unwind" fn should_terminate(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+        let Some(app) = APP.get() else { return NOW };
+        if QUITTING.load(Ordering::SeqCst) || !SERVING.load(Ordering::SeqCst) {
+            return NOW; // quitting already, or only the loading page shows: nothing to lose
+        }
+        if WAITING.swap(true, Ordering::SeqCst) {
+            return LATER; // (asked twice: the first answer counts)
+        }
+        ask_page(app, |a| reply(a, true), |a| {
+            reply(a, false);
+            show_main(a);
+        });
+        LATER
+    }
+
+    fn reply(app: &AppHandle, go_on: bool) {
+        let _ = app.run_on_main_thread(move || {
+            if !WAITING.swap(false, Ordering::SeqCst) {
+                return;
+            }
+            if go_on {
+                QUITTING.store(true, Ordering::SeqCst);
+            }
+            unsafe {
+                let ns_app: *mut AnyObject = msg_send![objc2::class!(NSApplication), sharedApplication];
+                let _: () = msg_send![ns_app, replyToApplicationShouldTerminate: Bool::new(go_on)];
+            }
+        });
+    }
+
+    pub fn install(app: &AppHandle) {
+        let _ = APP.set(app.clone());
+        let Some(cls) = AnyClass::get(c"TaoAppDelegateParent") else {
+            return eprintln!("Lumen: no app delegate, the Dock's Quit won't ask first");
+        };
+        unsafe {
+            let imp: Imp = std::mem::transmute(should_terminate as extern "C-unwind" fn(_, _, _) -> usize);
+            // returns NSApplicationTerminateReply (an unsigned long) and takes the application
+            let ok = objc2::ffi::class_addMethod(cls as *const AnyClass as *mut AnyClass,
+                                                 sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
+            if !ok.as_bool() {
+                eprintln!("Lumen: the app delegate already answers applicationShouldTerminate:");
+            }
+        }
+    }
+}
+
+/// The main window, shown and in front (the Dock icon, or a question before quitting while it was hidden).
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct QuitItem(tauri::menu::MenuItem<tauri::Wry>);
+
+/// The page (static/app.js) gives the shell's own words in Lumen's language: `quit` names Quit Lumen in the app menu
+/// on a Mac, and 結束 Lumen in the taskbar button's menu on Windows.
+#[tauri::command]
+fn set_labels(app: AppHandle, quit: String) {
+    let quit: String = quit.chars().filter(|c| !c.is_control()).take(40).collect();
+    #[cfg(target_os = "macos")]
+    if let Some(q) = app.try_state::<QuitItem>() {
+        let _ = q.0.set_text(&quit);
+    }
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        let _ = &app;
+        if let Err(e) = jumplist::set(&quit) {
+            eprintln!("Lumen: no 結束 Lumen in the taskbar menu: {e}");
+        }
+    });
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, quit);
+}
+
+/// What the window's close button does: on a Mac it hides Lumen (the Dock icon shows it again), on Windows it
+/// minimizes Lumen to its taskbar button; Lumen goes on running (the server, AI work) until it quits (the user,
+/// 2026-12-15). The page asks for it on Ctrl+W with no tab open on Windows (a Mac's menu does it for ⌘W).
+#[tauri::command]
+fn close_window(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if cfg!(target_os = "macos") {
+            let _ = w.hide();
+        } else {
+            let _ = w.minimize();
+        }
+    }
 }
 
 /// ⌘Q asks the page first too: the default menu's Quit item would end Lumen at once.
@@ -83,7 +222,9 @@ fn own_quit_item(app: &tauri::App) -> tauri::Result<()> {
         if let Some(MenuItemKind::Predefined(q)) = first.items()?.last() {
             if q.text()?.starts_with("Quit") {
                 first.remove(q)?;
-                first.append(&MenuItem::with_id(app, "quit", "Quit Lumen", true, Some("CmdOrCtrl+Q"))?)?;
+                let item = MenuItem::with_id(app, "quit", "Quit Lumen", true, Some("CmdOrCtrl+Q"))?;
+                first.append(&item)?;
+                app.manage(QuitItem(item)); // its words follow Lumen's language (set_labels)
             }
         }
     }
@@ -116,6 +257,88 @@ fn open_in_browser(url: &Url) {
     }
 }
 
+static READERS: AtomicU64 = AtomicU64::new(0);
+
+/// The page (static/addsrc.js video) asks for a YouTube video's transcript: a hidden window opens the video,
+/// youtube.js presses 「顯示轉錄稿」 there and reads the panel, and the window is closed. `length` is the video's seconds
+/// (from YouTube's data, clip.py youtube): youtube.js keeps reading until the lines reach it. Answers youtube.js's
+/// JSON, {"lines": [[seconds, text], ...]} or {"error": why}.
+#[tauri::command]
+async fn read_transcript(app: AppHandle, vid: String, hl: String, length: u32) -> Result<String, String> {
+    if vid.len() != 11 || !vid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("not a video".into());
+    }
+    let hl: String = hl.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(10).collect();
+    let url: Url = format!("https://www.youtube.com/watch?v={vid}&hl={hl}").parse().map_err(|e| format!("{e}"))?;
+    let label = format!("youtube-{}", READERS.fetch_add(1, Ordering::SeqCst));
+    let win = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
+        .title("Lumen")
+        .inner_size(560.0, 400.0)
+        .visible(false) // the person only sees the transcript arrive in the note (the user, 2026-12-15)
+        .focused(false)
+        .skip_taskbar(true)
+        .initialization_script(format!("window.__lumenLength = {length};\n{}", include_str!("../youtube.js")))
+        // YouTube and Google's sign-in and consent pages only; links and pop-ups go nowhere
+        .on_navigation(|u| {
+            let h = u.host_str().unwrap_or("");
+            u.scheme() == "https" && [".youtube.com", ".google.com"].iter().any(|d| h.ends_with(d) || h == &d[1..])
+        })
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()
+        .map_err(|e| format!("{e}"))?;
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let end = std::time::Instant::now() + Duration::from_secs(50); // youtube.js gives up after 40 s
+        let answer = loop {
+            if a.get_webview_window(&label).is_none() {
+                break Err("closed".to_string());
+            }
+            if std::time::Instant::now() > end {
+                break Ok(r#"{"error":"timeout"}"#.to_string());
+            }
+            let (tx, rx) = mpsc::channel();
+            let asked = win.eval_with_callback("window.__lumenTranscript || null", move |r| {
+                let _ = tx.send(r);
+            });
+            if asked.is_ok() {
+                if let Ok(r) = rx.recv_timeout(Duration::from_secs(2)) {
+                    if r.trim_start().starts_with('{') {
+                        break Ok(r);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        };
+        let _ = win.destroy();
+        answer
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+}
+
+/// LUMEN_READ_TRANSCRIPT="<video id>:<seconds>,...": the app only reads those transcripts the way the page asks for
+/// them (no server, no main window), writes the answers to transcript_test.json in the app data folder and quits
+/// (src-tauri/scripts/youtube_test.py).
+static TESTING: AtomicBool = AtomicBool::new(false);
+
+fn read_for_test(app: AppHandle, list: String, data: PathBuf) {
+    TESTING.store(true, Ordering::SeqCst); // no window between two videos must not end the app
+    tauri::async_runtime::spawn(async move {
+        let mut out = Vec::new();
+        for item in list.split(',').filter(|i| !i.is_empty()) {
+            let (vid, length) = item.split_once(':').unwrap_or((item, "0"));
+            let answer = match read_transcript(app.clone(), vid.to_string(), "en".into(), length.parse().unwrap_or(0)).await {
+                Ok(json) => json,
+                Err(e) => format!("{{\"error\":\"app\",\"why\":{e:?}}}"),
+            };
+            out.push(format!("{{\"vid\":{vid:?},\"answer\":{answer}}}"));
+        }
+        let _ = std::fs::write(data.join("transcript_test.json"), format!("[{}]", out.join(",\n")));
+        TESTING.store(false, Ordering::SeqCst);
+        app.exit(0);
+    });
+}
+
 /// SIGTERM or SIGINT (a plain `kill`, Ctrl-C, the launcher test) quits like closing the window, so the server
 /// is stopped too.
 #[cfg(unix)]
@@ -144,10 +367,30 @@ fn quit_on_sigterm(_: tauri::AppHandle) {}
 fn main() {
     let server = Arc::new(server::Server::default());
     let srv = server.clone();
-    let app = tauri::Builder::default()
+    let _ = LOG.set(server.clone());
+    let builder = tauri::Builder::default();
+    // Windows: opening Lumen again shows the window already open, and `Lumen.exe --quit` (the taskbar menu's
+    // 結束 Lumen) quits it; on a Mac the system does both (one Lumen, the Dock's Quit)
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _| {
+        note(&format!("shell: opened again with {:?}", argv.iter().skip(1).collect::<Vec<_>>()));
+        if argv.iter().any(|a| a == "--quit") {
+            before_quit(app);
+        } else {
+            show_main(app);
+        }
+    }));
+    let app = builder
+        .invoke_handler(tauri::generate_handler![read_transcript, set_labels, close_window])
         .setup(move |app| {
             quit_on_sigterm(app.handle().clone());
+            if let Ok(list) = std::env::var("LUMEN_READ_TRANSCRIPT") {
+                read_for_test(app.handle().clone(), list, server::app_dir(&app.path().data_dir()?));
+                return Ok(());
+            }
             own_quit_item(app)?;
+            #[cfg(target_os = "macos")]
+            mac_quit::install(app.handle());
             let line = Arc::new(Mutex::new(Line::default()));
             let on_load = line.clone();
             let origin: Arc<Mutex<Option<String>>> = Arc::default(); // the server's http://127.0.0.1:<port>, once known
@@ -209,7 +452,16 @@ fn main() {
                 match srv.start(&res, &data, show) {
                     Ok(url) => match url.parse::<Url>() {
                         Ok(u) => {
-                            *origin.lock().unwrap() = Some(u.origin().ascii_serialization());
+                            let o = u.origin().ascii_serialization();
+                            // the server's page, and only it, may use the shell's commands
+                            let page = CapabilityBuilder::new("page").remote(format!("{o}/*")).local(false)
+                                .window("main").permission("allow-read-transcript")
+                                .permission("allow-set-labels").permission("allow-close-window");
+                            if let Err(e) = win.app_handle().add_capability(page) {
+                                server::log(&data, &format!("shell: no transcripts for the page: {e}"));
+                            }
+                            *origin.lock().unwrap() = Some(o);
+                            SERVING.store(true, Ordering::SeqCst);
                             let _ = win.navigate(u);
                         }
                         Err(e) => server::log(&data, &format!("shell: bad server link {url}: {e}")),
@@ -238,8 +490,15 @@ fn main() {
             }
             match e {
                 WindowEvent::CloseRequested { api, .. } if !QUITTING.load(Ordering::SeqCst) => {
-                    api.prevent_close(); // closing the window quits Lumen, once the page agrees
-                    before_quit(w.app_handle());
+                    api.prevent_close();
+                    // the close button (and ⌘W) only put Lumen away: ⌘Q / Ctrl+Q, Quit Lumen in the app menu, the
+                    // Dock's Quit or the taskbar menu's 結束 Lumen quit it. While the loading page shows (Python
+                    // still coming, a busy port, a server that didn't start) closing quits: nothing runs to keep.
+                    if SERVING.load(Ordering::SeqCst) {
+                        close_window(w.app_handle().clone());
+                    } else {
+                        before_quit(w.app_handle());
+                    }
                 }
                 WindowEvent::Destroyed => w.app_handle().exit(0),
                 _ => {}
@@ -247,7 +506,18 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Lumen could not start its window");
-    app.run(move |_, e| {
+    app.run(move |app, e| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = &e {
+            show_main(app); // the Dock icon pressed while the window is hidden
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = app;
+        if let RunEvent::ExitRequested { code: None, api, .. } = &e {
+            if TESTING.load(Ordering::SeqCst) {
+                api.prevent_exit();
+            }
+        }
         if let RunEvent::Exit = e {
             server.note("shell: quitting");
             server.stop();

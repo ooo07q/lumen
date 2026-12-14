@@ -1,5 +1,6 @@
 """Adding something from outside to the notes: a web address becomes a raw note (a page through html2md, a YouTube video as
-its title, description and transcript). Stdlib only. server.py saves the notes; this file only fetches and shapes them.
+its title and description; its transcript is added after). Stdlib only. server.py saves the notes; this file only
+fetches and shapes them.
 
 Only public addresses are fetched: every host (and every redirect) must resolve to public internet addresses, so a link
 can't make Lumen read this computer or the local network. The page itself is not kept, only the note made from it."""
@@ -280,29 +281,32 @@ def _stamp(sec):
     return "%d:%02d:%02d" % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else "%02d:%02d" % (sec // 60, sec % 60)
 
 
-def _transcript(tracks, ssl_ctx):
-    """[(seconds, text)] of the best caption track: one written by people before automatic ones, Chinese, then English."""
-    def rank(t):
-        lang = t.get("languageCode", "")
-        order = 0 if lang in ("zh-TW", "zh-Hant") else 1 if lang.startswith("zh") else 2 if lang.startswith("en") else 3
-        return (t.get("kind") == "asr", order)
-    for t in sorted(tracks, key=rank)[:2]:
-        try:
-            data, _, _ = fetch(t["baseUrl"] + "&fmt=json3", ssl_ctx)
-            ev = json.loads(data.decode("utf-8", "replace") or "{}").get("events", [])
-        except (Refused, ValueError, KeyError):
-            continue
-        out = [(e.get("tStartMs", 0) / 1000, "".join(s.get("utf8", "") for s in e.get("segs", [])).replace("\n", " ").strip())
-               for e in ev if e.get("segs")]
-        out = [x for x in out if x[1]]
-        if out:
-            return out
-    return []
+def transcript_md(lines, watch=""):
+    """The 字幕 paragraphs from [(seconds, text)]: a paragraph about every 30 seconds (ending at a sentence end, or at
+    60 seconds), each starting with its moment, a link into the video when `watch` is its address."""
+    out, para, start = [], [], None
+
+    def put():
+        stamp = "[%s](%s&t=%ds)" % (_stamp(start), watch, start) if watch else _stamp(start)
+        out.extend([stamp + " " + " ".join(para), ""])
+    for sec, t in lines:
+        if start is None:
+            start = sec
+        para.append(t)
+        if sec - start >= 30 and re.search(r"[.?!。？！」）)]$", t) or sec - start >= 60:
+            put()
+            para, start = [], None
+    if para:
+        put()
+    return "\n".join(out).strip()
 
 
 def youtube(url, lang="zh", ssl_ctx=None):
-    """(title, note text, has transcript) for a YouTube video: the player, its title, channel, date, description and
-    transcript. `description:` starts as the video's own; server.py replaces it with a summary of the transcript."""
+    """(title, note text, about) for a YouTube video: the player, its title, channel, date and description; `about` is
+    {captions: whether the video has a transcript, length: its seconds}, from YouTube's own data about the video, not
+    from how its page looks. The transcript comes later (server.py api_clip_transcript): YouTube answers its caption
+    links with nothing, so the desktop app reads it from the video's transcript panel, or the person pastes it.
+    `description:` starts as the video's own; server.py replaces it with a summary of the transcript."""
     vid = youtube_id(url)
     watch = "https://www.youtube.com/watch?v=" + vid
     data, _, _ = fetch(watch + "&hl=" + ("zh-TW" if lang == "zh" else lang), ssl_ctx, {"Cookie": "CONSENT=YES+1; SOCS=CAI"})
@@ -315,23 +319,12 @@ def youtube(url, lang="zh", ssl_ctx=None):
         raise Refused("無法讀取這部影片，可能是私人影片或已經刪除。", "gone")
     desc, who = (vd.get("shortDescription") or "").strip(), vd.get("author") or ""
     tracks = (((pr.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}).get("captionTracks")) or []
-    lines = _transcript(tracks, ssl_ctx)
+    length = vd.get("lengthSeconds") or ""
+    about = {"captions": bool(tracks), "length": int(length) if str(length).isdigit() else 0}
     w = WORDS.get(lang, WORDS["en"])
     body = ["![](%s)" % watch, ""]                   # the player, at the top (md.js shows a YouTube link's image as its player)
     if desc:
         body += ["## " + w[0], "", desc, ""]
-    if lines:                                        # a paragraph about every 30 seconds, each starting at its moment
-        body += ["## " + w[1], ""]
-        para, start = [], None
-        for sec, t in lines:
-            if start is None:
-                start = sec
-            para.append(t)
-            if sec - start >= 30 and re.search(r"[.?!。？！」]$", t) or sec - start >= 60:
-                body += ["[%s](%s&t=%ds) %s" % (_stamp(start), watch, start, " ".join(para)), ""]
-                para, start = [], None
-        if para:
-            body += ["[%s](%s&t=%ds) %s" % (_stamp(start), watch, start, " ".join(para)), ""]
     import html2md
     extra = []
     if who:
@@ -340,4 +333,4 @@ def youtube(url, lang="zh", ssl_ctx=None):
         extra.append("published: " + mf["publishDate"][:10])
     if desc:
         extra.append("description: " + html2md.yaml_str(desc[:300]))
-    return title, note(title, "\n".join(body), watch, extra), bool(lines)
+    return title, note(title, "\n".join(body), watch, extra), about

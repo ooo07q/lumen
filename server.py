@@ -3726,11 +3726,12 @@ def _clip(body, jid):
     lang = str(body.get("lang") or "zh")[:2]
     import html2md
     try:
-        if clip.youtube_id(url):
-            title, text, has = clip.youtube(url, lang, connect._ssl())
+        vid = clip.youtube_id(url)
+        if vid:
+            title, text, about = clip.youtube(url, lang, connect._ssl())
             if html2md.stopped(jid):
                 raise html2md.Stopped()
-            return 200, {"path": clip_save(title, text), "title": title, "video": True, "transcript": has,
+            return 200, {"path": clip_save(title, text), "title": title, "video": True, "vid": vid, "captions": about["captions"], "length": about["length"],
                          "ai": bool(connect.claude_bin()) and not connect.is_off("claude")}
         r = clip.page(url, connect._ssl(), job=jid)
     except clip.Refused as e:
@@ -3814,12 +3815,12 @@ def api_clip_summary(body):
         os.makedirs(cwd, exist_ok=True)
         r = subprocess.run(cmd, input=words, capture_output=True, **connect.UTF8, timeout=180, cwd=cwd)
     except subprocess.TimeoutExpired:
-        return 400, {"error": "摘要寫太久，先保留影片原本的說明。"}
+        return 400, {"error": "影片摘要失敗，先保留影片原本的說明。"}
     out = re.sub(r"\s+", " ", (r.stdout or "").strip())
     if LIMIT_TEXT.search(out[:200]):                  # the plan's usage limit: said plainly, never saved as the description
         return 400, {"error": limit_say({}, {"result": out}, "job")}
     if r.returncode or not out:
-        return 400, {"error": "摘要沒有寫成，先保留影片原本的說明。"}
+        return 400, {"error": "影片摘要失敗，先保留影片原本的說明。"}
     now = open(full, encoding="utf-8").read()
     with open(full, "w", encoding="utf-8") as f:
         f.write(set_prop(now, "description", out[:600]))
@@ -3827,22 +3828,59 @@ def api_clip_summary(body):
 
 
 def api_clip_transcript(body):
-    """{path, text, lang} → a transcript the person copied from YouTube goes under the video note's 字幕."""
+    """{path, lang, lines | text} → the video note's transcript goes under its 字幕: `lines` [[seconds, text], ...] read
+    by the desktop app's YouTube window (paragraphs with their moments, linked into the video named by the note's
+    `source:`), or `text` the person copied from YouTube, as it is."""
     import clip
     if READ_ONLY:
         return 403, {"error": RO_ERR}
     rel = safe_rel(body.get("path") or "")
-    words = str(body.get("text") or "").strip()
     if not rel or not rel.endswith(".md") or not is_raw(rel) or not os.path.isfile(os.path.join(VAULT, rel)):
         return 400, {"error": "只能整理你自己的筆記"}
-    if not words:
-        return 400, {"error": "沒有文字可以儲存。"}
-    head = clip.WORDS.get(str(body.get("lang") or "zh")[:2], clip.WORDS["en"])[1]
     full = os.path.join(VAULT, rel)
     text = open(full, encoding="utf-8").read().rstrip("\n")
+    if "lines" in body:
+        lines = body.get("lines")
+        ok = isinstance(lines, list) and 0 < len(lines) <= 50000 and all(
+            isinstance(x, list) and len(x) == 2 and isinstance(x[0], (int, float)) and not isinstance(x[0], bool)
+            and 0 <= x[0] < 10 ** 6 and isinstance(x[1], str) and len(x[1]) <= 20000 for x in lines)
+        lines = [(x[0], re.sub(r"\s+", " ", x[1]).strip()) for x in lines] if ok else []
+        lines = [x for x in lines if x[1]]
+        if not lines:
+            return 400, {"error": "沒有文字可以儲存。"}
+        m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+        src = re.search(r"^source:\s*\"?([^\"\n]+)", m.group(1), re.M) if m else None
+        vid = clip.youtube_id(src.group(1).strip()) if src else None
+        words = clip.transcript_md(lines, "https://www.youtube.com/watch?v=" + vid if vid else "")
+    else:
+        words = str(body.get("text") or "").strip()
+        if not words:
+            return 400, {"error": "沒有文字可以儲存。"}
+    head = clip.WORDS.get(str(body.get("lang") or "zh")[:2], clip.WORDS["en"])[1]
     with open(full, "w", encoding="utf-8") as f:
         f.write(text + "\n\n## " + head + "\n\n" + words + "\n")
     return 200, {"path": rel}
+
+
+# why the desktop app could not read a video's transcript (src-tauri/youtube.js, static/addsrc.js video), as the error
+# record says it; nobutton and norows mostly mean YouTube changed its page (src-tauri/scripts/youtube_test.py tells)
+UNREAD = {"nobutton": "找不到「顯示轉錄稿」按鈕",
+          "norows": "打開了轉錄稿，但無法讀取字幕",
+          "partial": "只讀取到部分字幕，尚未儲存到筆記",
+          "blocked": "YouTube 要求同意、登入或驗證",
+          "noload": "影片頁沒有載入",
+          "save": "無法儲存影片字幕到筆記"}
+
+
+def api_clip_unread(body):
+    """{reason} → one line in the error record: why the desktop app could not read a video's transcript (the person was
+    offered to paste it)."""
+    why = UNREAD.get(str(body.get("reason") or ""))
+    if not why:
+        return 400, {"error": "unknown reason"}
+    errlog_put({"kind": "transcript", "task": "transcript", "when": int(time.time()), "why": "無法讀取 YouTube 字幕：" + why,
+                "resets": None, "provider": "youtube"})
+    return 200, {"ok": True}
 
 
 def api_clip_text(body):
@@ -4476,9 +4514,13 @@ def errlog_add(job):
         return
     job["logged"] = True
     kind = "job" if "task_text" in job else "ask"
-    row = {"kind": kind, "task": job.get("task") if kind == "job" else "ask", "when": int(job.get("started") or time.time()),
-           "why": errlog_clean(job["error"]), "resets": job.get("resets") if isinstance(job.get("resets"), (int, float)) else None,
-           "provider": job.get("provider", "claude")}
+    errlog_put({"kind": kind, "task": job.get("task") if kind == "job" else "ask", "when": int(job.get("started") or time.time()),
+                "why": errlog_clean(job["error"]), "resets": job.get("resets") if isinstance(job.get("resets"), (int, float)) else None,
+                "provider": job.get("provider", "claude")})
+
+
+def errlog_put(row):
+    """One row at the end of the record (the oldest roll off)."""
     try:
         with ERRLOG_LOCK:
             rows = (errlog_read() + [row])[-ERRLOG_N:]
@@ -7290,7 +7332,7 @@ GET = {"/api/tree": api_tree, "/api/changes": api_changes, "/api/note": api_note
        "/api/guide/find": api_guide_find, "/api/guide/state": api_guide_state}
 POST = {"/api/search/stop": api_search_stop, "/api/mentions": api_mentions, "/api/home/km": api_home_km, "/api/home/suggest": api_home_suggest, "/api/check": api_check, "/api/dismiss": api_dismiss, "/api/save": api_save,
         "/api/journal": api_journal, "/api/journal/share": api_journal_share, "/api/private": api_private, "/api/attach": api_attach, "/api/move": api_move,
-        "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/clip": api_clip, "/api/clip/stop": api_clip_stop, "/api/clip/answer": api_clip_answer, "/api/clip/text": api_clip_text, "/api/clip/html": api_clip_html, "/api/clip/summary": api_clip_summary, "/api/clip/transcript": api_clip_transcript, "/api/restore": api_restore, "/api/import": api_import,
+        "/api/delete": api_delete, "/api/html2note": api_html2note, "/api/clip": api_clip, "/api/clip/stop": api_clip_stop, "/api/clip/answer": api_clip_answer, "/api/clip/text": api_clip_text, "/api/clip/html": api_clip_html, "/api/clip/summary": api_clip_summary, "/api/clip/transcript": api_clip_transcript, "/api/clip/unread": api_clip_unread, "/api/restore": api_restore, "/api/import": api_import,
         "/api/new": api_new, "/api/rename": api_rename, "/api/history/restore": api_history_restore,
         "/api/reveal": api_reveal, "/api/ai/ask": api_ai_ask, "/api/ai/stop": api_ai_stop, "/api/ai/related": api_ai_related,
         "/api/agent/start": api_agent_start, "/api/agent/approve": api_agent_approve, "/api/agent/stop": api_agent_stop,
