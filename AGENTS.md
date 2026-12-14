@@ -34,7 +34,9 @@ UI changes also pass the shared acceptance list at the top of `docs/ai-ui-skills
 
 `src-tauri/` is a Tauri shell around the same `server.py`: it starts the server with Python from its bundled uv
 (downloaded into the app data folder on first launch), on a port saved there, and stops the whole process tree when
-the window closes. `python3 server.py` stays the developer path. Build and test on a Mac (Rust from rustup,
+the window closes. Before quitting it calls the page's `lumenBeforeQuit()` (`static/app.js`), which asks the user when AI
+work is running (`/api/busy`) or a note can't be saved; links to other sites open in the default browser and downloads
+go to the Downloads folder. `python3 server.py` stays the developer path. Build and test on a Mac (Rust from rustup,
 `cargo install tauri-cli --version "^2"`):
 
 ```

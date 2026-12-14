@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- What the Lumen window shows until the server answers. The shell calls say("download") or say("failed"). -->
+<!-- What the Lumen window shows until the server answers. The shell calls say("download"), say("failed"), say("busy") or say("offline"). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -22,11 +22,21 @@
   // zh-TW line through tools/t2s_chars.json, as static/i18n.js does it. The language is the system's: Lumen's own
   // language setting lives in the server origin's storage, which this page can't read.
   const WORDS = {
-    "zh-TW": { download: "第一次開啟要先下載 Lumen 需要的檔案，請保持網路連接。", failed: "Lumen 沒有順利開啟，請關閉後再開啟一次。" },
-    "zh-CN": { download: "第一次开启要先下载 Lumen 需要的档案，请保持网路连接。", failed: "Lumen 没有顺利开启，请关闭后再开启一次。" },
-    en: { download: "The first time it opens, Lumen downloads the files it needs, so please stay online.", failed: "Lumen didn't start, so close it and open it again." },
-    ja: { download: "初回は Lumen に必要なファイルをダウンロードするので、ネットワークに接続したままにしてください。", failed: "Lumen を開けなかったので、閉じてからもう一度開いてください。" },
-    ko: { download: "처음 열 때 Lumen에 필요한 파일을 내려받으니 네트워크 연결을 유지해 주세요.", failed: "Lumen을 열지 못했으니 닫은 뒤 다시 열어 주세요." },
+    "zh-TW": { download: "第一次開啟要先下載 Lumen 需要的檔案，請保持網路連接。", failed: "Lumen 沒有順利開啟，請關閉後再開啟一次。",
+                 busy: "Lumen 需要的連線被另一個程式占用了，可能是已經開著的 Lumen。關閉那個程式後，再開啟 Lumen。",
+                 offline: "第一次開啟需要網路，請連上網路後再開啟 Lumen。" },
+    "zh-CN": { download: "第一次开启要先下载 Lumen 需要的档案，请保持网路连接。", failed: "Lumen 没有顺利开启，请关闭后再开启一次。",
+                 busy: "Lumen 需要的连线被另一个程式占用了，可能是已经开著的 Lumen。关闭那个程式后，再开启 Lumen。",
+                 offline: "第一次开启需要网路，请连上网路后再开启 Lumen。" },
+    en: { download: "The first time it opens, Lumen downloads the files it needs, so please stay online.", failed: "Lumen didn't start, so close it and open it again.",
+          busy: "Another program is using the connection Lumen needs; it may be a Lumen that is already open. Close that program, then open Lumen again.",
+          offline: "The first time it opens, Lumen needs the internet, so connect and then open Lumen again." },
+    ja: { download: "初回は Lumen に必要なファイルをダウンロードするので、ネットワークに接続したままにしてください。", failed: "Lumen を開けなかったので、閉じてからもう一度開いてください。",
+          busy: "Lumen が使う接続を別のプログラムが使っています。すでに開いている Lumen かもしれません。そのプログラムを閉じてから、Lumen をもう一度開いてください。",
+          offline: "初回はインターネットが必要なので、接続してから Lumen をもう一度開いてください。" },
+    ko: { download: "처음 열 때 Lumen에 필요한 파일을 내려받으니 네트워크 연결을 유지해 주세요.", failed: "Lumen을 열지 못했으니 닫은 뒤 다시 열어 주세요.",
+          busy: "Lumen이 쓰는 연결을 다른 프로그램이 쓰고 있어요. 이미 열려 있는 Lumen일 수도 있어요. 그 프로그램을 닫은 뒤 Lumen을 다시 열어 주세요.",
+          offline: "처음 열 때는 인터넷이 필요하니 연결한 뒤 Lumen을 다시 열어 주세요." },
   };
   function lang() {
     for (const l of navigator.languages || [navigator.language || ""]) {

@@ -1684,8 +1684,36 @@ window.addEventListener("beforeunload", e => {
     try { fetch("/api/save", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
                                body: JSON.stringify({ path: t.path, text: liveText(t), mtime: t.note.mtime, base: bases(t), fork: T("（你的版本）") }) }); } catch (err) {}
   }
-  if (S.tabs.some(t => t.dirty)) { e.preventDefault(); e.returnValue = ""; }
+  if (S.tabs.some(t => t.dirty) && !QUIT.going) { e.preventDefault(); e.returnValue = ""; }
 });
+
+// The desktop app (src-tauri/src/main.rs) calls lumenBeforeQuit() when its window is closed or ⌘Q is pressed, and
+// quits on "quit". On "ask", Lumen first saves the notes it can, asks here if AI work is running or a note is still
+// unsaved, and opens /__lumen/quit to go on (QUIT.go), which the app takes as quitting. In a browser nothing calls it.
+const QUIT = { asking: false, going: false, go: () => location.assign("/__lumen/quit") };
+function aiBusy() {                                  // synchronous on purpose: the app waits for the answer
+  try { const x = new XMLHttpRequest(); x.open("GET", "/api/busy", false); x.send(); return x.status === 200 && JSON.parse(x.responseText).ai > 0; }
+  catch (err) { return false; }
+}
+window.lumenBeforeQuit = function () {
+  if (QUIT.asking) return "ask";
+  const ai = aiBusy();
+  if (!ai && !S.tabs.some(t => t.dirty)) return "quit";
+  QUIT.asking = true;
+  (async () => {
+    for (const t of S.tabs) if (t.dirty && !t.external) { try { await saveTab(t, true); } catch (err) {} }
+    const dirty = S.tabs.some(t => t.dirty), ai2 = ai && aiBusy();
+    const go = !dirty && !ai2 || await dialog(T("關閉 Lumen？"), (ai2 ? T("<p>AI 還在處理，關閉後會停止。</p>") : "") +
+      (dirty ? T("<p>有筆記還沒儲存，關閉會放棄這些修改。</p>") : ""), T("關閉"), true);
+    QUIT.asking = false;
+    if (go) { QUIT.going = true; QUIT.go(); }
+  })();
+  return "ask";
+};
+// the desktop app saved a download (exports, 下載): where it went
+window.lumenSaved = function (name, ok) {
+  toast(ok ? KL("「{0}」已存到「下載」資料夾。", name) : T("檔案沒有存好，請再下載一次。"));
+};
 
 // ---------- attachments: drop or paste files into a note
 
