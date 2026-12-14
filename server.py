@@ -31,6 +31,7 @@ import time
 import traceback
 import unicodedata
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from collections import Counter
 from urllib.parse import urlparse, parse_qs, quote
@@ -320,15 +321,14 @@ def open_vault(path):
 # ------------------------------------------------------------------ the vault, reloaded on change
 
 def wiki_signature():
-    n, latest = 0, 0.0
-    for root, dirs, files in os.walk(wiki.WIKI):
+    files, folders = [], []
+    for root, dirs, fns in os.walk(wiki.WIKI):
         dirs[:] = [d for d in dirs if not d.startswith(".")]
-        latest = max(latest, os.stat(root).st_mtime)   # a page renamed or moved (in Finder or another app) keeps its own time: its folder's changes
-        for fn in files:
-            if fn.endswith(".md"):
-                n += 1
-                latest = max(latest, os.stat(os.path.join(root, fn)).st_mtime)
-    return n, latest
+        folders.append(root)
+        files += [os.path.join(root, fn) for fn in fns if fn.endswith(".md")]
+    # a page renamed or moved (in Finder or another app) keeps its own time: its folder's changes count too
+    latest = max(_pool_map(lambda p: os.stat(p).st_mtime, folders + files), default=0.0)
+    return len(files), latest
 
 
 def load_json(name, folder=None):
@@ -429,11 +429,13 @@ def vrel(path, start=None):
     return slash(os.path.relpath(path, VAULT if start is None else start))
 
 
-def attachment_files():
+def attachment_files(seen=None):
     """Every non-note file among the human's notes (any type, any folder: the attachment folder, or next to
-    a note), as vault-relative paths."""
+    a note), as vault-relative paths. seen: a list that gets every folder walked (the tree cache's stamps)."""
     out = []
     for root, dirs, files in os.walk(wiki.RAW):
+        if seen is not None:
+            seen.append(root)
         top = os.path.abspath(root) == wiki.VAULT and wiki.RAW == wiki.VAULT
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not (top and d in wiki.NOT_NOTES))
         here = vrel(root, VAULT)            # worked out once per folder, not once per file
@@ -444,10 +446,10 @@ def attachment_files():
     return out
 
 
-def attachment_map():
+def attachment_map(files=None):
     """basename (lowercase) -> path: how ![[name]] and [[name]] find an attachment, wherever it sits."""
     m = {}
-    for rel in attachment_files():
+    for rel in (attachment_files() if files is None else files):
         m.setdefault(os.path.basename(rel).lower(), rel)
     return m
 
@@ -1403,22 +1405,230 @@ def has_jev():
     return bool(os.environ.get("TYPESAFE_API_KEY") or os.path.exists(jev.KEY_FILE)) and not connect.is_off("jev")
 
 
+# The note list's slow part is the file system: listing every folder and asking each note when it was added (seconds
+# on a big vault right after the server starts, when nothing is in the system's memory yet). It is kept per folder in
+# the app data folder, between launches. A folder's own change time moves when a file in it is added, renamed or
+# deleted, so a saved folder is trusted while its time is the one it had; only the folders that changed are listed
+# again (and only their notes asked about). A folder changed less than 2 s before the scan is not trusted (a second
+# change in the same clock tick would be missed). Assumption: folders whose time isn't bumped by such changes (some
+# network drives and sync placeholders) can be missed until their next change. Editing a note in place keeps its
+# birth time (where the system has one), so the saved times stay right.
+TREE_VER = 2
+TREE_CACHE_ON = True
+TREE_THREADS = 16
+TREE_RACY = 2.0
+_TREE = {}
+_TREE_LOCK = threading.Lock()
+
+
+def tree_file():
+    return os.path.join(wiki.DATA, "tree_cache.json")
+
+
+def tree_forget():
+    _TREE.clear()
+
+
+def _has_birth():
+    return hasattr(os.stat(VAULT), "st_birthtime")      # the vault's own file system, which may not be the app's
+
+
+def _pool_map(fn, items):
+    items = list(items)
+    if len(items) < 8:                                   # a few: no threads
+        return [fn(x) for x in items]
+    n = TREE_THREADS
+    chunks = [items[i::n] for i in range(n)]            # many small file system questions go faster side by side
+    with ThreadPoolExecutor(n) as ex:
+        parts = list(ex.map(lambda c: [fn(x) for x in c], chunks))
+    out = [None] * len(items)
+    for i, part in enumerate(parts):
+        out[i::n] = part
+    return out
+
+
+def _mtime(rel):
+    try:
+        return os.stat(os.path.join(VAULT, rel)).st_mtime_ns
+    except OSError:
+        return None
+
+
+def _births(rels):
+    """{note: when it was added (its mtime where the system has no birth time), or None}."""
+    def one(rel):
+        try:
+            st = os.stat(os.path.join(VAULT, rel))
+            return int(getattr(st, "st_birthtime", st.st_mtime))
+        except OSError:
+            return None
+    return dict(zip(rels, _pool_map(one, rels)))
+
+
+def _join(rel, name):
+    return name if rel == "." else rel + "/" + name
+
+
+def tree_key():
+    return [TREE_VER, slash(VAULT), vrel(wiki.RAW), sorted(vrel(a) for a in wiki.ATTACH_DIRS), vrel(wiki.WIKI),
+            _has_birth(), sorted(wiki.NOT_NOTES), sorted(wiki.NOT_NOTE_FILES), sorted(wiki.IGNORED_RAW), sorted(NOT_ATTACHMENTS)]
+
+
+def _list_folder(rel, inraw):
+    """What walking one folder finds, by wiki.raw_files and attachment_files: its subfolders, its notes and its other
+    files (names only; the notes' times come later)."""
+    full = os.path.join(VAULT, rel)
+    top = wiki.RAW == wiki.VAULT and os.path.abspath(full) == wiki.VAULT
+    subs, files = [], []
+    with os.scandir(full) as it:
+        for e in it:
+            try:
+                isdir = e.is_dir()
+            except OSError:
+                isdir = False
+            if not isdir:
+                files.append(e.name)
+            elif not e.is_symlink() and not e.name.startswith(".") and not (top and e.name in wiki.NOT_NOTES):
+                subs.append(e.name)
+    notes, att = [], []
+    for fn in sorted(files):
+        if inraw and fn not in wiki.IGNORED_RAW and not fn.startswith(".") and fn != "README.md" and fn.endswith(".md") \
+                and not (top and fn in wiki.NOT_NOTE_FILES):
+            notes.append(fn)
+        if not fn.startswith(".") and fn != ".gitkeep" and os.path.splitext(fn)[1].lower() not in NOT_ATTACHMENTS:
+            att.append(fn)
+    return sorted(subs), notes, att
+
+
+def _entry_ok(e):
+    return (isinstance(e, dict) and isinstance(e.get("m"), int) and not e.get("racy")
+            and all(isinstance(e.get(k), list) for k in ("sub", "notes", "att")) and isinstance(e.get("b"), dict))
+
+
+def _scan_raw(old):
+    """(notes, attachments, {note: added}, {folder: saved entry}): like wiki.raw_files and attachment_files, listing
+    only the folders whose time differs from the saved one."""
+    t0 = time.time()
+    root = vrel(wiki.RAW)
+    entries, pending = {}, []
+    level = [(root, True)]
+    while level:
+        def one(item):
+            rel, inraw = item
+            m = _mtime(rel)
+            e = old.get(rel)
+            if m is not None and _entry_ok(e) and e["m"] == m:
+                return rel, inraw, e
+            try:
+                subs, notes, att = _list_folder(rel, inraw)
+            except OSError:
+                return rel, inraw, {"m": 0, "racy": True, "sub": [], "notes": [], "att": [], "b": {}}
+            return rel, inraw, {"m": m or 0, "racy": m is None or m > (t0 - TREE_RACY) * 1e9,
+                                "sub": subs, "notes": notes, "att": att, "b": None}
+        nxt = []
+        for rel, inraw, e in _pool_map(one, level):
+            entries[rel] = e
+            if e["b"] is None:
+                pending += [_join(rel, n) for n in e["notes"]]
+            full = os.path.join(VAULT, rel)
+            nxt += [(_join(rel, d), inraw and not wiki.skip_dir(full, d)) for d in e["sub"]]
+        level = nxt
+    born = _births(pending)
+    for rel, e in entries.items():
+        if e["b"] is None:
+            e["b"] = {n: born[_join(rel, n)] for n in e["notes"]}
+    notes, att, nb = [], [], {}
+    stack = [root]
+    while stack:                                   # folders in the order os.walk gave attachment_files (sorted, top down)
+        rel = stack.pop()
+        e = entries[rel]
+        for n in e["notes"]:
+            notes.append(_join(rel, n))
+            nb[notes[-1]] = e["b"].get(n)
+        att += [_join(rel, n) for n in e["att"]]
+        stack += [_join(rel, d) for d in reversed(e["sub"])]
+    if not _has_birth():                           # the times are mtimes here, which editing changes
+        nb = _births(notes)
+    return notes, att, nb, entries
+
+
+def _scan_wiki(page_rels, old):
+    """({page: added}, {folder: {m, racy}}, {page: added} to keep): a page folder's saved times are kept while its time
+    is the one it had."""
+    t0 = time.time()
+    by = {}
+    for r in page_rels:
+        by.setdefault(os.path.dirname(r) or ".", []).append(r)
+    oldd, oldb = old.get("dirs") or {}, old.get("b") or {}
+    dirs, keep, pending = {}, {}, []
+    for d, m in zip(by, _pool_map(_mtime, list(by))):
+        e = oldd.get(d)
+        if m is not None and isinstance(e, dict) and e.get("m") == m and not e.get("racy") and all(r in oldb for r in by[d]):
+            keep.update({r: oldb[r] for r in by[d]})
+        else:
+            pending += by[d]
+        dirs[d] = {"m": m or 0, "racy": m is None or m > (t0 - TREE_RACY) * 1e9}
+    keep.update(_births(pending))
+    return keep, dirs
+
+
+def _tree_load(key):
+    c = _TREE.get("c")
+    if c is None:
+        try:
+            with open(tree_file(), encoding="utf-8") as f:
+                c = json.load(f)
+        except (OSError, ValueError):
+            c = None
+    return c if isinstance(c, dict) and c.get("key") == key else None
+
+
+def _tree_save(new):
+    tmp = tree_file() + ".%s.tmp" % secrets.token_hex(3)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(new, f, ensure_ascii=False)
+        os.replace(tmp, tree_file())
+    except (OSError, ValueError, TypeError):             # a cache that can't be saved is only a slower start
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def tree_scan(page_rels):
+    """(notes, attachments, {note: added}, {page: added}): the same as walking the vault now, from the saved scan for
+    every folder that didn't change since. Fresh lists and dicts each time; the saved ones are never handed out."""
+    with _TREE_LOCK:
+        key = tree_key()
+        c = _tree_load(key) if TREE_CACHE_ON else None
+        try:                                              # a saved file of the wrong shape is no cache at all
+            notes, att, nb, dirs = _scan_raw((c or {}).get("raw", {}).get("dirs") or {})
+            pb, pdirs = _scan_wiki(page_rels, (c or {}).get("wiki") or {})
+        except (KeyError, TypeError, AttributeError, ValueError, IndexError):
+            notes, att, nb, dirs = _scan_raw({})
+            pb, pdirs = _scan_wiki(page_rels, {})
+        if TREE_CACHE_ON:
+            new = {"key": key, "raw": {"dirs": dirs}, "wiki": {"dirs": pdirs, "b": pb}}
+            _TREE["c"] = new
+            if new != c:
+                _tree_save(new)
+        return notes, att, dict(nb), dict(pb)
+
+
 def api_tree(q):
     moves = fid_moves()                  # first: a folder closed to AI renamed outside Lumen is listed as closed
     v = V.fresh()
-    v.images = attachment_map()          # attachments added in Finder or another app show up without a restart
+    notes, att, nbirth, pbirth = tree_scan([p.rel for p in v.pages])
+    v.images = attachment_map(att)       # attachments added in Finder or another app show up without a restart
     raw = []
     prog = part_progress()
-    notes = [rel for rel in wiki.raw_files() if rel.endswith(".md")]
     triage = v.triage                    # read once for the whole list (it looks at the file's date each time)
     unit = {}                            # folder -> the book it belongs to, or None: each note there is its own unit
     for rel, shut in zip(notes, wiki.private_all(notes)):
         r = {"path": rel, "done": rel in v.source_of}
-        try:                                          # when the note was added (the folder view's sort); mtime where there is no birth time
-            st = os.stat(os.path.join(VAULT, rel))
-            r["b"] = int(getattr(st, "st_birthtime", st.st_mtime))
-        except OSError:
-            pass
+        if nbirth.get(rel) is not None:               # when the note was added (the folder view's sort); mtime where there is no birth time
+            r["b"] = nbirth[rel]
         if shut:
             r["p"] = 1
         if rel in prog:                               # organised a part at a time: done when every part is
@@ -1434,12 +1644,7 @@ def api_tree(q):
                 r["d"] = t.get("decision")
         raw.append(r)
     # n: the page's length as ai_prompt sends it, for the price shown before a question to the AI (home.js estAsk)
-    def born(rel):                                    # when the page was made (the folder view's sort, 2026-12-12); mtime where there is no birth time
-        try:
-            st = os.stat(os.path.join(VAULT, rel)); return int(getattr(st, "st_birthtime", st.st_mtime))
-        except OSError:
-            return 0
-    pages = [{"path": p.rel, "title": p.name, "type": p.type, "aliases": [str(a) for a in p.aliases if a], "n": len(body_of(p.text)), "b": born(p.rel)}
+    pages = [{"path": p.rel, "title": p.name, "type": p.type, "aliases": [str(a) for a in p.aliases if a], "n": len(body_of(p.text)), "b": pbirth.get(p.rel) or 0}   # when the page was made (the folder view's sort); mtime where there is no birth time
              for p in v.pages]
     names = {}
     for p in v.pages:
