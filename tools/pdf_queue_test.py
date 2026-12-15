@@ -84,6 +84,7 @@ check("already converted: stays put, not unpicked", [u["path"] for u in p["unpic
 # convert_pdfs hands pdf2raw only the picked ones
 seen = []
 server.wiki.subprocess.run = lambda cmd, **k: (seen.append(cmd), type("R", (), {"stdout": "ok", "stderr": ""})())[1]
+os.environ["LUMEN_UV"] = os.path.abspath(__file__)      # (any existing file: a clean runner has no uv)
 server.wiki.convert_pdfs()
 check("pdf2raw gets only the picked PDF", len(seen) == 1 and [c for c in seen[0] if c.endswith(".pdf")] == [os.path.join(server.wiki.VAULT, "raw/assets/a.pdf")])
 print(len(fails))

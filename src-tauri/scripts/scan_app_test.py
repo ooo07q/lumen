@@ -295,10 +295,20 @@ def main():
     PORT[:] = [port]
     say("ok  1. the app answers on port %d" % port)
     q = api("/api/queue")["pdfs"]
-    if q["waiting"] != 2:
-        fail("the queue should list the 2 scans, got %r" % (q,))
-    say("ok  2. /api/queue: 2 PDFs waiting, converter tool %s" % ("already found (uv outside PATH too)" if q["tool"] else "not there yet"))
-    api("/api/pdf/setup", {})                                     # the 「轉成筆記」 button (or, with uv, the next tidy)
+    unpicked = sorted(os.path.basename(f["path"]) for f in q.get("unpicked", []))
+    if q["waiting"] != 0 or unpicked != ["chinese.pdf", "english.pdf"]:
+        fail("before a pick the 2 scans should show in unpicked and nothing wait, got %r" % (q,))
+    say("ok  2. /api/queue: the 2 PDFs are unpicked, nothing waits, converter tool %s" % ("already found (uv outside PATH too)" if q["tool"] else "not there yet"))
+    time.sleep(12)                                                # the first tidy runs about 3 s after the vault opens: it must convert nothing
+    q = api("/api/queue")["pdfs"]
+    if notes(vault) or q["converting"] or q["waiting"] != 0 or len(q.get("unpicked", [])) != 2:
+        fail("nothing was picked, yet something converted or changed: notes %s, %r" % (sorted(notes(vault)), q))
+    say("ok     unpicked PDFs are left alone")
+    picks = ["Attachments/english.pdf", "Attachments/chinese.pdf"]
+    r = api("/api/pdf/setup", {"files": picks})                   # ticking both and pressing 「轉成筆記」
+    if not r.get("ok") or sorted(r.get("picked", [])) != sorted(picks) or r.get("ignored"):
+        fail("/api/pdf/setup should take both picks, answered %r" % (r,))
+    say("ok     picked both: /api/pdf/setup -> %r" % (r,))
     q = wait_converted(p, vault, "the scans to be converted", 1500,
                        lambda q, n: q["waiting"] == 0 and not q["converting"] and q["setup"] == "idle" and q["tool"])
     uv = os.path.join(data, "bin", "uv" + (".exe" if WIN else ""))
