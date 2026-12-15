@@ -267,7 +267,12 @@ def main():
     for d in (att, data, os.path.join(app, "bin")):
         os.makedirs(d)
     env = dict(os.environ, LUMEN_VAULT=vault, LUMEN_DATA=data, PYTHONIOENCODING="utf-8", LUMEN_NO_RECENT="1")
-    base = [uv, "run", "--quiet", "--no-project", "--with", "pymupdf4llm>=2.1,<3", "--with", "numpy", "--with", "pillow"]
+    sys.path.insert(0, HERE)
+    os.environ.update(LUMEN_VAULT=vault, LUMEN_DATA=data)
+    import wiki                                           # LUMEN_VAULT / LUMEN_DATA are read when it loads
+    import importlib
+    importlib.reload(wiki)
+    base = [uv, "run", "--quiet", "--no-project", "--python", wiki.PDF2RAW_PYTHON, "--with", "pymupdf4llm>=2.1,<3", "--with", "numpy", "--with", "pillow"]
     me = os.path.abspath(__file__)
 
     def run(cmd, **kw):
@@ -281,11 +286,6 @@ def main():
     run(base + ["python", me, "--inner", att, vault])
     print("ok  made 4 scanned PDFs in " + att)
 
-    sys.path.insert(0, HERE)
-    import wiki                                           # LUMEN_VAULT / LUMEN_DATA are read when it loads
-    os.environ.update(LUMEN_VAULT=vault, LUMEN_DATA=data)
-    import importlib
-    importlib.reload(wiki)
     out = run(wiki.pdf2raw_cmd(uv))                       # as wiki.py convert_pdfs does
     print(out.strip())
 

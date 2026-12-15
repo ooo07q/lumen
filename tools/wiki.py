@@ -660,14 +660,17 @@ WINRT_PACKAGES = ["winrt-runtime", "winrt-Windows.Foundation", "winrt-Windows.Fo
                   "winrt-Windows.Storage.Streams"]
 
 
+# A Python range with wheels for everything: pymupdf >= 2.1 needs onnxruntime, which has none for a brand-new
+# CPython (3.15 failed to resolve on the CI runner, 2026-12-15), and the winrt-* packages need 3.11+.
+PDF2RAW_PYTHON = ">=3.11,<3.15"
+
+
 def pdf2raw_cmd(uv):
     """The command that runs tools/pdf2raw.py through uv, with what its OCR needs on this system."""
     ocr = (["--with", "pyobjc-framework-Vision", "--with", "numpy", "--with", "pillow"] if sys.platform == "darwin" else
            ["--with", "numpy", "--with", "pillow"] + [a for p in WINRT_PACKAGES for a in ("--with", p)]
            if sys.platform == "win32" else [])
-    # A Python range with wheels for everything: pymupdf >= 2.1 needs onnxruntime, which has none for a brand-new
-    # CPython (3.15 failed to resolve on the CI runner, 2026-12-15), and the winrt-* packages need 3.11+.
-    return [uv, "run", "--quiet", "--no-project", "--python", ">=3.11,<3.15", "--with", "pymupdf4llm>=2.1,<3"] + ocr + ["python",
+    return [uv, "run", "--quiet", "--no-project", "--python", PDF2RAW_PYTHON, "--with", "pymupdf4llm>=2.1,<3"] + ocr + ["python",
             os.path.join(TOOLS_DIR, "pdf2raw.py")]
 
 
