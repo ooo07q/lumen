@@ -129,9 +129,55 @@ def sample(p):
         pass
 
 
+
+def vault_data():
+    """The app data folder of the vault open now (server.py: <app data>/vaults/<id>), where wiki.py keeps its skip list and
+    pdf2raw its cache."""
+    found = sorted(glob.glob(os.path.join(DATA[0], "vaults", "*")), key=os.path.getmtime)
+    return found[-1] if found else None
+
+
+def diagnose(vault, why, run_tidy):
+    """Prints what explains a conversion that doesn't finish: the skip list, the converter's cache, the OCR languages
+    Windows reports now, and (run_tidy) the output of `wiki.py status -n 0` run as the server's background tidy runs it
+    (server.py keeps that output in memory only, so it is run again here with the same environment)."""
+    say("---- diagnostics (%s) ----" % why)
+    vd = vault_data()
+    say("vault data folder: %s" % vd)
+    if vd:
+        sk = os.path.join(vd, ".pdf2raw_skipped.json")
+        say(".pdf2raw_skipped.json: " + (open(sk, encoding="utf-8").read()[:1500] if os.path.exists(sk) else "(none)"))
+        for root, _, files in os.walk(os.path.join(vd, "pdf-cache")):
+            for f in sorted(files):
+                p = os.path.join(root, f)
+                say("  pdf-cache/%s  %d bytes  %s" % (os.path.relpath(p, os.path.join(vd, "pdf-cache")), os.path.getsize(p),
+                                                       time.strftime("%H:%M:%S", time.localtime(os.path.getmtime(p)))))
+                if f.endswith(".json") and os.path.getsize(p) < 4000:
+                    say("    " + open(p, encoding="utf-8", errors="replace").read()[:600].replace("\n", " "))
+    if WIN:
+        say("AvailableRecognizerLanguages now: %s" % sorted(installed_ocr() or []))
+    for p in sorted(glob.glob(os.path.join(vault, "*.md")))[:10]:
+        say("  note at the vault's top: " + os.path.basename(p))
+    if not (run_tidy and vd):
+        return
+    exe = "python.exe" if WIN else "python3"
+    pys = glob.glob(os.path.join(DATA[0], "python", "*", "python.exe" if WIN else os.path.join("bin", "python3")))
+    wikis = glob.glob(os.path.join(os.path.dirname(lt.EXE), "**", "tools", "wiki.py"), recursive=True) or \
+        glob.glob(os.path.join(os.path.dirname(os.path.dirname(lt.EXE)), "Resources", "**", "tools", "wiki.py"), recursive=True)
+    if not pys or not wikis:
+        say("no python (%s) or wiki.py (%s) found to run the tidy again" % (pys, wikis))
+        return
+    env = dict(os.environ, LUMEN_VAULT=vault, LUMEN_DATA=vd, PYTHONIOENCODING="utf-8", LUMEN_UV=os.path.join(
+        DATA[0], "bin", "uv" + (".exe" if WIN else "")), LUMEN_APP_DIR=DATA[0])
+    say("running `%s %s status -n 0` ..." % (exe, wikis[0]))
+    r = subprocess.run([pys[0], wikis[0], "status", "-n", "0"], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=env, timeout=600)
+    say("exit %s\n--- stdout\n%s\n--- stderr\n%s\n---- end diagnostics ----" % (r.returncode, r.stdout[-3000:], r.stderr[-3000:]))
+
+
 def wait_converted(p, vault, what, secs, until):
     end = time.time() + secs
-    last = None
+    last, was_converting, shown = None, False, False
     while time.time() < end:
         q = api("/api/queue")["pdfs"]
         view = (q["waiting"], q["converting"], q["tool"], q["setup"], tuple(q["ocr_missing"]), len(q["failed"]))
@@ -144,7 +190,12 @@ def wait_converted(p, vault, what, secs, until):
         sample(p)
         if until(q, notes(vault)):
             return q
+        if was_converting and not q["converting"] and not shown and q["tool"]:
+            shown = True                       # the first pass is over and it is not done: look (nothing is run again)
+            diagnose(vault, "after the first pass: " + what, False)
+        was_converting = was_converting or q["converting"]
         time.sleep(2)
+    diagnose(vault, "timed out: " + what, True)
     fail("timed out (%ds) waiting for " % secs + what)
 
 
@@ -164,6 +215,16 @@ def check_note(notes_, name, want, line, backend):
     say("ok     %s.pdf is a note, %.0f%% of its text, %s" % (name, score * 100, got[0]))
 
 
+def debug_port_report():
+    """Why the debugging port isn't there: who listens, and the web view processes' command lines."""
+    if not WIN:
+        return
+    ps = ("netstat -ano | Select-String ':%d '; Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | "
+          "Select-Object -First 3 | ForEach-Object { \"webview2 $($_.ProcessId): $($_.CommandLine)\" }" % DEBUG_PORT)
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    say("       port report:\n         " + (r.stdout.strip()[:1800].replace("\n", "\n         ") or "(nothing listens, no web view process)"))
+
+
 def shoot(name, expect=None):
     """Page screenshot through the debugging port, and the screen. Only warns when it can't."""
     if not SHOTS:
@@ -176,7 +237,8 @@ def shoot(name, expect=None):
                             os.path.join(SHOTS, name + "-page.png"), "zh-Hant"], capture_output=True, text=True,
                            encoding="utf-8", timeout=120)
         if r.returncode:
-            say("WARN   no page screenshot (%s): %s" % (name, (r.stderr or r.stdout).strip()[-300:]))
+            say("WARN   no page screenshot (%s): %s" % (name, (r.stderr or r.stdout).strip()[-600:]))
+            debug_port_report()
         else:
             text = json.loads(r.stdout.strip().splitlines()[-1])["text"]
             open(os.path.join(SHOTS, name + "-list.txt"), "w", encoding="utf-8").write(text)
@@ -223,7 +285,7 @@ def main():
         json.dump(["jev"], f)                                   # Jev off, as a person who hasn't connected it
     env = dict(os.environ, LUMEN_APP_DIR=data, LUMEN_CLAUDE_PATHS="", PYTHONIOENCODING="utf-8",
                PATH=without_uv(os.environ.get("PATH", "")),
-               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=%d" % DEBUG_PORT)
+               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=%d --remote-allow-origins=*" % DEBUG_PORT)
     for k in ("TYPESAFE_API_KEY", "LUMEN_UV", "LUMEN_NO_BACKGROUND", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"):
         env.pop(k, None)
     if os.path.exists(os.path.expanduser("~/.config/typesafe/api_key")):
@@ -265,7 +327,7 @@ def main():
             if r.returncode:
                 fail("could not add the Traditional Chinese recognizer")
             say("       OCR languages now: %s; nothing else is done, the retry is the app's own" % sorted(installed_ocr() or []))
-            q = wait_converted(p, vault, "chinese.pdf to be tried again and converted", 900,
+            q = wait_converted(p, vault, "chinese.pdf to be tried again and converted", 300,
                                lambda q, n: "chinese" in n and q["waiting"] == 0 and not q["converting"])
             n = notes(vault)
             check_note(n, "english", EN_TEXT, "windows-ocr en-US", "windows-ocr")

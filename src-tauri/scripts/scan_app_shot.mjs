@@ -6,13 +6,16 @@ import { writeFileSync } from "node:fs";
 
 const [port, out, lang = "zh-Hant"] = process.argv.slice(2);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let page;
+let page, seen = "";
 for (let i = 0; i < 40 && !page; i++) {
-  try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === "page" && /127\.0\.0\.1/.test(t.url)); }
-  catch (e) { /* not listening yet */ }
+  try {
+    const pages = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter(t => t.type === "page");
+    seen = pages.map(t => t.url).join(" | ");
+    page = pages.find(t => /127\.0\.0\.1/.test(t.url)) || pages[0];     // (the loading page, if the server's isn't shown)
+  } catch (e) { seen = String(e); }
   if (!page) await sleep(500);
 }
-if (!page) { console.error("no page on debugging port " + port); process.exit(2); }
+if (!page) { console.error("no page on debugging port " + port + " (" + seen + ")"); process.exit(2); }
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise(r => ws.addEventListener("open", r, { once: true }));
 let id = 0; const wait = new Map();
