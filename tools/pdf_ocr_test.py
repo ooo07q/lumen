@@ -480,6 +480,7 @@ def main():
         r = s["reason"]
         print("ok  %-8s skipped, ocr_missing == ['zh-Hant']; decided by: %s; %s" % (
             name, "not-English" if "no English" in r else "too-little-text" if "too little" in r else "other", r))
+    wiki.choose_pdfs(["Attachments/" + f for f in os.listdir(att) if f.endswith(".pdf")])   # the user picked them
     with open(KEEP, "w", encoding="utf-8") as f:       # run 2 (after the language is installed) retries this vault
         f.write(tmp)
     # server.py's api_queue reports it (in this process, with the server's own code)
@@ -489,6 +490,7 @@ def main():
     os.chdir(REPO)
     import server
     server.open_vault(vault)
+    server.wiki.choose_pdfs(["Attachments/" + f for f in os.listdir(att) if f.endswith(".pdf")])
     code, q = server.api_queue({})
     pdfs = q["pdfs"]
     if code != 200 or pdfs.get("ocr_missing") != ["zh-Hant"] or pdfs.get("no_ocr") or "scan_ocr" in pdfs:
