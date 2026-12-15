@@ -586,6 +586,48 @@ def no_ocr_pdfs(failed):
     return [rel for rel, _ in failed if (skipped.get(rel) or {}).get("no_ocr")]
 
 
+def ocr_tag(tag):
+    """A Windows OCR language tag as pdf2raw tells them apart: "zh-Hant" (zh-Hant-*, zh-TW/HK/MO), "en", else None."""
+    t = (tag or "").lower()
+    if t.startswith("zh-hant") or t in ("zh-tw", "zh-hk", "zh-mo"):
+        return "zh-Hant"
+    return "en" if t == "en" or t.startswith("en-") else None
+
+
+_OCR_LANGS = [0.0, None]   # (when, the OCR languages Windows has: {"zh-Hant", "en"}), looked up at most every 30 s
+
+
+def installed_ocr_langs():
+    """Windows only: which of "zh-Hant"/"en" Windows' text recognition has installed now (PowerShell asks Windows.Media.Ocr
+    directly, so no extra packages here). None when it can't be told."""
+    if sys.platform != "win32":
+        return None
+    if time.time() - _OCR_LANGS[0] < 30:
+        return _OCR_LANGS[1]
+    cmd = ("[void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime];"
+           "[Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag }")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True,
+                           text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        langs = {ocr_tag(t) for t in r.stdout.split()} - {None} if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        langs = None
+    _OCR_LANGS[:] = [time.time(), langs]
+    return langs
+
+
+def ocr_missing_pdfs(failed):
+    """The Windows OCR languages ("zh-Hant", "en") that PDFs waiting_pdfs() could not convert are missing (pdf2raw.py
+    remember_skip). Empty when nothing is missing."""
+    try:
+        skipped = json.load(open(PDF2RAW_SKIPPED, encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    have = installed_ocr_langs() or set()
+    miss = {t for rel, _ in failed for t in (skipped.get(rel) or {}).get("ocr_missing", [])}
+    return [t for t in ("zh-Hant", "en") if t in miss and t not in have]
+
+
 def waiting_pdfs():
     """PDFs under raw/assets/ that no raw note points to (frontmatter `pdf:`), split into
     (to convert, could not convert)."""
@@ -604,11 +646,27 @@ def waiting_pdfs():
             if norm(rel) in done:
                 continue
             s = skipped.get(rel)
-            if s and s.get("mtime") == os.path.getmtime(os.path.join(VAULT, rel)):
-                failed.append((rel, s.get("reason", "")))
+            if s and s.get("mtime") == os.path.getmtime(os.path.join(VAULT, rel)) and not (
+                    s.get("ocr_missing") and set(s["ocr_missing"]) & (installed_ocr_langs() or set())):
+                failed.append((rel, s.get("reason", "")))      # (a missing OCR language installed since: tried again)
             else:
                 todo.append(rel)
     return todo, failed
+
+
+# Windows' text recognition (Windows.Media.Ocr) for pdf2raw.py: the winrt-* projections (they need Python 3.11+)
+WINRT_PACKAGES = ["winrt-runtime", "winrt-Windows.Foundation", "winrt-Windows.Foundation.Collections",
+                  "winrt-Windows.Globalization", "winrt-Windows.Graphics.Imaging", "winrt-Windows.Media.Ocr",
+                  "winrt-Windows.Storage.Streams"]
+
+
+def pdf2raw_cmd(uv):
+    """The command that runs tools/pdf2raw.py through uv, with what its OCR needs on this system."""
+    ocr = (["--with", "pyobjc-framework-Vision", "--with", "numpy", "--with", "pillow"] if sys.platform == "darwin" else
+           ["--python", ">=3.11", "--with", "numpy", "--with", "pillow"] + [a for p in WINRT_PACKAGES for a in ("--with", p)]
+           if sys.platform == "win32" else [])
+    return [uv, "run", "--quiet", "--no-project", "--with", "pymupdf4llm>=2.1,<3"] + ocr + ["python",
+            os.path.join(TOOLS_DIR, "pdf2raw.py")]
 
 
 def convert_pdfs():
@@ -624,9 +682,7 @@ def convert_pdfs():
         return
     print("Converting %d new PDF(s):" % len(todo))
     sys.stdout.flush()
-    r = subprocess.run([uv, "run", "--quiet", "--no-project", "--with", "pymupdf4llm>=2.1,<3"] +
-                       (["--with", "pyobjc-framework-Vision", "--with", "numpy", "--with", "pillow"] if sys.platform == "darwin" else []) + ["python",
-                        os.path.join(TOOLS_DIR, "pdf2raw.py")], capture_output=True, text=True,
+    r = subprocess.run(pdf2raw_cmd(uv), capture_output=True, text=True,
                        encoding="utf-8",      # (Windows would read it in its own code page)
                        env=dict(os.environ, LUMEN_VAULT=VAULT, LUMEN_DATA=DATA, PYTHONIOENCODING="utf-8"))
     for line in (r.stdout.strip() or r.stderr.strip()[-500:] or "(no output)").splitlines():

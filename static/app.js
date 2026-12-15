@@ -415,8 +415,11 @@ async function renderQueue(el, filter) {
       : KL("有 {0} 個 PDF 等著轉成筆記。", q.pdfs.waiting)) + "</div>" : "") +
     (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) +
       "</div>" : "") +
-    // Windows can't read scans (server.py api_queue): said once, before converting and after a scan failed
-    (q.pdfs && !q.pdfs.scan_ocr && (q.pdfs.waiting || q.pdfs.no_ocr) ? '<div class="hint">' + esc(T("Windows 版不能讀出掃描 PDF 裡的文字。")) + "</div>" : "");
+    // a scan that failed for lack of a Windows text-recognition language (server.py api_queue, ticket #18), or a
+    // computer that can't read scans at all
+    (q.pdfs && (q.pdfs.ocr_missing || []).includes("zh-Hant") ? '<div class="hint">' + esc(T("要讀出中文的掃描 PDF，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
+    (q.pdfs && (q.pdfs.ocr_missing || []).includes("en") ? '<div class="hint">' + esc(T("要讀出英文的掃描 PDF，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
+    (q.pdfs && q.pdfs.no_ocr && !(q.pdfs.ocr_missing || []).length ? '<div class="hint">' + esc(T("這台電腦讀不出掃描 PDF 裡的文字。")) + "</div>" : "");
   if (q.ranking || (q.pdfs && (q.pdfs.converting || q.pdfs.setup === "installing"))) setTimeout(() => { if (S.sideTab === "raw" && S.rawMode === "todo") { queueData = null; renderTree(); } }, 8000);
   let last = null;
   for (const u of units.filter(u => !filter || u.unit.toLowerCase().includes(filter))) {

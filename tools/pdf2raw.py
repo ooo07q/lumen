@@ -3,6 +3,7 @@
 
 Run through uv (wiki.py status does this automatically when PDFs are waiting):
   uv run --no-project --with "pymupdf4llm>=2.1,<3" --with pyobjc-framework-Vision --with numpy --with pillow python tools/pdf2raw.py [--dry-run] [--out-dir DIR] [--ocr] [PDF ...]
+  (Windows: instead of pyobjc-framework-Vision, the winrt-* packages listed in wiki.py WINRT_PACKAGES, with --python ">=3.11")
 
 For each PDF that no raw note points to yet (frontmatter `pdf:`):
 1. Metadata: DOI or arXiv id from the first pages → Crossref / arXiv API (title, authors, date,
@@ -23,11 +24,14 @@ For each PDF that no raw note points to yet (frontmatter `pdf:`):
    pointed at the new note (re-imported PDFs keep their wiki pages).
 5. Never overwrites a file. Scanned PDFs (almost no text, an unreadable text layer, or text on under
    half the pages; --ocr forces it) are OCR'd with Apple Vision (macOS, via
-   pyobjc-framework-Vision): the language is picked from sample pages (Traditional Chinese or English),
+   pyobjc-framework-Vision) or Windows' built-in text recognition (Windows.Media.Ocr, via the winrt-* packages;
+   one engine per installed language): the language is picked from sample pages (Traditional Chinese or English),
    the note gets `ocr:` in its frontmatter. Pages that read as almost nothing are retried as vertical
    Chinese (直排): each column is cut into glyphs and re-laid as a horizontal line (needs numpy, Pillow).
    A landscape page with a text-free gutter in its middle is a scanned two-page spread: its two
-   halves are OCR'd separately, left then right. If OCR is unavailable or finds too little text, the PDF is reported, not written.
+   halves are OCR'd separately, left then right. If OCR is unavailable or finds too little text, the PDF is reported, not written. On Windows a scan that
+   can't be read while a language pack it may need (Traditional Chinese, English) is not installed is skipped with
+   `ocr_missing` (those languages) in .pdf2raw_skipped.json; once one is installed it is picked up again.
 6. The PDF is renamed to match its note (papers: the note's file name; books: the book's title),
    so raw/assets/ reads like the notes (it stays in its folder). `pdf:` in the frontmatter is the only link back to it.
 
@@ -100,10 +104,13 @@ def skipped():
         return {}
 
 
-def remember_skip(rel_pdf, reason, no_ocr=False):
-    """no_ocr: a scan, and this computer can't read scans (no Apple Vision, as on Windows); server.py tells the user so."""
+def remember_skip(rel_pdf, reason, no_ocr=False, ocr_missing=None):
+    """no_ocr: a scan, and this computer can't read scans at all (no Apple Vision / Windows text recognition).
+    ocr_missing: Windows OCR languages (["zh-Hant", "en"]) the scan may need that aren't installed; wiki.py tries the
+    PDF again once one of them is. server.py tells the user both."""
     d = skipped()
-    d[rel_pdf] = dict({"reason": reason, "mtime": os.path.getmtime(os.path.join(VAULT, rel_pdf))}, **({"no_ocr": True} if no_ocr else {}))
+    d[rel_pdf] = dict({"reason": reason, "mtime": os.path.getmtime(os.path.join(VAULT, rel_pdf))},
+                      **({"no_ocr": True} if no_ocr else {}), **({"ocr_missing": list(ocr_missing)} if ocr_missing else {}))
     with open(SKIPPED, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
 
@@ -234,6 +241,124 @@ def vision_lines(png, langs):
 
 CJK = re.compile(r"[㐀-鿿豈-﫿]")
 
+# ---------- Windows text recognition (Windows.Media.Ocr, through the winrt-* packages) ----------
+
+_WIN = {}   # engines by tag ("zh-Hant", "en"), found once
+
+
+def win_engines():
+    """{"zh-Hant": OcrEngine, "en": OcrEngine} for the installed recognizer languages (Windows.Media.Ocr reads one
+    language per engine). Raises ImportError when the winrt packages or Windows' text recognition aren't there."""
+    if "engines" not in _WIN:
+        from winrt.windows.media.ocr import OcrEngine
+        out = {}
+        for lang in OcrEngine.available_recognizer_languages:
+            tag = wiki.ocr_tag(lang.language_tag)
+            if tag and tag not in out:
+                eng = OcrEngine.try_create_from_language(lang)
+                if eng:
+                    out[tag] = eng
+        _WIN["engines"] = out
+    return _WIN["engines"]
+
+
+def win_join(words):
+    """A line's words as text: Windows spaces CJK characters apart; no space next to CJK."""
+    out = ""
+    for w in words:
+        w = w.strip()
+        if not w:
+            continue
+        if out and not (CJK.search(out[-1]) or CJK.search(w[0])):
+            out += " "
+        out += w
+    return out
+
+
+def win_tuples(lines, width, height):
+    """[(text, x, y_top, height)] (0-1, top = 0) from [(words, [(x, y, w, h) per word])] of an image width x height."""
+    out = []
+    for words, rects in lines:
+        text = win_join(words)
+        if not text or not rects:
+            continue
+        x0, y0 = min(r[0] for r in rects), min(r[1] for r in rects)
+        y1 = max(r[1] + r[3] for r in rects)
+        out.append((text, x0 / width, y0 / height, (y1 - y0) / height))
+    return out
+
+
+async def _win_read(engine, png):
+    from winrt.windows.graphics.imaging import BitmapDecoder
+    from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
+    stream = InMemoryRandomAccessStream()
+    writer = DataWriter(stream)
+    writer.write_bytes(png)
+    await writer.store_async()
+    await writer.flush_async()
+    writer.detach_stream()
+    stream.seek(0)
+    decoder = await BitmapDecoder.create_async(stream)
+    bmp = await decoder.get_software_bitmap_async()
+    res = await engine.recognize_async(bmp)
+    return [([w.text for w in ln.words],
+             [(w.bounding_rect.x, w.bounding_rect.y, w.bounding_rect.width, w.bounding_rect.height) for w in ln.words])
+            for ln in res.lines], decoder.pixel_width, decoder.pixel_height
+
+
+def win_lines(png, langs):
+    """Windows OCR on one PNG: [(text, x, y_top, height)] as vision_lines. Chinese when `langs` asks for it and its
+    engine is installed, else English (the Chinese engine reads Latin text too, when English isn't installed)."""
+    import asyncio
+    from winrt.windows.media.ocr import OcrEngine
+    eng = win_engines()
+    order = ["zh-Hant", "en"] if "zh-Hant" in langs else ["en", "zh-Hant"]
+    engine = next((eng[t] for t in order if t in eng), None)
+    if engine is None:
+        return []
+    from PIL import Image
+    im = Image.open(io.BytesIO(png))
+    cap = OcrEngine.max_image_dimension
+    if max(im.size) > cap:                       # larger than the engine reads: scaled down (coordinates are 0-1 anyway)
+        k = cap / max(im.size)
+        im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        png = buf.getvalue()
+    lines, w, h = asyncio.run(_win_read(engine, png))
+    return win_tuples(lines, w or 1, h or 1)
+
+
+def win_missing():
+    """The OCR languages a scan may need (zh-Hant, en) that Windows doesn't have installed."""
+    try:
+        have = win_engines()
+    except ImportError:
+        return []
+    return [t for t in ("zh-Hant", "en") if t not in have]
+
+
+def ocr_backend():
+    """"apple-vision", "windows-ocr", or None (this computer can't read scans)."""
+    if sys.platform == "darwin":
+        try:
+            import Vision  # noqa: F401  (pyobjc-framework-Vision)
+        except ImportError:
+            return None
+        return "apple-vision"
+    if sys.platform == "win32":
+        try:
+            win_engines()
+        except Exception:    # noqa: BLE001 - no winrt packages, or Windows without Windows.Media.Ocr
+            return None
+        return "windows-ocr"
+    return None
+
+
+def recognise(png, langs):
+    """The one place the OCR backend is picked: [(text, x, y_top, height)] for a PNG."""
+    return win_lines(png, langs) if sys.platform == "win32" else vision_lines(png, langs)
+
 
 def lines_to_text(lines):
     """Reading order (top to bottom), lines joined into paragraphs at larger vertical gaps."""
@@ -290,7 +415,7 @@ def _runs(mask, min_gap):
 
 def vertical_png(pix):
     """Re-lay a page of vertical CJK text (columns read top to bottom, right to left) as horizontal
-    lines, one per column, since Apple Vision only reads horizontal text. CJK glyphs are about as tall
+    lines, one per column, since Apple Vision and Windows OCR read horizontal text only. CJK glyphs are about as tall
     as a column is wide, which is how a column is cut into glyphs. None without numpy/Pillow or columns."""
     try:
         import numpy as np
@@ -339,26 +464,26 @@ def ocr_page(doc, i, langs, clip=None):
     """[(text, x, y, h)] for one page (or the clip of it); a page that reads as almost nothing is
     tried as vertical text."""
     pix = doc[i].get_pixmap(dpi=200, colorspace=pymupdf.csGRAY, clip=clip)
-    lines = vision_lines(pix.tobytes("png"), langs)
+    lines = recognise(pix.tobytes("png"), langs)
     if len(re.sub(r"\s", "", "".join(l[0] for l in lines))) < 60 and "zh-Hant" in langs:
         vpng = vertical_png(pix)
-        vlines = vision_lines(vpng, langs) if vpng else []
+        vlines = recognise(vpng, langs) if vpng else []
         if len("".join(l[0] for l in vlines)) > 2 * len("".join(l[0] for l in lines)):
             lines = vlines
     return lines
 
 
 def ocr_pages(doc):
-    """OCR a scanned PDF with Apple Vision (macOS). Returns ([(page, text)], languages) or None."""
-    try:
-        import Vision  # noqa: F401  (pyobjc-framework-Vision)
-    except ImportError:
+    """OCR a scanned PDF with Apple Vision (macOS) or Windows' text recognition. Returns ([(page, text)], languages) or
+    None when this computer has no OCR."""
+    if not ocr_backend():
         return None
     # Pick languages from a few sample pages: Chinese model if the text is mostly CJK.
     probe = "".join(t for i in sorted({doc.page_count // 4, doc.page_count // 2, 3 * doc.page_count // 4})
                     for t, *_ in ocr_page(doc, i, ["zh-Hant", "en-US"]))
     cjk = len(CJK.findall(probe))
-    langs = ["zh-Hant", "zh-Hans", "en-US"] if cjk > 0.3 * max(1, len(re.sub(r"\s", "", probe))) else ["en-US"]
+    chinese = cjk > 0.3 * max(1, len(re.sub(r"\s", "", probe)))
+    langs = (["zh-Hant", "en-US"] if sys.platform == "win32" else ["zh-Hant", "zh-Hans", "en-US"]) if chinese else ["en-US"]
     return [(i + 1, ocr_text(doc, i, langs)) for i in range(doc.page_count)], langs
 
 
@@ -660,9 +785,12 @@ def process(pdf, dry, out_dir, force_ocr=False):
         ok = ocr and sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) >= 150 * max(1, doc.page_count) * 0.3
         if not ok:
             why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr else "; OCR unavailable")
-            if ocr and key:                 # OCR missing for now: not kept, so it is tried again once there
+            missing = win_missing() if ocr and sys.platform == "win32" else []   # a language pack it may need isn't installed
+            if missing:
+                why += "; Windows OCR language missing: " + ", ".join(missing)
+            if ocr and key and not missing:  # OCR missing for now: not kept, so it is tried again once there
                 cache_put(key, [], None, None, why, None)
-            return write_notes(pdf, rel_pdf, doc, dry, out_dir, [], None, None, why, None, None, no_ocr=not ocr)
+            return write_notes(pdf, rel_pdf, doc, dry, out_dir, [], None, None, why, None, None, no_ocr=not ocr, ocr_missing=missing)
         pages, langs = ocr
         tmp = None
     found = online(doc)
@@ -671,14 +799,14 @@ def process(pdf, dry, out_dir, force_ocr=False):
     return write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, None, found, None)
 
 
-def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, cached, no_ocr=False):
+def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, cached, no_ocr=False, ocr_missing=None):
     """The notes from what reading the PDF found (pages, pictures in tmp, OCR's (pages, languages)); `skip`: why it
     can't be converted. meta: what online() found, else None (then it is read from the PDF itself, which is quick)."""
     if skip:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
         if not dry and not out_dir and os.path.abspath(os.path.join(VAULT, rel_pdf)).startswith(RAW + os.sep):
-            remember_skip(rel_pdf, skip, no_ocr)
+            remember_skip(rel_pdf, skip, no_ocr, ocr_missing)
         return f"skip  {os.path.basename(pdf)}: {skip}; not converted"
     if ocr:
         langs = ocr[1]
@@ -691,7 +819,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
     if ocr:
         nimg = 0
         warns_ocr = [f"OCR ({'+'.join(langs)})"]
-        ocr_fm = {"ocr": q("apple-vision " + "+".join(langs))}
+        ocr_fm = {"ocr": q(("windows-ocr " if sys.platform == "win32" else "apple-vision ") + "+".join(langs))}
     else:
         pages, nimg = place_images(pages, tmp, os.path.join(IMG_DIR, title), sid, dry)
         warns_ocr, ocr_fm = [], {}

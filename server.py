@@ -3092,9 +3092,9 @@ def api_queue(q):
                  "pdfs": {"waiting": len(pdf_todo), "failed": [f for f, _ in pdf_failed][:20], "tool": bool(pdf_tool()),
                           "setup": _PDFSETUP["status"], "error": _PDFSETUP["error"],
                           "converting": _BG["running"] and bool(pdf_todo),
-                          # scanned PDFs are read by Apple Vision, a Mac's only (pdf2raw.py): not on Windows v1 (ticket #9, 2026-12-13)
-                          "scan_ocr": sys.platform != "win32",      # Windows can't read scans (ticket #9; reading them there: ticket #18)
-                          "no_ocr": bool(wiki.no_ocr_pdfs(pdf_failed))}}
+                          # scans are read by Apple Vision (Mac) or Windows' text recognition (pdf2raw.py)
+                          "ocr_missing": wiki.ocr_missing_pdfs(pdf_failed),   # Windows languages ("zh-Hant", "en") not installed yet
+                          "no_ocr": bool(wiki.no_ocr_pdfs(pdf_failed))}}   # scans this computer can't read at all
 
 
 def api_dismiss(body):

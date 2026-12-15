@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""Scanned PDFs through tools/pdf2raw.py (ticket #18). No Jev, no AI; the network only for uv to fetch packages.
+
+  python3 tools/pdf_ocr_test.py [path/to/uv[.exe]]      (uv: the argument, else LUMEN_UV, else the one on PATH)
+
+It draws small scanned PDFs at run time (generic sentences rendered with a system font, embedded as pictures, no
+text layer) in a temp vault: an English page, a Traditional Chinese page, a vertical Chinese page, and a two-page
+spread. It runs pdf2raw the way wiki.py convert_pdfs does (wiki.pdf2raw_cmd: uv and its --with list), then checks the
+notes and their `ocr:` frontmatter (Mac: apple-vision, Windows: windows-ocr). What it checks depends on the OCR
+languages the computer has:
+  - Mac, or Windows with Traditional Chinese: all four scans are read ("zh-Hant installed: tested reading");
+  - Windows without it: the two Chinese scans are skipped with ocr_missing == ["zh-Hant"], server.py's api_queue
+    reports it, English still reads ("zh-Hant missing: tested the missing-language report").
+It also checks, with fakes, the WinRT result -> (text, x, y, height) conversion, the CJK space joining, the Windows
+engine pick and the retry once a missing language is installed. Exit status is not 0 on a failure.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+WIN = sys.platform == "win32"
+
+EN = ["The quick brown fox jumps over the lazy dog.", "A short test page with plain words only.",
+      "Reading these lines needs no special setup.", "Every sentence here is made up for testing."]
+ZH = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
+      "傍晚時大家一起回家吃飯", "晚餐之後還要整理房間"]
+ZH_V = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
+        "傍晚時大家一起回家吃飯"]
+LEFT = ["Left page first line here.", "Left page second line here.", "Left page third line here.", "Left page last line here."]
+RIGHT = ["Right page first line here.", "Right page second line here.", "Right page third line here.", "Right page last line here."]
+
+
+def fail(msg):
+    print("FAIL: " + msg)
+    sys.exit(1)
+
+
+def font_path(cjk):
+    c = ([r"C:\Windows\Fonts\msjh.ttc", r"C:\Windows\Fonts\mingliu.ttc", r"C:\Windows\Fonts\msyh.ttc"] if WIN else
+         ["/System/Library/Fonts/STHeiti Medium.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc",
+          "/System/Library/Fonts/Supplemental/Songti.ttc"])
+    l = [r"C:\Windows\Fonts\arial.ttf"] if WIN else ["/System/Library/Fonts/Supplemental/Arial.ttf"]
+    for p in (c if cjk else l + c):
+        if os.path.exists(p):
+            return p
+    sys.exit("no system font found for the test pages")
+
+
+# ---------- inner mode: runs under uv (pymupdf4llm, pillow, numpy), never needs the OCR packages ----------
+
+def make_pdfs(out):
+    import pymupdf
+    from PIL import Image, ImageDraw, ImageFont
+
+    def save(name, img):
+        doc = pymupdf.open()
+        page = doc.new_page(width=img.width * 72 / 200, height=img.height * 72 / 200)   # the image at 200 dpi
+        buf = __import__("io").BytesIO()
+        img.save(buf, "PNG")
+        page.insert_image(page.rect, stream=buf.getvalue())
+        doc.save(os.path.join(out, name))
+
+    def sheet(w, h):
+        im = Image.new("L", (w, h), 255)
+        return im, ImageDraw.Draw(im)
+
+    f_en, f_zh = font_path(False), font_path(True)
+    im, d = sheet(1654, 2339)                                       # English
+    ft = ImageFont.truetype(f_en, 46)
+    for i, t in enumerate(EN):
+        d.text((160, 200 + i * 110), t, font=ft, fill=0)
+    save("english.pdf", im)
+    im, d = sheet(1654, 2339)                                       # Chinese, horizontal
+    ft = ImageFont.truetype(f_zh, 52)
+    for i, t in enumerate(ZH):
+        d.text((160, 200 + i * 120), t, font=ft, fill=0)
+    save("chinese.pdf", im)
+    im, d = sheet(1654, 2339)                                       # Chinese, vertical: columns right to left
+    ft = ImageFont.truetype(f_zh, 60)
+    for c, t in enumerate(ZV := ZH_V):
+        for j, ch in enumerate(t):
+            d.text((1400 - c * 150, 200 + j * 85), ch, font=ft, fill=0)
+    save("vertical.pdf", im)
+    im, d = sheet(2339, 1654)                                       # a two-page spread (landscape, empty gutter)
+    ft = ImageFont.truetype(f_en, 40)
+    for i, (a, b) in enumerate(zip(LEFT, RIGHT)):
+        d.text((140, 250 + i * 140), a, font=ft, fill=0)
+        d.text((1400, 250 + i * 140), b, font=ft, fill=0)
+    save("spread.pdf", im)
+
+
+class Obj:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+def unit_tests():
+    """The Windows code against fakes of the WinRT classes (the real ones exist only on Windows)."""
+    import asyncio, io, types
+    sys.path.insert(0, HERE)
+    import pdf2raw
+    import wiki
+    from PIL import Image
+
+    def check(cond, what):
+        if not cond:
+            fail("unit: " + what)
+
+    # CJK space joining: Windows spaces CJK characters apart
+    check(pdf2raw.win_join(["今", "天", "天", "氣"]) == "今天天氣", "CJK words joined without spaces")
+    check(pdf2raw.win_join(["Hello", "world", "你", "好", "2026"]) == "Hello world你好2026", "mixed line joined")
+    check(pdf2raw.win_join(["a", " ", "b"]) == "a b", "blank words skipped")
+    # tuples: (text, x, y_top, height), 0-1
+    t = pdf2raw.win_tuples([(["Hi", "you"], [(10, 20, 30, 10), (50, 22, 30, 12)])], 100, 200)
+    check(t == [("Hi you", 0.1, 0.1, 0.07)], "tuples %r" % (t,))
+    check(pdf2raw.win_tuples([([], [])], 10, 10) == [], "empty line dropped")
+    check(pdf2raw.lines_to_text(pdf2raw.win_tuples([(["今", "天"], [(0, 0, 10, 10)]), (["好"], [(0, 11, 10, 10)])], 100, 100)) == "今天好",
+          "CJK lines run together")
+    # language tags
+    for tag, want in [("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-Hans-CN", None), ("en-US", "en"), ("en", "en"), ("de-DE", None)]:
+        check(wiki.ocr_tag(tag) == want, "ocr_tag(%r)" % tag)
+
+    # the engine pick and the WinRT call path, with fake winrt modules
+    class Lang:
+        def __init__(self, tag):
+            self.language_tag = tag
+
+    class Rect:
+        def __init__(self, x, y, w, h):
+            self.x, self.y, self.width, self.height = x, y, w, h
+
+    calls = []
+
+    def fake(name, **attrs):
+        m = types.ModuleType(name)
+        m.__dict__.update(attrs)
+        sys.modules[name] = m
+        return m
+
+    class Engine:
+        def __init__(self, tag):
+            self.tag = tag
+
+        async def recognize_async(self, bmp):
+            calls.append(self.tag)
+            w = lambda s, x: Obj(text=s, bounding_rect=Rect(x, 40, 20, 30))
+            return Obj(lines=[Obj(words=[w("你", 100), w("好", 120)]), Obj(words=[w("ok", 300)])])
+
+    class OcrEngine:
+        installed = ["en-US", "zh-Hant-TW"]
+        max_image_dimension = 4000
+        available_recognizer_languages = property(lambda self: [Lang(t) for t in OcrEngine.installed])
+
+        @staticmethod
+        def try_create_from_language(lang):
+            return Engine(wiki.ocr_tag(lang.language_tag))
+
+    class Meta(type):
+        available_recognizer_languages = property(lambda cls: [Lang(t) for t in cls.installed])
+
+    OcrEngine = Meta("OcrEngine", (), dict(vars(OcrEngine)))
+
+    async def aw(v):
+        return v
+
+    class Writer:
+        def __init__(self, s): pass
+        def write_bytes(self, b): pass
+        def store_async(self): return aw(1)
+        def flush_async(self): return aw(True)
+        def detach_stream(self): pass
+
+    class Stream:
+        def seek(self, n): pass
+
+    class Decoder:
+        pixel_width, pixel_height = 400, 200
+        @staticmethod
+        def create_async(stream): return aw(Decoder)
+        @staticmethod
+        def get_software_bitmap_async(): return aw(object())
+
+    for n in ("winrt", "winrt.windows", "winrt.windows.media", "winrt.windows.graphics", "winrt.windows.storage"):
+        fake(n)
+    fake("winrt.windows.media.ocr", OcrEngine=OcrEngine)
+    fake("winrt.windows.graphics.imaging", BitmapDecoder=Decoder)
+    fake("winrt.windows.storage.streams", DataWriter=Writer, InMemoryRandomAccessStream=Stream)
+    buf = io.BytesIO()
+    Image.new("L", (400, 200), 255).save(buf, "PNG")
+    png = buf.getvalue()
+
+    pdf2raw._WIN.clear()
+    lines = pdf2raw.win_lines(png, ["zh-Hant", "en-US"])
+    check(calls == ["zh-Hant"] and lines[0][0] == "你好" and lines[1][0] == "ok", "zh engine used, CJK joined: %r %r" % (calls, lines))
+    check(abs(lines[0][1] - 0.25) < 1e-9 and abs(lines[0][2] - 0.2) < 1e-9 and abs(lines[0][3] - 0.15) < 1e-9, "normalised: %r" % (lines[0],))
+    calls.clear()
+    pdf2raw.win_lines(png, ["en-US"])
+    check(calls == ["en"], "en engine for English: %r" % calls)
+    check(pdf2raw.win_missing() == [], "nothing missing when both are installed")
+    OcrEngine.installed = ["en-US"]
+    pdf2raw._WIN.clear()
+    calls.clear()
+    pdf2raw.win_lines(png, ["zh-Hant", "en-US"])
+    check(calls == ["en"] and pdf2raw.win_missing() == ["zh-Hant"], "zh missing: falls back to en, reports zh-Hant")
+    OcrEngine.installed = []
+    pdf2raw._WIN.clear()
+    check(pdf2raw.win_lines(png, ["en-US"]) == [] and pdf2raw.win_missing() == ["zh-Hant", "en"], "no engine: no lines, both missing")
+
+    # a skip waits for the language: kept while it is missing, tried again once it is installed
+    att = os.path.join(wiki.VAULT, "Attachments")
+    os.makedirs(att, exist_ok=True)
+    pdf = os.path.join(att, "scan.pdf")
+    open(pdf, "wb").write(b"%PDF-1.4\n")
+    rel = wiki.vrel(pdf)
+    with open(wiki.PDF2RAW_SKIPPED, "w", encoding="utf-8") as f:
+        json.dump({rel: {"reason": "x", "mtime": os.path.getmtime(pdf), "ocr_missing": ["zh-Hant"]}}, f)
+    real = wiki.installed_ocr_langs
+    try:
+        wiki.installed_ocr_langs = lambda: {"en"}
+        todo, failed = wiki.waiting_pdfs()
+        check([r for r, _ in failed] == [rel] and not todo, "skip kept while zh-Hant is missing")
+        check(wiki.ocr_missing_pdfs(failed) == ["zh-Hant"], "missing reported")
+        wiki.installed_ocr_langs = lambda: {"en", "zh-Hant"}
+        todo, failed = wiki.waiting_pdfs()
+        check(todo == [rel] and not failed, "tried again once zh-Hant is installed")
+    finally:
+        wiki.installed_ocr_langs = real
+        os.remove(wiki.PDF2RAW_SKIPPED)
+        os.remove(pdf)
+    print("ok  unit tests (WinRT fakes, CJK joining, retry rule)")
+
+
+# ---------- outer mode ----------
+
+def squash(s):
+    return "".join(s.split())
+
+
+def similar(want, got):
+    """How much of `want` (in order) is in `got`, 0-1."""
+    import difflib
+    a, b = squash(want), squash(got)
+    m = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    return sum(x.size for x in m.get_matching_blocks()) / max(1, len(a))
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    if len(sys.argv) > 2 and sys.argv[1] == "--inner":
+        os.environ.setdefault("LUMEN_VAULT", sys.argv[3] if len(sys.argv) > 3 else tempfile.mkdtemp())
+        return make_pdfs(sys.argv[2]) if sys.argv[2] != "unit" else unit_tests()
+    uv = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else (os.environ.get("LUMEN_UV") or shutil.which("uv"))
+    if not uv or not os.path.exists(uv):
+        fail("uv not found: pass its path as the first argument")
+    tmp = tempfile.mkdtemp(prefix="lumen-ocr-")
+    vault, data, app = (os.path.join(tmp, n) for n in ("vault", "data", "app"))
+    att = os.path.join(vault, "Attachments")
+    for d in (att, data, os.path.join(app, "bin")):
+        os.makedirs(d)
+    env = dict(os.environ, LUMEN_VAULT=vault, LUMEN_DATA=data, PYTHONIOENCODING="utf-8", LUMEN_NO_RECENT="1")
+    base = [uv, "run", "--quiet", "--no-project", "--with", "pymupdf4llm>=2.1,<3", "--with", "numpy", "--with", "pillow"]
+    me = os.path.abspath(__file__)
+
+    def run(cmd, **kw):
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env, **kw)
+        if r.returncode:
+            fail("%s\n%s\n%s" % (" ".join(cmd[-3:]), r.stdout, r.stderr[-2000:]))
+        return r.stdout
+
+    run(base + ["python", me, "--inner", "unit", vault])
+    print("ok  unit tests (WinRT fakes, CJK joining, retry rule)")
+    run(base + ["python", me, "--inner", att, vault])
+    print("ok  made 4 scanned PDFs in " + att)
+
+    sys.path.insert(0, HERE)
+    import wiki                                           # LUMEN_VAULT / LUMEN_DATA are read when it loads
+    os.environ.update(LUMEN_VAULT=vault, LUMEN_DATA=data)
+    import importlib
+    importlib.reload(wiki)
+    out = run(wiki.pdf2raw_cmd(uv))                       # as wiki.py convert_pdfs does
+    print(out.strip())
+
+    have = wiki.installed_ocr_langs() if WIN else None
+    zh = True if not WIN else "zh-Hant" in (have or set())
+    if WIN and "en" not in (have or set()):
+        fail("Windows has no English OCR language: the test needs it (installed: %r)" % have)
+    print("zh-Hant installed: tested reading" if zh else "zh-Hant missing: tested the missing-language report")
+
+    notes = {}
+    for fn in os.listdir(vault):
+        if fn.endswith(".md"):
+            t = open(os.path.join(vault, fn), encoding="utf-8").read()
+            notes[t.split("pdf:", 1)[1].split("]]")[0] if "pdf:" in t else fn] = t
+    skipped = json.load(open(os.path.join(data, ".pdf2raw_skipped.json"), encoding="utf-8")) \
+        if os.path.exists(os.path.join(data, ".pdf2raw_skipped.json")) else {}
+    backend = "windows-ocr" if WIN else "apple-vision"
+
+    def note_of(name):
+        for k, t in notes.items():
+            if name in k:
+                return t
+        return None
+
+    def read(name, want, needle=0.8):
+        t = note_of(name)
+        if t is None:
+            fail("%s: no note was made (skipped: %r; output: %s)" % (name, skipped, out))
+        if 'ocr: "%s ' % backend not in t:
+            fail("%s: no `ocr: %s ...` in the frontmatter" % (name, backend))
+        body = t.split("\n---", 1)[1]
+        got = similar(want, body)
+        if got < needle:
+            fail("%s: only %.0f%% of the text was read: %r" % (name, got * 100, body[:400]))
+        print("ok  %s read (%.0f%%): %s" % (name, got * 100, [l for l in t.splitlines() if l.startswith("ocr:")][0]))
+        return body
+
+    read("english", " ".join(EN))
+    body = read("spread", " ".join(LEFT + RIGHT))
+    if squash(body).find(squash(LEFT[-1])) > squash(body).find(squash(RIGHT[0])):
+        fail("spread: the left page should come before the right one")
+    print("ok  spread: left page, then right page")
+    if zh:
+        read("chinese", "".join(ZH), 0.7)
+        read("vertical", "".join(ZH_V), 0.6)
+        return
+    for name in ("chinese", "vertical"):
+        if note_of(name) is not None:
+            fail("%s: read although zh-Hant is missing?" % name)
+        s = next((v for k, v in skipped.items() if name in k), None)
+        if not s or s.get("ocr_missing") != ["zh-Hant"] or s.get("no_ocr"):
+            fail("%s: skip entry should have ocr_missing == ['zh-Hant'] and no no_ocr, got %r" % (name, s))
+        print("ok  %s: skipped, ocr_missing == ['zh-Hant']" % name)
+    # server.py's api_queue reports it (in this process, with the server's own code)
+    sys.argv = [os.path.join(REPO, "server.py")]
+    os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_BACKGROUND="1")
+    sys.path.insert(0, REPO)
+    os.chdir(REPO)
+    import server
+    server.open_vault(vault)
+    code, q = server.api_queue({})
+    pdfs = q["pdfs"]
+    if code != 200 or pdfs.get("ocr_missing") != ["zh-Hant"] or pdfs.get("no_ocr") or "scan_ocr" in pdfs:
+        fail("api_queue pdfs: %r" % (pdfs,))
+    print("ok  api_queue: pdfs.ocr_missing == ['zh-Hant']")
+
+
+if __name__ == "__main__":
+    main()
+    print("all ok")

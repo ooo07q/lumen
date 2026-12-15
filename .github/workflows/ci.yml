@@ -17,7 +17,7 @@ concurrency:
 jobs:
   checks:
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4          # ui_check runs tools/keys_test.js with node
@@ -33,10 +33,13 @@ jobs:
         run: python3 src-tauri/scripts/procs_test.py
       - name: A YouTube transcript into its note, over HTTP (ticket #13)
         run: python3 src-tauri/scripts/transcript_test.py
+      - uses: astral-sh/setup-uv@v6
+      - name: Scanned PDFs read with Apple Vision (ticket #18)
+        run: python3 tools/pdf_ocr_test.py "$(which uv)"
 
   paths-windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,6 +51,21 @@ jobs:
         run: python src-tauri/scripts/procs_test.py
       - name: A YouTube transcript into its note, over HTTP (ticket #13)
         run: python src-tauri/scripts/transcript_test.py
+      - uses: astral-sh/setup-uv@v6
+      - name: OCR languages on this runner
+        shell: powershell
+        run: |
+          [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+          [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag }
+      - name: Scanned PDFs with the runner's own OCR languages (ticket #18; without Traditional Chinese, the missing-language report)
+        shell: pwsh
+        run: python tools/pdf_ocr_test.py (Get-Command uv).Source
+      - name: Add Windows' Traditional Chinese text recognition
+        shell: pwsh
+        run: Add-WindowsCapability -Online -Name "Language.OCR~~~zh-TW~0.0.1.0"
+      - name: Scanned PDFs in Traditional Chinese and English (ticket #18)
+        shell: pwsh
+        run: python tools/pdf_ocr_test.py (Get-Command uv).Source
 
 
   launcher-macos:
