@@ -88,6 +88,9 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true                # exit 2 = YouTube refused this machine: proves nothing either way
         run: python3 src-tauri/scripts/youtube_test.py src-tauri/target/release/bundle/macos/Lumen.app
+      - name: Scanned PDFs in the app (ticket #18: Apple Vision reads both scans; its own uv, no AI)
+        if: ${{ !cancelled() }}
+        run: python3 src-tauri/scripts/scan_app_test.py src-tauri/target/release/bundle/macos/Lumen.app
       - name: The launcher test tells a good app from a broken one
         if: ${{ !cancelled() }}
         # The fakes run server.py with the app's own Python (3.12 from the bundled uv). The runner's python.org
@@ -99,12 +102,15 @@ jobs:
 
   launcher-windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5          # stage.py (the build's first step) and the launcher test
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4          # scan_app_shot.mjs reads the web view through its debugging port (Node's own WebSocket)
+        with:
+          node-version: 24
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -129,3 +135,21 @@ jobs:
       - name: Chinese text through the tool pipes (a PDF named and titled in Chinese, converted by Lumen's tidy)
         if: ${{ !cancelled() }}
         run: python src-tauri/scripts/pdf_utf8_test.py src-tauri/binaries/uv-x86_64-pc-windows-msvc.exe
+      # Ticket #18, the packaged app: the real installer, a vault with two generated scans, the app's own uv, Python and
+      # winrt packages, the same server API the page uses. English-only runner first (the Chinese scan is reported as
+      # missing zh-Hant), then Traditional Chinese text recognition is added (about 10 minutes) and the app retries on
+      # its own. In this job, not a job of its own: it needs the installer built above (a second job would build it
+      # again), and the only parallelism a second job could buy is the last two steps.
+      - name: Scanned PDFs in the installed app (English only, then after adding Traditional Chinese text recognition)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        shell: pwsh
+        run: |
+          $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+          python src-tauri/scripts/scan_app_test.py $setup --add-chinese --shots scan-app-out
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: scan-app-windows
+          path: scan-app-out
+          if-no-files-found: warn

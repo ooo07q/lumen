@@ -65,11 +65,15 @@ show-in-folder and installer commands (no network, no AI). `python3 src-tauri/sc
 that Chinese text comes through the tool pipes intact (Lumen converts a PDF named in Chinese; needs the network).
 `python3 tools/pdf_ocr_test.py [uv]` reads small scanned PDFs (English, Traditional Chinese, vertical Chinese, a
 two-page spread) with the system's text recognition: Apple Vision on a Mac, `Windows.Media.Ocr` on Windows, where a
-missing Traditional Chinese recognizer is reported instead (needs the network for uv's packages). CI
+missing Traditional Chinese recognizer is reported instead (needs the network for uv's packages).
+`python3 src-tauri/scripts/scan_app_test.py <app or installer> [--add-chinese]` has the packaged app convert an English
+and a Chinese scan itself (its own uv and Python, no AI): on an English-only Windows the Chinese one waits with the
+missing-language hint, and with `--add-chinese` it is read once Windows adds Traditional Chinese recognition. CI
 (`.github/workflows/ci.yml`) runs the two checks, the child-process test and `transcript_test.py` (a video's transcript
 into its note, over HTTP) on both, the self-test, the Mac and Windows
 builds, the launcher test on both, the Chinese-text test on Windows, and the scanned-PDF test on the Mac and twice on
-Windows (before and after adding Traditional Chinese text recognition), on pull requests and on `main`.
+Windows (before and after adding Traditional Chinese text recognition), and `scan_app_test.py` on both packaged apps, on
+pull requests and on `main`.
 
 The updater signing key is the maintainer's: `bash src-tauri/scripts/updater_key_wizard.sh` (interactive, run by a
 person) makes it at `~/.tauri/lumen-updater.key`, copies the public key to `src-tauri/updater.pub`, sets the GitHub
