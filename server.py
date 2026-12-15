@@ -3001,7 +3001,7 @@ def api_pdf_setup(body):
 
     def run():
         try:
-            env = dict(os.environ, UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
+            env = connect.install_env(UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
             r = subprocess.run(connect.install_cmd("uv"), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                                **connect.UTF8, errors="replace", timeout=600)
             if not pdf_tool():
@@ -3092,9 +3092,9 @@ def api_queue(q):
                  "pdfs": {"waiting": len(pdf_todo), "failed": [f for f, _ in pdf_failed][:20], "tool": bool(pdf_tool()),
                           "setup": _PDFSETUP["status"], "error": _PDFSETUP["error"],
                           "converting": _BG["running"] and bool(pdf_todo),
-                          # scanned PDFs are read by Apple Vision, a Mac's only (pdf2raw.py): not on Windows v1 (ticket #9, 2026-12-13)
-                          "scan_ocr": sys.platform != "win32",      # Windows can't read scans (ticket #9; reading them there: ticket #18)
-                          "no_ocr": bool(wiki.no_ocr_pdfs(pdf_failed))}}
+                          # scans are read by Apple Vision (Mac) or Windows' text recognition (pdf2raw.py)
+                          "ocr_missing": wiki.ocr_missing_pdfs(pdf_failed),   # Windows languages ("zh-Hant", "en") not installed yet
+                          "no_ocr": bool(wiki.no_ocr_pdfs(pdf_failed))}}   # scans this computer can't read at all
 
 
 def api_dismiss(body):
