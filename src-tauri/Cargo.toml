@@ -19,6 +19,10 @@ update-test = []
 # Only for src-tauri/scripts/fps_test.py: the page measures its animation frame rate and reports it (scripts/fps_probe.js).
 fps-test = []
 
+# Only for src-tauri/scripts/scan_app_test.py on Windows (cargo tauri build --features shot-test). Release builds and CI's
+# other tests never have it. With LUMEN_TEST_DEBUG_PORT set, the main window's web view opens that remote-debugging port.
+shot-test = []
+
 [dependencies]
 tauri = { version = "2", features = [] }
 # looking for a newer Lumen on GitHub's releases and installing it (src/update.rs); the question is a system dialog

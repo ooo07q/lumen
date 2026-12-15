@@ -2,7 +2,7 @@
 """Scanned PDFs through the packaged app (ticket #18). Stdlib only; needs the network.
 
   python3 src-tauri/scripts/scan_app_test.py path/to/Lumen.app [--shots DIR] [--keep]                      (macOS)
-  python  src-tauri/scripts/scan_app_test.py path/to/Lumen_<version>_x64-setup.exe [--shots DIR] [--add-chinese]   (Windows)
+  python  src-tauri/scripts/scan_app_test.py path/to/Lumen_<version>_x64-setup.exe [--shots DIR] [--add-chinese] [--require-shot]   (Windows)
 
 The closest thing to a person's computer that CI can do: it installs the app as launcher_test.py does (Windows: the real
 NSIS installer, silent, into a temporary folder), opens it on a fresh app data folder and a vault whose Attachments/
@@ -42,6 +42,7 @@ WIN = os.name == "nt"
 ARGS = sys.argv[1:]
 SHOTS = os.path.abspath(ARGS[ARGS.index("--shots") + 1]) if "--shots" in ARGS else None
 DEBUG_PORT = 9222
+REQUIRE_SHOT = "--require-shot" in ARGS     # CI: the app was built with --features shot-test; no page screenshot or hint is a failure
 PYTHON = ">=3.11,<3.15"             # as tools/wiki.py PDF2RAW_PYTHON
 CAPABILITY = 'Add-WindowsCapability -Online -Name "Language.OCR~~~zh-TW~0.0.1.0"'
 SEEN = set()                        # command lines of the app's child processes, seen while it worked
@@ -237,8 +238,10 @@ def shoot(name, expect=None):
                             os.path.join(SHOTS, name + "-page.png"), "zh-Hant"], capture_output=True, text=True,
                            encoding="utf-8", timeout=120)
         if r.returncode:
-            say("WARN   no page screenshot (%s): %s" % (name, (r.stderr or r.stdout).strip()[-600:]))
+            say("%s no page screenshot (%s): %s" % ("FAIL:" if REQUIRE_SHOT else "WARN  ", name, (r.stderr or r.stdout).strip()[-600:]))
             debug_port_report()
+            if REQUIRE_SHOT:
+                fail("the page could not be driven through the debugging port (is the app built with --features shot-test?)")
         else:
             text = json.loads(r.stdout.strip().splitlines()[-1])["text"]
             open(os.path.join(SHOTS, name + "-list.txt"), "w", encoding="utf-8").write(text)
@@ -252,11 +255,13 @@ def shoot(name, expect=None):
               "$m.Save('%s',[System.Drawing.Imaging.ImageFormat]::Png)" % os.path.join(SHOTS, name + "-screen.png"))
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
         say("ok     screen screenshot %s-screen.png" % name if not r.returncode else "WARN   no screen screenshot: " + r.stderr[-200:])
+    if expect is not None and REQUIRE_SHOT and not text:
+        fail("the to-do list's text could not be read")
     if expect is not None and text:
         for s, want in expect:
             if (s in text) != want:
                 fail("the to-do list %s %r:\n%s" % ("lacks" if want else "shows", s, text[:800]))
-        say("ok     the to-do list reads as expected (%s)" % ", ".join(s[:14] for s, _ in expect))
+        say("ok     the to-do list reads as expected (%s); the screenshots show it with the Connect-AI dialog closed" % ", ".join(s[:14] for s, _ in expect))
 
 
 def main():
@@ -285,7 +290,7 @@ def main():
         json.dump(["jev"], f)                                   # Jev off, as a person who hasn't connected it
     env = dict(os.environ, LUMEN_APP_DIR=data, LUMEN_CLAUDE_PATHS="", PYTHONIOENCODING="utf-8",
                PATH=without_uv(os.environ.get("PATH", "")),
-               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=%d --remote-allow-origins=*" % DEBUG_PORT)
+               LUMEN_TEST_DEBUG_PORT=str(DEBUG_PORT))     # (an app built with --features shot-test opens that port)
     for k in ("TYPESAFE_API_KEY", "LUMEN_UV", "LUMEN_NO_BACKGROUND", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"):
         env.pop(k, None)
     if os.path.exists(os.path.expanduser("~/.config/typesafe/api_key")):
