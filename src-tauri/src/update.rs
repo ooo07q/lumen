@@ -130,7 +130,7 @@ pub fn waiting(app: &AppHandle) -> bool {
         }
         return false;
     }
-    let _ = app;
+    let _ = app; // used only by the update-test branch above; this keeps release builds free of an unused warning
     true
 }
 
