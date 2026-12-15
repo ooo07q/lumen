@@ -351,12 +351,31 @@ def english_share(text):
     return sum(len(w) for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() in freq) / total if total else 0.0
 
 
+JUNK_LINES = 0.25   # more than this share of the text in lines that aren't English: Chinese read by the English engine
+LINE_LOG = []       # the text of every line the final reading of a scan found (ocr_text), for win_not_english
+
+
+def junk_share(lines):
+    """The share of the characters in `lines` (strings) that sit in lines of 6+ characters that aren't English."""
+    junk = total = 0
+    for t in lines:
+        n = len(re.sub(r"\s", "", t))
+        total += n
+        if n >= 6 and english_share(t) < ENGLISH_MIN:
+            junk += n
+    return junk / total if total else 0.0
+
+
 def win_not_english(pages, langs):
-    """Windows with no Traditional Chinese engine: a scan read with the English one as English. True when what came out
-    isn't English (a Chinese scan turned into Latin letters and symbols), so it counts as not read."""
+    """Windows with no Traditional Chinese engine: a scan read with the English one as English. Returns why it isn't
+    (a Chinese scan, or a page with Chinese lines among English ones, turned into Latin letters and symbols; such a
+    scan counts as not read), else ''."""
     if ocr_backend() != "windows-ocr" or langs != ["en-US"] or "zh-Hant" in win_engines():
-        return False
-    return english_share("\n".join(t for _, t in pages)) < ENGLISH_MIN
+        return ""
+    share, junk = english_share("\n".join(t for _, t in pages)), junk_share(LINE_LOG)
+    if share < ENGLISH_MIN or junk > JUNK_LINES:
+        return "english share %.2f, %.0f%% of the text in lines that aren't English" % (share, junk * 100)
+    return ""
 
 
 def win_missing():
@@ -512,6 +531,7 @@ def ocr_pages(doc):
     # Pick languages from a few sample pages: Chinese model if the text is mostly CJK.
     probe = "".join(t for i in sorted({doc.page_count // 4, doc.page_count // 2, 3 * doc.page_count // 4})
                     for t, *_ in ocr_page(doc, i, ["zh-Hant", "en-US"]))
+    del LINE_LOG[:]
     cjk = len(CJK.findall(probe))
     chinese = cjk > 0.3 * max(1, len(re.sub(r"\s", "", probe)))
     langs = (["zh-Hant", "en-US"] if backend == "windows-ocr" else ["zh-Hant", "zh-Hans", "en-US"]) if chinese else ["en-US"]
@@ -545,10 +565,14 @@ def ocr_text(doc, i, langs):
     right; read whole, Vision merges lines that line up across the gutter."""
     r = doc[i].rect
     mid = gutter(doc[i]) if r.width >= 1.25 * r.height else None
+    def read(clip=None):
+        lines = ocr_page(doc, i, langs, clip)
+        LINE_LOG.extend(l[0] for l in lines)
+        return lines_to_text(lines)
     if mid is None:
-        return lines_to_text(ocr_page(doc, i, langs))
+        return read()
     halves = (pymupdf.Rect(r.x0, r.y0, mid, r.y1), pymupdf.Rect(mid, r.y0, r.x1, r.y1))
-    return "\n\n".join(t for t in (lines_to_text(ocr_page(doc, i, langs, h)) for h in halves) if t)
+    return "\n\n".join(t for t in (read(h) for h in halves) if t)
 
 
 def read_chapter_list(pdf):
@@ -814,10 +838,13 @@ def process(pdf, dry, out_dir, force_ocr=False):
         os.rmdir(tmp)
         ocr = ocr_pages(doc)
         ok = ocr and sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) >= 150 * max(1, doc.page_count) * 0.3
-        not_en = bool(ok) and win_not_english(*ocr)      # Chinese read by the English engine: not text
+        not_en = win_not_english(*ocr) if ok else ""     # Chinese read by the English engine: not text
         if not ok or not_en:
-            why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr and not not_en else
-                                                      "; OCR read no English (Chinese scan?)" if ocr else "; OCR unavailable")
+            nchars = sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) if ocr else 0
+            why = "almost no text (scanned PDF?)" + (
+                "; OCR read no English, Chinese scan? (%s)" % not_en if not_en else
+                "; OCR found too little text" + ("" if ocr_backend() != "windows-ocr" else " (%d characters)" % nchars) if ocr
+                else "; OCR unavailable")
             missing = win_missing() if ocr and ocr_backend() == "windows-ocr" else []   # a language pack it may need isn't installed
             if missing:
                 why += "; Windows OCR language missing: " + ", ".join(missing)

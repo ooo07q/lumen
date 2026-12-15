@@ -33,6 +33,15 @@ ZH_DENSE = ["今天早上的天氣非常晴朗", "我們一起走到附近的公
             "傍晚時大家一起回家吃飯", "晚餐之後還要整理房間"] * 4     # 24 lines
 ZH_V = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
         "傍晚時大家一起回家吃飯"]
+ZH_BIG = ["今天天氣很好呢", "我們去公園玩耍", "樹木長出新葉子", "孩子們在玩耍", "大家一起回家吃", "晚餐非常豐盛", "飯後一起去散步", "月亮今晚很明亮"]
+ZH_SMALL = [(ZH[i % 6] + ZH_DENSE[(i + 2) % 6] + ZH[(i + 4) % 6])[:40] for i in range(56)]    # 56 lines of 33-40 characters
+ZH_BOOK = ["第3章　春天的公園", "「今天的天氣非常晴朗，」他說。", "我們在2026年4月走到公園，", "路邊有12棵樹，都長出了新葉子。",
+           "孩子們在草地上玩耍，", "「別跑太快！」母親喊著。", "傍晚時大家一起回家吃飯，", "晚餐之後還要整理房間。"]
+MIX_ZH = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
+          "傍晚時大家一起回家吃飯", "晚餐之後還要整理房間"]
+MIX_EN = ["The weather was clear and warm this morning.", "Children played on the grass near the park.",
+          "We walked home together before the evening meal."]
+MIX = [MIX_ZH[0], MIX_ZH[1], MIX_EN[0], MIX_ZH[2], MIX_ZH[3], MIX_EN[1], MIX_ZH[4], MIX_ZH[5], MIX_EN[2]]
 LEFT = ["Left page first line here.", "Left page second line here.", "Left page third line here.", "Left page last line here."]
 RIGHT = ["Right page first line here.", "Right page second line here.", "Right page third line here.", "Right page last line here."]
 
@@ -77,6 +86,36 @@ def make_pdfs(out):
     for i, t in enumerate(ZH_DENSE):
         d.text((160, 120 + i * 88), t, font=ft, fill=0)
     save("dense.pdf", im)
+    im, d = sheet(1654, 2339)                                       # Chinese, big type: few characters a line
+    ft = ImageFont.truetype(f_zh, 150)
+    for i, t in enumerate(ZH_BIG):
+        d.text((160, 100 + i * 250), t, font=ft, fill=0)
+    save("big.pdf", im)
+    im, d = sheet(1654, 2339)                                       # Chinese, small type over the whole page
+    ft = ImageFont.truetype(f_zh, 26)
+    for i, t in enumerate(ZH_SMALL):
+        d.text((100, 80 + i * 39), t, font=ft, fill=0)
+    save("small.pdf", im)
+    import numpy as np                                               # Chinese, a noisy grey scan: speckle, slight tilt
+    im, d = sheet(1654, 2339)
+    im.paste(225, (0, 0, im.width, im.height))
+    ft = ImageFont.truetype(f_zh, 50)
+    for i, t in enumerate(ZH):
+        d.text((160, 200 + i * 120), t, font=ft, fill=40)
+    im = im.rotate(1.5, fillcolor=225, resample=Image.BICUBIC)
+    a = np.asarray(im).astype(float) + np.random.RandomState(1).normal(0, 14, (im.height, im.width))
+    a[np.random.RandomState(2).rand(*a.shape) < 0.004] = 40
+    save("noisy.pdf", Image.fromarray(np.clip(a, 0, 255).astype("uint8")))
+    im, d = sheet(1654, 2339)                                       # Chinese, a book page: 「」，。 and digits
+    ft = ImageFont.truetype(f_zh, 50)
+    for i, t in enumerate(ZH_BOOK):
+        d.text((160, 200 + i * 120), t, font=ft, fill=0)
+    save("book.pdf", im)
+    im, d = sheet(1654, 2339)                                       # Chinese and English lines on one page
+    ftz, fte = ImageFont.truetype(f_zh, 50), ImageFont.truetype(f_en, 42)
+    for i, t in enumerate(MIX):
+        d.text((160, 200 + i * 110), t, font=ftz if i not in (2, 5, 8) else fte, fill=0)
+    save("mixed.pdf", im)
     im, d = sheet(1654, 2339)                                       # English
     ft = ImageFont.truetype(f_en, 46)
     for i, t in enumerate(EN):
@@ -136,6 +175,10 @@ def unit_tests():
     junk = "J E 7 U fi §C Jl qF ~ | xq zzv wk 3 + Vv ; l1 rn ll ii hh -- ' I l | 1 7"
     check(pdf2raw.english_share(good) > 0.8 and pdf2raw.english_share(junk) < 0.2 and pdf2raw.english_share("") == 0,
           "english_share %.2f / %.2f" % (pdf2raw.english_share(good), pdf2raw.english_share(junk)))
+    en_lines = ["The weather was clear and warm this morning.", "Children played on the grass near the park."]
+    zh_junk = ["J E 7 U fi §C Jl qF ~ | xq zzv", "Ill lI iI ~ ' | J7 fl 5C xq", "fhe qu1ck br0wn f0x jumps 0ver"]
+    check(pdf2raw.junk_share(en_lines) == 0 and pdf2raw.junk_share(en_lines + zh_junk) > pdf2raw.JUNK_LINES
+          and pdf2raw.junk_share(en_lines * 4 + zh_junk[:1]) < pdf2raw.JUNK_LINES, "junk_share: English lines among garbage lines")
     # language tags
     for tag, want in [("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-Hans-CN", None), ("en-US", "en"), ("en", "en"), ("de-DE", None)]:
         check(wiki.ocr_tag(tag) == want, "ocr_tag(%r)" % tag)
@@ -299,7 +342,7 @@ def main():
     run(base + ["python", me, "--inner", "unit", vault])
     print("ok  unit tests (WinRT fakes, CJK joining, retry rule)")
     run(base + ["python", me, "--inner", att, vault])
-    print("ok  made 5 scanned PDFs in " + att)
+    print("ok  made the scanned PDFs in " + att)
 
     out = run(wiki.pdf2raw_cmd(uv))                       # as wiki.py convert_pdfs does
     print(out.strip())
@@ -343,18 +386,27 @@ def main():
     if squash(body).find(squash(LEFT[-1])) > squash(body).find(squash(RIGHT[0])):
         fail("spread: the left page should come before the right one")
     print("ok  spread: left page, then right page")
+    hard = {"chinese": ("".join(ZH), 0.7), "dense": ("".join(ZH_DENSE), 0.7), "vertical": ("".join(ZH_V), 0.6),
+            "big": ("".join(ZH_BIG), 0.7), "small": ("".join(ZH_SMALL), 0.6), "noisy": ("".join(ZH), 0.5),
+            "book": ("".join(ZH_BOOK), 0.6), "mixed": ("".join(MIX), 0.7)}
     if zh:
-        read("chinese", "".join(ZH), 0.7)
-        read("dense", "".join(ZH_DENSE), 0.7)
-        read("vertical", "".join(ZH_V), 0.6)
+        for name, (want, needle) in hard.items():
+            read(name, want, needle)
+        body = note_of("mixed")                                    # both languages in the one note, each readable
+        for what, needle in ((MIX_ZH[3], 0.8), (MIX_EN[1], 0.9)):
+            if similar(what, body) < needle:
+                fail("mixed: %r is not readable in %r" % (what, body[:500]))
+        print("ok  mixed: a Chinese line and an English sentence both read")
         return
-    for name in ("chinese", "dense", "vertical"):
+    for name in hard:     # the English engine alone: none of them may become a note; each says why it was skipped
         if note_of(name) is not None:
-            fail("%s: read although zh-Hant is missing?" % name)
+            fail("%s: written as a note although zh-Hant is missing: %r" % (name, note_of(name)[:600]))
         s = next((v for k, v in skipped.items() if name in k), None)
         if not s or s.get("ocr_missing") != ["zh-Hant"] or s.get("no_ocr"):
             fail("%s: skip entry should have ocr_missing == ['zh-Hant'] and no no_ocr, got %r" % (name, s))
-        print("ok  %s: skipped, ocr_missing == ['zh-Hant']" % name)
+        r = s["reason"]
+        print("ok  %-8s skipped, ocr_missing == ['zh-Hant']; decided by: %s; %s" % (
+            name, "not-English" if "no English" in r else "too-little-text" if "too little" in r else "other", r))
     # server.py's api_queue reports it (in this process, with the server's own code)
     sys.argv = [os.path.join(REPO, "server.py")]
     os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_BACKGROUND="1")
