@@ -2992,11 +2992,17 @@ def api_pdf_setup(body):
     Lumen's app data folder only; the user's shell settings stay as they are), then convert in the background."""
     if READ_ONLY:
         return 403, {"error": RO_ERR}
+    files = body.get("files")
+    if not isinstance(files, list) or not files:
+        return 400, {"error": "files is empty"}
+    picked, ignored = wiki.choose_pdfs(files)      # only what the user ticked is ever converted
+    if not picked:
+        return 400, {"error": "no PDF to convert", "ignored": ignored}
     if pdf_tool():
         background_tidy(force=True)
-        return 200, {"ok": True}
+        return 200, {"ok": True, "picked": picked, "ignored": ignored}
     if _PDFSETUP["status"] == "installing":
-        return 200, {"ok": True}
+        return 200, {"ok": True, "picked": picked, "ignored": ignored}
     _PDFSETUP.update(status="installing", error="")
 
     def run():
@@ -3011,7 +3017,7 @@ def api_pdf_setup(body):
         except Exception as e:                     # noqa: BLE001 - shown in the to-do list, with a retry
             _PDFSETUP.update(status="error", error=str(e)[:300])
     threading.Thread(target=run, daemon=True).start()
-    return 200, {"ok": True}
+    return 200, {"ok": True, "picked": picked, "ignored": ignored}
 
 
 _BG = {"running": False, "last": 0.0, "out": "", "again": False}
@@ -3084,14 +3090,15 @@ def api_queue(q):
         background_tidy()
     try:
         pdf_todo, pdf_failed = wiki.waiting_pdfs()
+        pdf_unpicked = wiki.unpicked_pdfs()
     except Exception:                                  # noqa: BLE001 - the list works without it
-        pdf_todo, pdf_failed = [], []
+        pdf_todo, pdf_failed, pdf_unpicked = [], [], []
     if pdf_todo and pdf_tool():                        # a PDF not converted yet counts too (2026-12-09: one waited, as no
         background_tidy()                              # note was left to rank)
     return 200, {"units": rows, "judged": len(v.triage), "ranking": _BG["running"] and has_jev(),
                  "pdfs": {"waiting": len(pdf_todo), "failed": [f for f, _ in pdf_failed][:20], "tool": bool(pdf_tool()),
                           "setup": _PDFSETUP["status"], "error": _PDFSETUP["error"],
-                          "converting": _BG["running"] and bool(pdf_todo),
+                          "unpicked": pdf_unpicked, "converting": bool(_BG["running"] and pdf_todo and pdf_tool()),   # no converter: nothing converts
                           # scans are read by Apple Vision (Mac) or Windows' text recognition (pdf2raw.py)
                           "ocr_missing": wiki.ocr_missing_pdfs(pdf_failed),   # Windows languages ("zh-Hant", "en") not installed yet
                           "no_ocr": bool(wiki.no_ocr_pdfs(pdf_failed))}}   # scans this computer can't read at all
@@ -4109,7 +4116,7 @@ def _clip(body, jid):
         V.images = attachment_map()
         if r["ctype"] == "pdf":
             background_tidy(force=True)               # a PDF becomes a note to organise
-            return 200, {"file": vrel(full, VAULT), "title": final, "pdf": True}
+            return 200, {"file": vrel(full, VAULT), "title": final, "pdf": True, "pdf_tool": bool(pdf_tool())}
         title = os.path.splitext(final)[0]
         return 200, {"path": clip_save(title, clip.note(title, "![[%s]]" % final, clip.clean(url))), "title": title, "image": True}
     if r.get("problem") and not body.get("anyway"):
