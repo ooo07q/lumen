@@ -8,8 +8,21 @@ edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# Only for src-tauri/scripts/update_test.py (cargo tauri build --features update-test). Release builds and CI never
+# turn it on, and without it none of this code exists. It adds: the update question answered from
+# LUMEN_UPDATE_ANSWER (yes|no), the page's answer to the update's quit question from LUMEN_UPDATE_PAGE (ask|ask-confirm),
+# and a restart that stays in the background and passes LUMEN_APP_DIR and LUMEN_UPDATE_ANSWER on. The update address and
+# key are NOT overridden in code: the test builds with a `--config` layer that replaces plugins.updater (address,
+# pubkey, dangerousInsecureTransportProtocol), the way release.conf.json layers createUpdaterArtifacts.
+update-test = []
+
 [dependencies]
 tauri = { version = "2", features = [] }
+# looking for a newer Lumen on GitHub's releases and installing it (src/update.rs); the question is a system dialog
+tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
+serde_json = "1"                        # tauri::generate_context! (with a plugins section in tauri.conf.json) names this crate; Lumen's own code doesn't use it
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

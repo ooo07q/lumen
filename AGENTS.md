@@ -73,6 +73,33 @@ secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, an
 its password off this machine. It reuses a key already in `~/.tauri` and asks before replacing a different
 `updater.pub` or existing secrets: a new key strands every installed Lumen.
 
+Releases (`.github/workflows/release.yml`): pushing a `v*` tag builds the Mac Apple Silicon and Intel apps (`.dmg`) and
+the Windows NSIS installer (per user) with signed update files (`src-tauri/release.conf.json`, laid over the config
+with `--config`: plain builds make no update files, as they have no key), then one job puts them and `latest.json` on
+the GitHub Release (`scripts/release_manifest.py`: checks the tag is the version, names the files, `--clobber` on a
+re-run). The Mac apps are signed with one self-signed certificate so macOS keeps the folder permissions the person
+allowed across updates (its designated requirement binds to the certificate, not to a cdhash): `bash
+src-tauri/scripts/mac_cert_wizard.sh` (run by a person) makes it and sets the secrets `MAC_SIGNING_CERT_P12` and
+`MAC_SIGNING_CERT_PASSWORD`; `scripts/mac_keychain.sh` imports it into a keychain of its own during the build. Run both wizards
+before the first `v*` tag: the release fails when the certificate or the update key is missing (local and pull request
+builds don't need them). Every installer passes `launcher_test.py` in the release workflow before it is uploaded (the
+Intel app on `macos-15-intel`, a native Intel runner GitHub offers until August 2027). No Apple developer certificate,
+no notarization.
+`python3 src-tauri/scripts/release_test.py` checks the pieces (config, workflow shape, manifest; no build).
+`python3 src-tauri/scripts/update_test.py` (macOS; needs the network, builds twice) builds two versions with a
+throwaway key and certificate, a local web server standing in for GitHub, and checks the update end to end: later,
+a wrong signature, update, update after the page asked first, cancel, the signatures, and that no process is left.
+It runs the app in the background with its own app data and an empty vault, and leaves the keychain search list as it was.
+
+Updates (`src-tauri/src/update.rs`): a few seconds after the page shows, Lumen looks at the latest release; a newer
+version asks in a system dialog, then downloads, asks the page like ⌘Q does, stops the server, installs and opens Lumen
+again (a Mac: in front; Windows: the installer, passive and per user, starts it). When the page asks the user first,
+the update waits for that answer; any other quit request drops it, and the next start asks again. The dialog's words are
+in `update.rs`, not in `static/i18n-*.js`: the shell can't read the page's tables, so `i18n_check` doesn't see them.
+The test-only feature `update-test` (`cargo tauri build --features update-test`, only `update_test.py` uses it) adds
+`LUMEN_UPDATE_ANSWER` and `LUMEN_UPDATE_PAGE` and a background restart; the address and key are never overridden in
+code, the test lays its own `plugins.updater` over the config. Release builds have none of it.
+
 ## Interface text
 
 - Every visible string has its en, ja and ko translations in `static/i18n-*.js`; `i18n_check` lists the missing ones.
