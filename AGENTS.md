@@ -70,7 +70,8 @@ builds, the launcher test on both, and the Chinese-text test on Windows, on pull
 The updater signing key is the maintainer's: `bash src-tauri/scripts/updater_key_wizard.sh` (interactive, run by a
 person) makes it at `~/.tauri/lumen-updater.key`, copies the public key to `src-tauri/updater.pub`, sets the GitHub
 secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and asks for a backup of the key and
-its password off this machine. It never replaces an existing key: a new key strands every installed Lumen.
+its password off this machine. It reuses a key already in `~/.tauri` and asks before replacing a different
+`updater.pub` or existing secrets: a new key strands every installed Lumen.
 
 ## Interface text
 

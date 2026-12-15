@@ -209,13 +209,26 @@ cd "$REPO"
 KEY_DIR="$HOME/.tauri"
 KEY="$KEY_DIR/lumen-updater.key"
 PUB_IN_REPO="src-tauri/updater.pub"
+# tauri 讀的環境變數和 CI 用的 GitHub secret 同名，兩處都用這兩個常數。
 SECRET_KEY=TAURI_SIGNING_PRIVATE_KEY
 SECRET_PW=TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+KEEP_KEY_WARNING="換成新金鑰以後，已經裝好的 Lumen 都收不到更新。"
 
+if [[ ! -t 0 ]]; then
+  warn "這支腳本要在終端機裡由人操作，不能用管線餵輸入。"
+  exit 1
+fi
 if ! cargo tauri --version >/dev/null 2>&1; then
   warn "找不到 cargo tauri。請先安裝：cargo install tauri-cli --version '^2'"
   exit 1
 fi
+if ! gh auth status >/dev/null 2>&1; then
+  warn "gh 還沒登入。請先執行 gh auth login，再重跑這支腳本。"
+  exit 1
+fi
+
+probe=""
+trap '[[ -n "$probe" ]] && rm -f "$probe" "$probe.sig"' EXIT
 
 banner "Lumen 更新簽章金鑰"
 
@@ -226,8 +239,8 @@ say "已經裝好的 Lumen 只接受簽過名的更新。"
 printf '\n'
 if [[ -f "$KEY" ]]; then
   note "這台電腦已經有一把：$KEY"
-  warn "不要換掉正在用的金鑰：換了以後，已經裝好的 Lumen 都收不到更新。"
   say "這次沿用它，不重新產生。"
+  warn "$KEEP_KEY_WARNING"
 else
   step "接下來 tauri 會要你設一個密碼，再輸入一次確認。"
   step "請設一個不是空白的密碼，並且記好：之後還要再輸入一次。"
@@ -238,6 +251,13 @@ fi
 if [[ ! -f "$KEY.pub" ]]; then
   warn "找不到公鑰 $KEY.pub，無法繼續。"
   exit 1
+fi
+if [[ -f "$PUB_IN_REPO" ]] && ! cmp -s "$KEY.pub" "$PUB_IN_REPO"; then
+  warn "repo 裡的 $PUB_IN_REPO 和這台電腦的公鑰不一樣。"
+  if ! confirm "要用這台電腦的公鑰取代它嗎？（$KEEP_KEY_WARNING）"; then
+    say "保留 repo 裡的公鑰。請先弄清楚哪一把才是正在用的金鑰，再重跑。"
+    exit 1
+  fi
 fi
 cp "$KEY.pub" "$PUB_IN_REPO"
 printf '\n  %s✓ 公鑰已複製到%s %s\n' "$GREEN" "$RESET" "$PUB_IN_REPO"
@@ -251,20 +271,25 @@ printf '\n'
 while true; do
   ask_secret LUMEN_KEY_PW "金鑰密碼："
   if [[ -z "$LUMEN_KEY_PW" ]]; then
-    warn "密碼是空的。這把金鑰若真的沒設密碼，請按 Ctrl-C 結束，刪掉 $KEY 後重跑並設一個密碼。"
+    warn "密碼是空的。如果這把金鑰真的沒設密碼，而且還沒拿去用："
+    warn "按 Ctrl-C 結束，把 $KEY 和 $KEY.pub 移到垃圾桶，再重跑並設一個密碼。"
     continue
   fi
   probe=$(mktemp)
   printf 'lumen\n' > "$probe"
-  if env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PATH \
-       TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$LUMEN_KEY_PW" \
-       cargo tauri signer sign -f "$KEY" "$probe" >/dev/null 2>&1; then
-    rm -f "$probe" "$probe.sig"
+  sign_ok=0
+  sign_err=$(env -u "$SECRET_KEY" -u TAURI_SIGNING_PRIVATE_KEY_PATH \
+       "$SECRET_PW=$LUMEN_KEY_PW" \
+       cargo tauri signer sign -f "$KEY" "$probe" 2>&1 >/dev/null) && sign_ok=1
+  rm -f "$probe" "$probe.sig"
+  probe=""
+  if (( sign_ok )); then
     printf '  %s✓ 密碼正確，試簽成功%s\n' "$GREEN" "$RESET"
     break
   fi
-  rm -f "$probe" "$probe.sig"
-  warn "試簽失敗：密碼和金鑰對不上，請再輸入一次。"
+  warn "試簽失敗，tauri 的訊息："
+  note "  $(printf '%s' "$sign_err" | tail -n 3)"
+  say "如果是密碼不對，請再輸入一次；其他錯誤請按 Ctrl-C 結束。"
 done
 pause "按 Enter 繼續。"
 
@@ -274,9 +299,12 @@ say "GitHub Actions 打包時要用私鑰和密碼簽更新檔，所以兩者都
 note "  $SECRET_KEY        私鑰檔的內容"
 note "  $SECRET_PW  密碼"
 printf '\n'
-existing=$(gh secret list --json name -q '.[].name' 2>/dev/null || true)
+if ! existing=$(gh secret list --json name -q '.[].name'); then
+  warn "讀不到這個 repo 的 GitHub secrets，無法繼續。"
+  exit 1
+fi
 if grep -qx "$SECRET_KEY" <<<"$existing" && \
-   ! confirm "GitHub 上已經有 $SECRET_KEY。要用這台電腦的金鑰覆寫嗎？（換金鑰會讓已裝好的 Lumen 收不到更新）"; then
+   ! confirm "GitHub 上已經有 $SECRET_KEY。要用這台電腦的金鑰覆寫嗎？（$KEEP_KEY_WARNING）"; then
   say "保留 GitHub 上原本的 secrets，不覆寫。"
 else
   set_secret "$SECRET_KEY" "$(cat "$KEY")"
@@ -292,24 +320,11 @@ warn "GitHub 上的 secret 設好就讀不回來，不能當備份。"
 note "金鑰遺失，已經裝好的 Lumen 就永遠收不到更新。"
 printf '\n'
 step "在密碼管理器新增一筆「Lumen 更新簽章金鑰」。"
-step "貼上金鑰檔的內容（$KEY），再填上密碼。"
-copied=0
-if command -v pbcopy >/dev/null 2>&1; then clip=pbcopy
-elif command -v clip.exe >/dev/null 2>&1; then clip=clip.exe
-else clip=""; fi
-if [[ -n "$clip" ]] && confirm "要把金鑰檔內容複製到剪貼簿嗎？"; then
-  "$clip" < "$KEY"
-  copied=1
-  printf '  %s✓ 已複製金鑰檔內容%s\n' "$GREEN" "$RESET"
-fi
+step "把金鑰檔 $KEY 附加進去（或用 cat 印出內容、複製貼上），再填上密碼。"
 printf '\n'
-until confirm "金鑰檔內容和密碼都存到這台電腦以外了嗎？"; do
-  if confirm "先結束，之後再備份？"; then
-    SKIPPED+=("備份金鑰檔（$KEY）和密碼到這台電腦以外")
-    break
-  fi
+until confirm "金鑰檔和密碼都存到這台電腦以外了嗎？"; do
+  note "還沒存好就先去存；真的要停，按 Ctrl-C，之後重跑會沿用同一把金鑰。"
 done
-if (( copied )); then printf '' | "$clip"; note "剪貼簿已清空。"; fi
 unset LUMEN_KEY_PW
 
 finish
