@@ -53,12 +53,18 @@
       return [...sub].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })).map(([k, v]) => fold(base + "/" + k, k, v)).concat(here.map(noteLeaf)); };   // (arrange() reorders them when a sort is chosen)
     const folder = ([k, fs]) => fold(m.R + k, k, fs);
     // 還沒整理: the notes still to organise, in the order Jev suggests (asked for when you open it)
-    const queue = () => { const lab = u => u.decision === "unranked" ? T("還沒排順序") : QUEUE_LABEL[u.decision] || "";
-      const n = { place: "raw", pin: "top", todo: true, dir: ROOT(), label: T("還沒整理"), sub: KL("{0} 篇", todo(m.notes)), note: T('<div class="hint">打開一篇筆記，按「整理進知識庫」；你的筆記不會被更改。</div>'), kids: () => n._k || [],
+    const queue = () => { const lab = u => u.decision === "unranked" ? (n._q ? T("Jev 正在排順序") : T("還沒排順序")) : QUEUE_LABEL[u.decision] || "";
+      const n = { place: "raw", pin: "top", todo: true, dir: ROOT(), label: T("還沒整理"), sub: KL("{0} 篇", todo(m.notes)), kids: () => n._k || [],
+        // under the sentence come the PDF lines (waiting, converting, failed, a missing scan language), only when there are some
+        get note() { return T('<div class="hint">打開一篇筆記，按「整理進知識庫」；你的筆記不會被更改。</div>') + (n._q ? rankHint({ ranking: true }) : "") + (n._p ? pdfHints({ pdfs: n._p }) : ""); },
         load: async () => { const qd = await api("/api/queue"), judged = new Set(qd.units.map(u => u.unit)), un = new Set();
+          n._p = qd.pdfs || null; n._q = !!qd.ranking; clearTimeout(n._t);
+          if (n._q || (n._p && (n._p.converting || n._p.setup === "installing"))) n._t = setTimeout(() => { if (el && stack[stack.length - 1] === n) renew(); }, 8000);   // 8 s refresh while Jev ranks, converting or installing (the rows move into their ranked order when it ends), as long as this page is open (renew keeps the scroll and the row picked)
           for (const f of m.t.raw) if (!f.done && !closed(f.path) && !judged.has(unitOf(f.path))) un.add(unitOf(f.path));
-          return qd.units.concat([...un].map(unit => ({ unit, decision: "unranked" }))).map(u => { const name = notesRel(u.unit).replace(/\.md$/, "");
-            return /\.md$/.test(u.unit) ? leaf(u.unit, name, T("筆記"), lab(u)) : { place: "raw", dir: u.unit, label: name, sub: lab(u), kids: () => m.t.raw.filter(f => f.path.startsWith(u.unit + "/") && !f.done).map(noteLeaf) }; }); } };
+          // PDFs not picked yet come first, ticked like the notes: only the picked ones are converted (addsrc.js todoPage)
+          const pdfs = ((qd.pdfs && qd.pdfs.unpicked) || []).map(f => ({ ...leaf(f.path, baseName(f.path).replace(/\.pdf$/i, ""), T("附件"), "PDF", f.mtime), pdf: true }));
+          return pdfs.concat(qd.units.concat([...un].map(unit => ({ unit, decision: "unranked" }))).map(u => { const name = notesRel(u.unit).replace(/\.md$/, "");
+            return /\.md$/.test(u.unit) ? leaf(u.unit, name, T("筆記"), lab(u)) : { place: "raw", dir: u.unit, label: name, sub: lab(u), kids: () => m.t.raw.filter(f => f.path.startsWith(u.unit + "/") && !f.done).map(noteLeaf) }; })); } };
       return n; };
     const jnote = '<div class="hint">' + (JANY().length ? KL("{0} 篇日記，", m.journal.length) + JSAY() : KL("{0} 篇日記，只留在這台電腦：不提供給任何 AI，也不會整理進知識庫。", m.journal.length)) + "</div>";
     return { label: T("資料夾"), kids: () => inOrder([
@@ -176,13 +182,13 @@
       old.classList.add("gone", dir > 0 ? "l2" : "r"); setTimeout(() => old.remove(), 260);
     } else { if (old) old.remove(); vp.append(pg); }
     if (cur.todo && cur._k && NX.addSource && !S.tree.read_only) NX.addSource.todoPage(pg, rows, fit);   // 還沒整理: tick several (addsrc.js)
-    fit(); mark();
+    fit(); mark(true);
   }
   function fit() {   // as tall as the level it shows, up to what fits under the button
     const vp = el.querySelector(".fp-vp"), pg = page(), room = Math.min(560, innerHeight - el.getBoundingClientRect().top - 24) - el.querySelector(".fp-h").offsetHeight - (O.box ? 0 : el.querySelector(".fp-f").offsetHeight);
     vp.style.height = Math.max(48, Math.min(room, pg.scrollHeight)) + "px";
   }
-  function mark() { const p = page(); if (!p) return; p.querySelectorAll("[data-i]").forEach((b, i) => b.classList.toggle("on", i === sel)); const on = p.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" }); }
+  function mark(still) { const p = page(); if (!p) return; p.querySelectorAll("[data-i]").forEach((b, i) => b.classList.toggle("on", i === sel)); const on = p.querySelector(".on"); if (on && !still) on.scrollIntoView({ block: "nearest" }); }   // still: a fresh draw (the panel is still growing to its height, so scrolling to the row would hide the lines above the list)
   function pick(i, newTab) { const n = rows[i]; if (!n) return; if (n.kids) { stack.push(n); inp().value = ""; draw(1); if (n.load && !n._l) n._l = n.load().then(k => { n._k = k; }, () => { n._k = []; }).then(() => { if (el && stack[stack.length - 1] === n) draw(0); }); } else { hide(); openNote(n.path, { newTab }); } }
   function back() { if (stack.length < 2) return; stack.pop(); inp().value = ""; draw(-1); }
   function key(e) {
@@ -207,7 +213,7 @@
     const nst = [root()];
     for (const o of stack.slice(1)) {
       const n = nst[nst.length - 1].kids().find(x => x.kids && x.place === o.place && x.label === o.label && x.dir === o.dir); if (!n) break;
-      if (n.load) { n._k = o._k; n._l = n.load().then(k => { n._k = k; }, () => { n._k = n._k || []; }).then(() => { if (el && stack[stack.length - 1] === n) draw(0); }); }   // 還沒整理 asks again; the old list shows meanwhile
+      if (n.load) { n._k = o._k; n._p = o._p; n._q = o._q; n._l = n.load().then(k => { n._k = k; }, () => { n._k = n._k || []; }).then(() => { if (el && stack[stack.length - 1] === n) { const pg = page(), top = pg ? pg.scrollTop : 0, was = sel; draw(0); sel = Math.min(was, rows.length - 1); if (page()) page().scrollTop = top; mark(true); } }); }   // 還沒整理 asks again; the old list shows meanwhile
       nst.push(n);
     }
     const same = nst.length === stack.length, pg = page(), top = pg ? pg.scrollTop : 0, was = sel, on = rows[sel], k = on && (on.path || on.label);
@@ -298,5 +304,5 @@
     if (!d) return; e.preventDefault(); e.stopPropagation(); moveFile(p, d);
   }, true);
   document.addEventListener("dragend", unrest);
-  NX.folders = { show, hide, toggle: o => el ? hide() : show(o), isOpen: () => !!el, fromBox: () => !!(el && O.box), ownsBox: () => !!(el && O.box && !typesOut()), filter: () => draw(0), depth: () => stack.length, dropDir };
+  NX.folders = { show, hide, toggle: o => el ? hide() : show(o), isOpen: () => !!el, fromBox: () => !!(el && O.box), ownsBox: () => !!(el && O.box && !typesOut()), filter: () => draw(0), depth: () => stack.length, dropDir, renew };
 })();
