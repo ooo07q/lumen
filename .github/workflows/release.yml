@@ -2,6 +2,8 @@
 # files and attaches them, with latest.json, to a GitHub Release (ticket #12). The Mac apps are signed with one
 # self-signed certificate (so macOS keeps the folder permissions the person allowed across updates); no Apple
 # developer certificate, no notarization.
+# Every installer passes the launcher test (the app opens, serves, quits and leaves nothing behind; the same one ci.yml
+# runs) before it is uploaded, and the release job needs all three: a broken installer never ships.
 # Only the tag starts it: pull requests never get the update key, and their builds (ci.yml) stay unsigned.
 name: Release
 
@@ -22,14 +24,13 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-latest, bundles: "app,dmg", python: python3 }
-          - { target: x86_64-apple-darwin, os: macos-latest, bundles: "app,dmg", python: python3 }   # built on the Apple Silicon runner
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, bundles: "nsis", python: python }
+          - { target: aarch64-apple-darwin, os: macos-latest, bundles: "app,dmg" }
+          # Intel: built and tested on a real Intel Mac runner, not on an Apple Silicon one. GitHub's last Intel image, offered until
+          # August 2027 (actions/runner-images#13046); after that the Intel app can't be tested here and this line goes.
+          - { target: x86_64-apple-darwin, os: macos-15-intel, bundles: "app,dmg" }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, bundles: "nsis" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5          # stage.py, the build's first step
@@ -54,18 +55,40 @@ jobs:
           CERT_P12: ${{ secrets.MAC_SIGNING_CERT_P12 }}
           CERT_PASSWORD: ${{ secrets.MAC_SIGNING_CERT_PASSWORD }}
         run: |
-          if [ -z "$CERT_P12" ]; then
-            echo "::warning::No MAC_SIGNING_CERT_P12 secret: this Mac build is not signed (run src-tauri/scripts/mac_cert_wizard.sh)"
-            exit 0
+          if [ -z "$CERT_P12" ] || [ -z "$CERT_PASSWORD" ]; then
+            echo "::error::The secrets MAC_SIGNING_CERT_P12 and MAC_SIGNING_CERT_PASSWORD are not both set. Run src-tauri/scripts/mac_cert_wizard.sh first: a Mac app without the certificate would lose the folder permissions the person allowed at every update."
+            exit 1
           fi
           echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          bash src-tauri/scripts/mac_keychain.sh setup "$RUNNER_TEMP/cert.p12" "$CERT_PASSWORD" "$RUNNER_TEMP/signing.keychain-db"
+          CERT_PASSWORD="$CERT_PASSWORD" bash src-tauri/scripts/mac_keychain.sh setup "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/signing.keychain-db"
           rm -f "$RUNNER_TEMP/cert.p12"
           echo "APPLE_SIGNING_IDENTITY=Lumen Release Signing" >> "$GITHUB_ENV"
+      - name: The update key is there
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::The secrets TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD are not both set. Run src-tauri/scripts/updater_key_wizard.sh first."
+            exit 1
+          fi
       - name: Build, with the signed update file
         working-directory: src-tauri
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config release.conf.json
+      - name: Launcher test, Mac (the app as built, signed; empty vault, fresh app data; quits with SIGTERM, as ⌘Q does)
+        if: runner.os == 'macOS'
+        run: python3 src-tauri/scripts/launcher_test.py "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Lumen.app"
+      - name: Launcher test, Windows (installs the installer silently, empty vault, fresh app data; closes the window)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item "src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe").FullName
+          python src-tauri/scripts/launcher_test.py $setup
       - name: Mac, certificate removed
         if: always() && runner.os == 'macOS'
         shell: bash
@@ -104,4 +127,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" release-files/* --title "${GITHUB_REF_NAME}" --generate-notes
+          # a re-run finds the release it made before: the files are put there again, over the old ones
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release-files/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release-files/* --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

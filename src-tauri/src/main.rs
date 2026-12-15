@@ -76,9 +76,14 @@ fn before_quit(app: &AppHandle) {
 /// that hangs can't save anything anyway. `go` runs on "quit", `wait` on "ask"; either may run on another thread.
 fn ask_page(app: &AppHandle, go: fn(&AppHandle), wait: fn(&AppHandle)) {
     let Some(win) = app.get_webview_window("main") else { return go(app) };
+    let own = update::take_own_ask(note); // any other quit request drops an update that waits for the user's answer
     let n = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
     note(&format!("shell: asks the page before quitting ({n})"));
     let js = r#"(function () { try { return typeof lumenBeforeQuit === "function" ? lumenBeforeQuit() : "quit"; } catch (e) { return "quit"; } })()"#;
+    #[cfg(feature = "update-test")]
+    let js = if own { update::page_answer().unwrap_or(js) } else { js };
+    #[cfg(not(feature = "update-test"))]
+    let _ = own;
     let a = app.clone();
     if win.eval_with_callback(js, move |r| {
         if ANSWERED.fetch_max(n, Ordering::SeqCst) >= n {
@@ -375,6 +380,114 @@ fn setup_failed(app: &AppHandle, why: &str) {
     app.exit(1);
 }
 
+/// What the window's setup does (called from the builder's setup hook, which logs a failure instead of panicking).
+fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<dyn std::error::Error>> {
+        quit_on_sigterm(app.handle().clone());
+        if let Ok(list) = std::env::var("LUMEN_READ_TRANSCRIPT") {
+            read_for_test(app.handle().clone(), list, server::app_dir(&app.path().data_dir()?));
+            return Ok(());
+        }
+        own_quit_item(app)?;
+        #[cfg(target_os = "macos")]
+        mac_quit::install(app.handle());
+        let line = Arc::new(Mutex::new(Line::default()));
+        let on_load = line.clone();
+        let origin: Arc<Mutex<Option<String>>> = Arc::default(); // the server's http://127.0.0.1:<port>, once known
+        let (o1, o2) = (origin.clone(), origin.clone());
+        let a = app.handle().clone();
+        let saving: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default(); // download link -> where it goes
+        let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            .title("Lumen")
+            .inner_size(1280.0, 820.0)
+            .min_inner_size(640.0, 480.0)
+            .disable_drag_drop_handler() // files dropped from Finder / File Explorer reach the page, as in a browser
+            .on_navigation(move |u| {
+                let ours = o1.lock().unwrap().as_deref() == Some(u.origin().ascii_serialization().as_str());
+                if ours && u.path() == QUIT_PATH {
+                    update::confirmed(); // (an update that waited for this answer goes on)
+                    quit(&a);
+                    return false;
+                }
+                true
+            })
+            .on_new_window(move |u, _| {
+                // the server's own pages (a file 在新視窗打開) in a window of Lumen's, which has the access key;
+                // anything else in the default browser
+                if o2.lock().unwrap().as_deref() == Some(u.origin().ascii_serialization().as_str()) {
+                    return NewWindowResponse::Allow;
+                }
+                open_in_browser(&u);
+                NewWindowResponse::Deny
+            })
+            .on_download(move |w, e| {
+                match e {
+                    // the system's Downloads folder, under a name not taken yet (as a browser does)
+                    DownloadEvent::Requested { url, destination } => {
+                        saving.lock().unwrap().insert(url.to_string(), destination.clone());
+                    }
+                    DownloadEvent::Finished { url, path, success } => {
+                        let to = path.or_else(|| saving.lock().unwrap().remove(url.as_str())); // none on macOS
+                        let name = to.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                        let _ = w.eval(format!("window.lumenSaved && lumenSaved({:?}, {})", name.unwrap_or_default(), success));
+                    }
+                    _ => {}
+                }
+                true
+            })
+            .on_page_load(move |w, p| {
+                // the loading page, not the server's (on Windows the bundled page is http://tauri.localhost too)
+                if p.event() == PageLoadEvent::Finished && p.url().host_str() != Some("127.0.0.1") {
+                    on_load.lock().unwrap().page_loaded(&w);
+                }
+            })
+            .build()?;
+        let res = app.path().resource_dir()?.join("server");
+        let data = server::app_dir(&app.path().data_dir()?);
+        let srv = srv.clone();
+        std::thread::spawn(move || {
+            let show = |what: server::Show| {
+                server::log(&data, &format!("shell: shows {}", what.name()));
+                line.lock().unwrap().show(&win, what);
+            };
+            match srv.start(&res, &data, show) {
+                Ok(url) => match url.parse::<Url>() {
+                    Ok(u) => {
+                        let o = u.origin().ascii_serialization();
+                        // the server's page, and only it, may use the shell's commands
+                        let page = CapabilityBuilder::new("page").remote(format!("{o}/*")).local(false)
+                            .window("main").permission("allow-read-transcript")
+                            .permission("allow-set-labels").permission("allow-close-window");
+                        if let Err(e) = win.app_handle().add_capability(page) {
+                            server::log(&data, &format!("shell: no transcripts for the page: {e}"));
+                        }
+                        *origin.lock().unwrap() = Some(o);
+                        SERVING.store(true, Ordering::SeqCst);
+                        let _ = win.navigate(u);
+                        update::start(win.app_handle().clone(), note, |a| {
+                            update::own_ask();
+                            ask_page(a, |a| { update::confirmed(); quit(a) }, |a| {
+                                if update::waiting(a) {
+                                    show_main(a);
+                                }
+                            })
+                        });
+                    }
+                    Err(e) => server::log(&data, &format!("shell: bad server link {url}: {e}")),
+                },
+                Err(server::StartError::Stopped) => {} // the app is quitting
+                Err(server::StartError::Failed(e)) => {
+                    server::log(&data, &format!("shell: {e}"));
+                    show(server::Show::Failed);
+                }
+                Err(server::StartError::Says(what, e)) => {
+                    server::log(&data, &format!("shell: {e}"));
+                    show(what);
+                }
+            }
+        });
+    Ok(())
+}
+
 fn main() {
     let server = Arc::new(server::Server::default());
     let srv = server.clone();
@@ -396,109 +509,9 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![read_transcript, set_labels, close_window])
         .setup(move |app| {
-            // a failure here is logged and Lumen ends normally: returning the error would make Tauri panic inside the
+            // a failure is logged and Lumen ends normally: returning the error would make Tauri panic inside the
             // system's Apple Event handler, which macOS reports as a crash
-            let started: Result<(), Box<dyn std::error::Error>> = (|| {
-            quit_on_sigterm(app.handle().clone());
-            if let Ok(list) = std::env::var("LUMEN_READ_TRANSCRIPT") {
-                read_for_test(app.handle().clone(), list, server::app_dir(&app.path().data_dir()?));
-                return Ok(());
-            }
-            own_quit_item(app)?;
-            #[cfg(target_os = "macos")]
-            mac_quit::install(app.handle());
-            let line = Arc::new(Mutex::new(Line::default()));
-            let on_load = line.clone();
-            let origin: Arc<Mutex<Option<String>>> = Arc::default(); // the server's http://127.0.0.1:<port>, once known
-            let (o1, o2) = (origin.clone(), origin.clone());
-            let a = app.handle().clone();
-            let saving: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default(); // download link -> where it goes
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Lumen")
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(640.0, 480.0)
-                .disable_drag_drop_handler() // files dropped from Finder / File Explorer reach the page, as in a browser
-                .on_navigation(move |u| {
-                    let ours = o1.lock().unwrap().as_deref() == Some(u.origin().ascii_serialization().as_str());
-                    if ours && u.path() == QUIT_PATH {
-                        quit(&a);
-                        return false;
-                    }
-                    true
-                })
-                .on_new_window(move |u, _| {
-                    // the server's own pages (a file 在新視窗打開) in a window of Lumen's, which has the access key;
-                    // anything else in the default browser
-                    if o2.lock().unwrap().as_deref() == Some(u.origin().ascii_serialization().as_str()) {
-                        return NewWindowResponse::Allow;
-                    }
-                    open_in_browser(&u);
-                    NewWindowResponse::Deny
-                })
-                .on_download(move |w, e| {
-                    match e {
-                        // the system's Downloads folder, under a name not taken yet (as a browser does)
-                        DownloadEvent::Requested { url, destination } => {
-                            saving.lock().unwrap().insert(url.to_string(), destination.clone());
-                        }
-                        DownloadEvent::Finished { url, path, success } => {
-                            let to = path.or_else(|| saving.lock().unwrap().remove(url.as_str())); // none on macOS
-                            let name = to.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-                            let _ = w.eval(format!("window.lumenSaved && lumenSaved({:?}, {})", name.unwrap_or_default(), success));
-                        }
-                        _ => {}
-                    }
-                    true
-                })
-                .on_page_load(move |w, p| {
-                    // the loading page, not the server's (on Windows the bundled page is http://tauri.localhost too)
-                    if p.event() == PageLoadEvent::Finished && p.url().host_str() != Some("127.0.0.1") {
-                        on_load.lock().unwrap().page_loaded(&w);
-                    }
-                })
-                .build()?;
-            let res = app.path().resource_dir()?.join("server");
-            let data = server::app_dir(&app.path().data_dir()?);
-            let srv = srv.clone();
-            std::thread::spawn(move || {
-                let show = |what: server::Show| {
-                    server::log(&data, &format!("shell: shows {}", what.name()));
-                    line.lock().unwrap().show(&win, what);
-                };
-                match srv.start(&res, &data, show) {
-                    Ok(url) => match url.parse::<Url>() {
-                        Ok(u) => {
-                            let o = u.origin().ascii_serialization();
-                            // the server's page, and only it, may use the shell's commands
-                            let page = CapabilityBuilder::new("page").remote(format!("{o}/*")).local(false)
-                                .window("main").permission("allow-read-transcript")
-                                .permission("allow-set-labels").permission("allow-close-window");
-                            if let Err(e) = win.app_handle().add_capability(page) {
-                                server::log(&data, &format!("shell: no transcripts for the page: {e}"));
-                            }
-                            *origin.lock().unwrap() = Some(o);
-                            SERVING.store(true, Ordering::SeqCst);
-                            let _ = win.navigate(u);
-                            update::start(win.app_handle().clone(), note, |a| {
-                                ask_page(a, |a| { update::restart_after_install(); quit(a) }, show_main)
-                            });
-                        }
-                        Err(e) => server::log(&data, &format!("shell: bad server link {url}: {e}")),
-                    },
-                    Err(server::StartError::Stopped) => {} // the app is quitting
-                    Err(server::StartError::Failed(e)) => {
-                        server::log(&data, &format!("shell: {e}"));
-                        show(server::Show::Failed);
-                    }
-                    Err(server::StartError::Says(what, e)) => {
-                        server::log(&data, &format!("shell: {e}"));
-                        show(what);
-                    }
-                }
-            });
-            Ok(())
-            })();
-            if let Err(e) = started {
+            if let Err(e) = start_app(app, srv.clone()) {
                 setup_failed(app.handle(), &e.to_string());
             }
             Ok(())

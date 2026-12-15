@@ -70,6 +70,23 @@ check(re.search(r"^  release:\n(?:.*\n)*?    permissions:\n      contents: write
 check("needs: build" in wf and "--check-tag" in wf, "the release waits for all builds; the tag is checked first")
 check("mac_keychain.sh setup" in wf and "mac_keychain.sh teardown" in wf and "secrets.MAC_SIGNING_CERT_P12" in wf
       and "Lumen Release Signing" in wf, "the Mac builds import the certificate from secrets and remove it after")
+check(re.search(r"^    env:", wf, re.M) is None, "no job-level env: secrets only reach the steps that use them")
+check(wf.count("secrets.TAURI_SIGNING_PRIVATE_KEY }}") == 2 and "--clobber" in wf and "python:" not in wf,
+      "the update key is checked first and reaches the build; a re-run uploads over the release; no unused matrix column")
+# every installer passes the launcher test before it is uploaded; the release needs all builds
+build_job = wf[wf.index("  build:"):wf.index("  release:")]
+check("target: x86_64-apple-darwin, os: macos-15-intel" in wf and "August 2027" in wf, "the Intel app is built on an Intel runner, with its end date noted")
+check("--target ${{ matrix.target }}" in build_job and re.search(r"\bcross\b", wf.lower()) is None, "no cross build")
+steps = build_job.index("name: Launcher test, Mac") < build_job.index("name: Launcher test, Windows") < build_job.index("actions/upload-artifact")
+check(build_job.index("Build, with the signed update file") < build_job.index("name: Launcher test, Mac") and steps and
+      build_job.count("launcher_test.py") == 2, "each build passes the launcher test before the upload")
+check("continue-on-error" not in wf and "fail-fast: true" in wf and "needs: build" in wf,
+      "a failed launcher test (or build) stops the release")
+cert_step = build_job[build_job.index("name: Mac, certificate (the same"):build_job.index("name: The update key is there")]
+key_step = build_job[build_job.index("name: The update key is there"):build_job.index("name: Build, with the signed update file")]
+check("::error::" in cert_step and "exit 1" in cert_step and "::warning::" not in wf and "exit 0" not in cert_step
+      and "MAC_SIGNING_CERT_PASSWORD" in cert_step.split("run:")[1], "a missing certificate or password fails the release, it doesn't just warn")
+check("::error::" in key_step and "exit 1" in key_step, "a missing update key fails the release")
 check("APPLE_CERTIFICATE" not in wf and "APPLE_ID" not in wf, "no Apple developer certificate or notarization settings")
 check(wf.count("MAC_SIGNING_CERT_P12 }}") == 1 and "if: runner.os == 'macOS'" in wf, "the certificate only reaches one Mac step")
 check("MAC_SIGNING" not in open(os.path.join(REPO, ".github", "workflows", "ci.yml")).read(), "ci.yml never sees the certificate")

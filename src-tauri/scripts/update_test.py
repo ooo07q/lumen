@@ -14,6 +14,9 @@ for them (the `update-test` feature, which release builds never have). Then it c
   3b. both versions have the same designated requirement, tied to the certificate and not to a cdhash (so the system's
      folder permissions stay with the app across updates), and `codesign --verify --deep --strict` passes for both and
      for the app after the update;
+  5. when the page asks the user first (answered for it: LUMEN_UPDATE_PAGE) and the user confirms, the same happens;
+  6. when the user cancels and goes on, nothing is installed, now or later, and the update is offered again at the
+     next start;
   4. when the new Lumen quits, no server or child process is left and the port is free.
 The first run downloads Python into a fresh app data folder, so it needs the network. It leaves the release build of
 src-tauri/target as the last build here (the next `cargo tauri build` replaces it).
@@ -141,10 +144,12 @@ def main():
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", os.path.join(tmp, "c.key"),
                     "-out", os.path.join(tmp, "c.pem"), "-days", "30", "-config", cnf], check=True, capture_output=True)
     subprocess.run(["openssl", "pkcs12", "-export", "-inkey", os.path.join(tmp, "c.key"), "-in", os.path.join(tmp, "c.pem"),
-                    "-out", os.path.join(tmp, "c.p12"), "-passout", "pass:test"], check=True, capture_output=True)
+                    "-out", os.path.join(tmp, "c.p12"), "-passout", "env:P12_PW"], check=True, capture_output=True,
+                   env=dict(os.environ, P12_PW="test"))
     keychain = os.path.join(tmp, "signing.keychain-db")
     kc_sh = os.path.join(HERE, "mac_keychain.sh")
-    subprocess.run(["bash", kc_sh, "setup", os.path.join(tmp, "c.p12"), "test", keychain], check=True, capture_output=True)
+    subprocess.run(["bash", kc_sh, "setup", os.path.join(tmp, "c.p12"), keychain], check=True, capture_output=True,
+                   env=dict(os.environ, CERT_PASSWORD="test"))
     atexit.register(lambda: subprocess.run(["bash", kc_sh, "teardown", keychain], capture_output=True))
 
     def requirement(app):
@@ -227,12 +232,12 @@ def main():
     if version_of(app) != old_v:
         fail("the installed app is not %s" % old_v)
 
-    def open_app(answer):
+    def open_app(answer, page=None):
         """Opens the installed Lumen through LaunchServices, in the background (-g), with no window state to restore, and
         with this test's own app data folder and vault: nothing of the person's is read or written."""
         before = set(lumen_pids(app))
-        subprocess.run(["open", "-n", "-g", app, "--env", "LUMEN_APP_DIR=" + data, "--env", "LUMEN_UPDATE_ANSWER=" + answer,
-                        "--args", "-ApplePersistenceIgnoreState", "YES"], check=True)
+        subprocess.run(["open", "-n", "-g", app, "--env", "LUMEN_APP_DIR=" + data, "--env", "LUMEN_UPDATE_ANSWER=" + answer]
+                       + (["--env", "LUMEN_UPDATE_PAGE=" + page] if page else []) + ["--args", "-ApplePersistenceIgnoreState", "YES"], check=True)
         pid = wait(lambda: [q for q in lumen_pids(app) if q not in before], 30, "the app to start", data)[0]
         port = wait(lambda: int(open(os.path.join(data, "port")).read().strip()) if os.path.exists(os.path.join(data, "port")) else None,
                     900, "the saved port", data)
@@ -270,52 +275,97 @@ def main():
         print("ok  3. a signature from another key is refused: %s still runs" % old_v)
         quit_app(pid, port)
 
-        # 2. "update"
+        installs = [0]
+
+        def fresh_install():
+            """The older Lumen again, in a folder of its own (nothing is deleted)."""
+            nonlocal app
+            installs[0] += 1
+            d = os.path.join(tmp, "installed-%d" % installs[0])
+            os.makedirs(d)
+            app = os.path.join(d, "Lumen.app")
+            shutil.copytree(os.path.join(olddir, "Lumen.app"), app, symlinks=True)
+
+        def updates(label, page):
+            """The update goes through: `page` is what the page answers to the quit question (None: nothing to ask)."""
+            fresh_install()
+            mark = len(log_of(data))
+            old_pid, port = open_app("yes", page)
+            kids = below(old_pid)
+            if not kids:
+                fail("no server process under the old Lumen", data)
+            wait(lambda: "update: installed %s" % new_v in log_of(data)[mark:], 120, "the install", data)
+            wait(lambda: version_of(app) == new_v, 30, "Lumen.app to be the new version", data)
+            print("ok  %s. Lumen.app is %s now (was %s)" % (label, new_v, old_v))
+            verify(app, "the updated Lumen.app")
+            if requirement(app) != ra:
+                fail("the updated app's requirement changed: %s" % requirement(app))
+            print("ok     the signature of the updated app is valid and its requirement is the same")
+            wait(lambda: not alive(old_pid), 30, "the old Lumen to end", data)
+            left = [k for k in kids if alive(k)]
+            if left:
+                fail("the old Lumen left processes behind: %s" % left, data)
+            print("ok     the old Lumen and its server are gone")
+            newp = wait(lambda: [q for q in lumen_pids(app) if q != old_pid], 60, "Lumen to open again", data)
+            wait(lambda: "update: Lumen is up to date" in log_of(data)[mark:], 90, "the new Lumen to say 'up to date'", data)
+            port2 = int(open(os.path.join(data, "port")).read().strip())
+            wait(lambda: urllib.request.urlopen("http://127.0.0.1:%d/" % port2, timeout=2).status == 200 if listening(port2) else False,
+                 600, "the new server", data)
+            print("ok     Lumen opened again as %s (desktop.log: up to date), its server answers on port %d" % (new_v, port2))
+            pid = newp[0]
+            kids2 = below(pid)
+            os.kill(pid, signal.SIGTERM)
+            wait(lambda: not alive(pid), 30, "the new Lumen to quit", data)
+            wait(lambda: not listening(port2), 10, "the port to be free", data)
+            time.sleep(1)
+            if [k for k in kids2 if alive(k)]:
+                fail("the new Lumen left processes behind", data)
+            print("ok     after quitting, no server or child process is left and the port is free")
+
+        # 2. "update", the page has nothing to ask
         publish(sig_new)
-        old_pid, port = open_app("yes")
-        kids = below(old_pid)
-        if not kids:
-            fail("no server process under the old Lumen", data)
-        wait(lambda: "update: installed %s" % new_v in log_of(data), 120, "the install", data)
-        wait(lambda: version_of(app) == new_v, 30, "Lumen.app to be the new version", data)
-        print("ok  2. Lumen.app is %s now (was %s)" % (new_v, old_v))
-        verify(app, "the updated Lumen.app")
-        if requirement(app) != ra:
-            fail("the updated app's requirement changed: %s" % requirement(app))
-        print("ok     the signature of the updated app is valid and its requirement is the same")
-        wait(lambda: not alive(old_pid), 30, "the old Lumen to end", data)
-        left = [k for k in kids if alive(k)]
-        if left:
-            fail("the old Lumen left processes behind: %s" % left, data)
-        print("ok     the old Lumen and its server are gone")
-        newp = wait(lambda: [q for q in lumen_pids(app) if q != old_pid], 60, "Lumen to open again", data)
-        wait(lambda: log_of(data).count("update: Lumen is up to date") >= 1, 90, "the new Lumen to say 'up to date'", data)
-        port2 = int(open(os.path.join(data, "port")).read().strip())
-        wait(lambda: urllib.request.urlopen("http://127.0.0.1:%d/" % port2, timeout=2).status == 200 if listening(port2) else False,
-             600, "the new server", data)
-        print("ok     Lumen opened again as %s (desktop.log: up to date), its server answers on port %d" % (new_v, port2))
-        pid = newp[0]
-        kids2 = below(pid)
-        os.kill(pid, signal.SIGTERM)
-        wait(lambda: not alive(pid), 30, "the new Lumen to quit", data)
-        wait(lambda: not listening(port2), 10, "the port to be free", data)
-        time.sleep(1)
-        if [k for k in kids2 if alive(k)]:
-            fail("the new Lumen left processes behind", data)
-        print("ok  4. after quitting, no server or child process is left and the port is free")
+        updates("2", None)
+        # 5. "update", the page asks first and the user confirms: the same, installed and opened again
+        updates("5", "ask-confirm")
+
+        # 6. "update", the page asks first and the user cancels and goes on: nothing is installed later
+        fresh_install()
+        mark = len(log_of(data))
+        pid, port = open_app("yes", "ask")
+        wait(lambda: "update: downloaded; asking before quitting" in log_of(data)[mark:], 60, "the update to wait for the answer", data)
+        time.sleep(3)
+        if version_of(app) != old_v or not alive(pid):
+            fail("an update that waits for the answer changed something", data)
+        # the user "cancels": goes on, and later quits (a quit request of another kind: the system's own, as ⌘Q is)
+        subprocess.run(["osascript", "-e", 'tell application "%s" to quit' % os.path.realpath(app)], capture_output=True, timeout=30)
+        wait(lambda: not alive(pid), 30, "the app to quit", data)
+        time.sleep(3)
+        text = log_of(data)[mark:]
+        if "update: dropped" not in text or "update: installed" in text or version_of(app) != old_v or \
+           [q for q in lumen_pids(app)]:
+            fail("a cancelled update was installed or Lumen opened again", data)
+        print("ok  6. cancelled: the update was dropped, %s stays, Lumen did not open again" % old_v)
+        wait(lambda: not listening(port), 10, "the port to be free", data)
+        # (asked again at the next start: the same update is found again)
+        pid, port = open_app("no")
+        wait(lambda: "update: not now" in log_of(data)[mark:], 60, "the update to be found again", data)
+        quit_app(pid, port)
+        print("ok     asked again at the next start")
         if crashes() - reports:
             fail("macOS wrote a crash report: %s" % sorted(crashes() - reports))
         print("ok     no crash report")
         print("PASS")
     finally:
-        for q in lumen_pids(app):               # whatever of this test is left: only what runs from its own folder
-            for k in below(q) + [q]:
-                try:
-                    os.kill(k, signal.SIGKILL)
-                except OSError:
-                    pass
+        root = os.path.realpath(tmp)
+        for q, (_, cmd) in list(processes().items()):      # whatever of this test is left: only what runs from its own folder
+            if cmd.startswith(root):
+                for k in below(q) + [q]:
+                    try:
+                        os.kill(k, signal.SIGKILL)
+                    except OSError:
+                        pass
         time.sleep(1)
-        print("Lumen from the test still running: %s" % (lumen_pids(app) or "none"))
+        print("Lumen from the test still running: %s" % ([q for q, (_, c) in processes().items() if c.startswith(root)] or "none"))
         httpd.shutdown()
         print("kept " + tmp if KEEP else "left in " + tmp)
 

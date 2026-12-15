@@ -1,10 +1,11 @@
 //! Updates: a little after the server's page shows, Lumen looks for a newer version on GitHub's releases
 //! (tauri.conf.json plugins.updater: the address and the key the update file must be signed with). When there is one, a
 //! system dialog asks whether to update now. "Update" downloads it, then asks the page the way ⌘Q does (main.rs
-//! ask_page): when nothing would be lost the server stops, the new version is installed and Lumen opens again; when
-//! the page asks the user first (AI work running, a note not saved), Lumen waits for that answer and, if the user
-//! quits, installs the update as Lumen ends. "Later" asks again at the next start. No network, or any failure: silent
-//! (a line in desktop.log).
+//! ask_page). When nothing would be lost, the server stops, the new version is installed and Lumen opens again. When the
+//! page asks the user first (AI work running, a note not saved), Lumen waits: if the user quits, the update is
+//! installed and Lumen opens again; any other quit request in between (the user cancelled and went on) drops the
+//! update, which is asked about again at the next start. "Later" asks again at the next start too. No network, or any
+//! failure: silent (a line in desktop.log).
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Mutex;
@@ -15,8 +16,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The update that was agreed to and downloaded, waiting for the server to stop (install_pending).
 static PENDING: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
-/// Open Lumen again after installing: only when the update itself ended it, not when the user quit after being asked.
-static RESTART: AtomicBool = AtomicBool::new(false);
+/// The user said yes to quitting for the update (the page said "quit", or the user confirmed the page's question):
+/// only then is the update installed.
+static CONFIRMED: AtomicBool = AtomicBool::new(false);
+/// The next ask_page call is the update's own (any other one means the user is doing something else).
+static OWN_ASK: AtomicBool = AtomicBool::new(false);
 
 /// What the dialog says, in the page's language (document.documentElement.lang): the question, "update", "later".
 fn words(lang: &str) -> (&'static str, &'static str, &'static str) {
@@ -50,11 +54,11 @@ fn agreed(app: &AppHandle) -> bool {
         .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), later.into())).blocking_show()
 }
 
-/// Looks, asks, downloads; `quit` then runs Lumen's usual way out (main.rs before_quit) with the update waiting.
-pub fn start(app: AppHandle, note: fn(&str), before_quit: fn(&AppHandle)) {
+/// Looks, asks, downloads; `ask_and_quit` then runs Lumen's usual way out (main.rs ask_page, marked with `own_ask`)
+/// with the update waiting.
+pub fn start(app: AppHandle, note: fn(&str), ask_and_quit: fn(&AppHandle)) {
     tauri::async_runtime::spawn(async move {
-        let wait = if cfg!(feature = "update-test") { 1 } else { 5 };
-        tokio_sleep(wait).await;
+        pause(if cfg!(feature = "update-test") { 1 } else { 5 }).await;
         let found = async {
             let update = app.updater_builder().timeout(Duration::from_secs(30)).build()?.check().await?;
             Ok::<_, tauri_plugin_updater::Error>(update)
@@ -74,33 +78,82 @@ pub fn start(app: AppHandle, note: fn(&str), before_quit: fn(&AppHandle)) {
             Err(e) => return note(&format!("update: the download failed ({e})")),
         };
         note("update: downloaded; asking before quitting");
+        CONFIRMED.store(false, Ordering::SeqCst);
         *PENDING.lock().unwrap() = Some((update, bytes));
-        before_quit(&app);
+        ask_and_quit(&app);
     });
 }
 
-async fn tokio_sleep(secs: u64) {
+async fn pause(secs: u64) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(Duration::from_secs(secs))).await;
 }
 
-/// The page said "quit": the way out that also restarts (see RESTART).
-pub fn restart_after_install() {
+/// Called just before the update's own ask_page.
+pub fn own_ask() {
+    OWN_ASK.store(true, Ordering::SeqCst);
+}
+
+/// Called at the start of every ask_page: true when it is the update's own. Any other one (⌘Q, the Dock's Quit, the
+/// close button before the page loaded) means the user cancelled the update's question and goes on, so the update is
+/// dropped and asked about again at the next start.
+pub fn take_own_ask(note: fn(&str)) -> bool {
+    if OWN_ASK.swap(false, Ordering::SeqCst) {
+        return true;
+    }
+    if PENDING.lock().unwrap().take().is_some() {
+        CONFIRMED.store(false, Ordering::SeqCst);
+        note("update: dropped (the user went on); asks again at the next start");
+    }
+    false
+}
+
+/// The user said yes to quitting: the page said "quit", or the user confirmed its question (QUIT_PATH).
+pub fn confirmed() {
     if PENDING.lock().unwrap().is_some() {
-        RESTART.store(true, Ordering::SeqCst);
+        CONFIRMED.store(true, Ordering::SeqCst);
     }
 }
 
-/// Lumen is ending and the server has stopped: installs the update that was agreed to, and opens Lumen again when the
-/// update ended it. On Windows the installer takes over from here (the app ends and the installer opens it again).
+/// The page asks the user first: Lumen waits for the answer. (An update test can have the answer given for it:
+/// LUMEN_UPDATE_PAGE=ask-confirm, the user confirms at once, or ask, nobody answers; then no window is brought forward.)
+/// True when the window should come forward for the question.
+pub fn waiting(app: &AppHandle) -> bool {
+    #[cfg(feature = "update-test")]
+    if let Ok(mode) = std::env::var("LUMEN_UPDATE_PAGE") {
+        if mode == "ask-confirm" {
+            if let Some(w) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let _ = w.eval("window.location.href = '/__lumen/quit'");
+                });
+            }
+        }
+        return false;
+    }
+    let _ = app;
+    true
+}
+
+/// An update test only: what the page answers to the update's own ask_page, in place of lumenBeforeQuit().
+#[cfg(feature = "update-test")]
+pub fn page_answer() -> Option<&'static str> {
+    match std::env::var("LUMEN_UPDATE_PAGE").as_deref() {
+        Ok("ask") | Ok("ask-confirm") => Some(r#""ask""#),
+        _ => None,
+    }
+}
+
+/// Lumen is ending and the server has stopped: installs the update the user said yes to, and opens Lumen again. On Windows the installer takes over from here (the app ends and the installer opens it again).
 pub fn install_pending(app: &AppHandle, note: fn(&str)) {
     let Some((update, bytes)) = PENDING.lock().unwrap().take() else { return };
+    if !CONFIRMED.load(Ordering::SeqCst) {
+        return note("update: Lumen quit without the user's yes; not installed");
+    }
     match update.install(&bytes) {
         Ok(()) => {
             note(&format!("update: installed {}", update.version));
-            if RESTART.load(Ordering::SeqCst) {
-                note("update: opening Lumen again");
-                relaunch(app);
-            }
+            note("update: opening Lumen again");
+            relaunch(app);
         }
         Err(e) => note(&format!("update: the install failed ({e})")),
     }
@@ -118,7 +171,6 @@ fn relaunch(app: &AppHandle) {
     #[cfg(feature = "update-test")]
     {
         cmd.arg("-g");
-        let _ = app;
     }
     cmd.arg(bundle);
     #[cfg(feature = "update-test")]

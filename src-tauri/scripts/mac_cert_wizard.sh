@@ -227,7 +227,18 @@ if ! gh auth status >/dev/null 2>&1; then
 fi
 
 work=""
-trap '[[ -n "$work" ]] && rm -rf "$work"' EXIT
+probe_kc=""
+# the EXIT trap also runs on Ctrl-C: the search list is put back whatever happens after the probe keychain is added
+cleanup() {
+  if [[ -n "$probe_kc" ]]; then
+    bash "$REPO/src-tauri/scripts/mac_keychain.sh" teardown "$probe_kc" >/dev/null 2>&1 || true
+    probe_kc=""
+  fi
+  [[ -n "$work" ]] && rm -rf "$work"
+  return 0
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 banner "Lumen Mac 簽名憑證"
 
@@ -262,7 +273,7 @@ CNF
   # 10 年；過期後要重做，到時使用者要再允許一次
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/c.key" -out "$work/c.pem" -days 3650 -config "$work/cert.cnf" 2>/dev/null
   mkdir -p "$CERT_DIR"
-  (umask 077 && openssl pkcs12 -export -inkey "$work/c.key" -in "$work/c.pem" -out "$P12" -passout "pass:$LUMEN_CERT_PW")
+  (umask 077 && LUMEN_P12_PW="$LUMEN_CERT_PW" openssl pkcs12 -export -inkey "$work/c.key" -in "$work/c.pem" -out "$P12" -passout env:LUMEN_P12_PW)
   rm -rf "$work"; work=""
   printf '\n  %s✓ 憑證已存到%s %s\n' "$GREEN" "$RESET" "$P12"
 fi
@@ -275,17 +286,17 @@ say "不會動到你的登入鑰匙圈。"
 printf '\n'
 work=$(mktemp -d)
 cp /bin/echo "$work/probe"
-if bash "$REPO/src-tauri/scripts/mac_keychain.sh" setup "$P12" "$LUMEN_CERT_PW" "$work/probe.keychain-db" >/dev/null 2>&1 \
+probe_kc="$work/probe.keychain-db"
+if CERT_PASSWORD="$LUMEN_CERT_PW" bash "$REPO/src-tauri/scripts/mac_keychain.sh" setup "$P12" "$probe_kc" >/dev/null 2>&1 \
    && codesign --force -s "$IDENTITY" "$work/probe" >/dev/null 2>&1 \
    && codesign --verify "$work/probe" >/dev/null 2>&1; then
-  bash "$REPO/src-tauri/scripts/mac_keychain.sh" teardown "$work/probe.keychain-db" >/dev/null 2>&1 || true
   printf '  %s✓ 密碼正確，試簽成功%s\n' "$GREEN" "$RESET"
 else
-  bash "$REPO/src-tauri/scripts/mac_keychain.sh" teardown "$work/probe.keychain-db" >/dev/null 2>&1 || true
+  cleanup
   warn "試簽失敗：密碼不對，或憑證有問題。請重跑這支腳本。"
   exit 1
 fi
-rm -rf "$work"; work=""
+cleanup
 pause "按 Enter 繼續。"
 
 # ── 3. 設成 GitHub secrets ────────────────────────────────────────────────
