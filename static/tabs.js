@@ -44,7 +44,7 @@
     raf = 0; if (!D || !D.on) return; const b = bar.getBoundingClientRect(), dy = D.ey - D.sy, out = D.ey < b.top - EDGE || D.ey > b.bottom + EDGE || D.ex < b.left - EDGE || D.ex > b.right + EDGE; let x = D.ex - D.gx;
     
     put(x, D.y + (Math.abs(dy) <= EDGE ? dy * .2 : dy - Math.sign(dy) * EDGE * .8));
-    if (!out && bar.scrollWidth > bar.clientWidth) { const p = D.ex - b.left, s = p < 32 ? -1 : p > b.width - 32 ? 1 : 0; if (s) { const o = bar.scrollLeft; bar.scrollLeft += s * 8; if (bar.scrollLeft !== o) raf = requestAnimationFrame(frame); } }
+    if (!out && bar.scrollWidth > bar.clientWidth) { const p = D.ex - b.left, s = p < 32 ? -1 : p > b.width - 32 ? 1 : 0; if (s) { const n = performance.now(), dt = D.sl ? Math.min(.05, (n - D.sl) / 1000) : 0; D.sl = n; D.acc = (D.acc || 0) + s * 480 * dt; const k = Math.trunc(D.acc); D.acc -= k; if (k) bar.scrollLeft += k; if (s < 0 ? bar.scrollLeft > 0 : bar.scrollLeft < bar.scrollWidth - bar.clientWidth - 1) raf = requestAnimationFrame(frame); } else D.sl = 0; }
     const mid = x - b.left + bar.scrollLeft + D.w / 2; let to = D.from; if (!out) { to = 0; D.list.forEach((_, i) => { if (i !== D.from && D.L[i] + D.w0[i] / 2 < mid) to++; }); }
     if (to !== D.to) { D.to = to; D.list.forEach((o, i) => { if (i === D.from) return; const s = to > D.from && i > D.from && i <= to ? -D.step : to < D.from && i < D.from && i >= to ? D.step : 0; o.style.transform = s ? "translateX(" + s + "px)" : ""; }); }
     if (window.NX && NX.drag) { if (out && !D.zone) { D.zone = true; NX.drag.start({ tab: D.t }); } else if (!out && D.zone) { D.zone = false; NX.drag.end(); } if (D.zone) D.hand.classList.toggle("over", !!NX.drag.over({ clientX: D.ex, clientY: D.ey })); else D.hand.classList.remove("over"); }

@@ -108,6 +108,12 @@ The test-only feature `update-test` (`cargo tauri build --features update-test`,
 `LUMEN_UPDATE_ANSWER` and `LUMEN_UPDATE_PAGE` and a background restart; the address and key are never overridden in
 code, the test lays its own `plugins.updater` over the config. Release builds have none of it.
 
+Frame rate (Mac): WKWebView holds the page near 60 fps even on a 120 Hz display; `mac_fps` in `main.rs` turns that
+off with WebKit's private `_setEnabled:forFeature:` (logged in `desktop.log` as "frame rate"). `python3
+src-tauri/scripts/fps_test.py <Lumen.app> [--both]` checks it on a build with the test-only feature `fps-test`
+(`cargo tauri build --bundles app --features fps-test`): it reads the page's rAF rate and fails below 90% of a display
+faster than 70 Hz. Run it with the display on and the window visible. WebView2 on Windows follows the display itself.
+
 ## Interface text
 
 - Every visible string has its en, ja and ko translations in `static/i18n-*.js`; `i18n_check` lists the missing ones.
