@@ -69,11 +69,22 @@ def main():
     import server
     print("app data: " + app)
 
-    server.open_vault(vault)              # as when the user opens it: a tidy starts 3 s later and converts the PDF
+    server.open_vault(vault)              # as when the user opens it: a tidy starts 3 s later; it converts nothing until the PDF is picked
     found = server.pdf_tool()
     if os.path.basename(found) != os.path.basename(os.path.join(app, "bin", "uv.exe" if os.name == "nt" else "uv")):
         fail("Lumen did not find its uv by this system's name (found %r)" % found)
     print("ok  1. Lumen found " + found)
+
+    rel = "Attachments/" + NAME + ".pdf"
+    time.sleep(8)                          # let the first tidy run: nothing is picked, so nothing converts
+    if any(f.endswith(".md") for _, _, fs in os.walk(vault) for f in fs):
+        fail("a note was made from a PDF nobody picked")
+    if rel not in [u["path"] for u in server.wiki.unpicked_pdfs()]:
+        fail("the PDF should show as unpicked before a pick: %r" % (server.wiki.unpicked_pdfs(),))
+    print("ok  1b. before a pick nothing converts and the PDF is unpicked")
+    code, res = server.api_pdf_setup({"files": [rel]})            # the user picks it (the converter is there already)
+    if code != 200 or res.get("picked") != [rel]:
+        fail("/api/pdf/setup answered %s %r" % (code, res))
 
     def named(text):
         return NAME in text or TITLE in text

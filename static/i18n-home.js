@@ -250,7 +250,7 @@ for (const [z, e, j, k] of [
 ["貼上的圖片", "Pasted image", "貼り付けた画像", "붙여넣은 이미지"],
 ["勾選幾篇筆記，一次整理。", "Tick a few notes to organise them in one go.", "いくつか選んで、まとめて整理します。", "몇 개를 골라 한 번에 정리합니다."],
 ["全選", "Select all", "すべて選択", "모두 선택"],
-["全不選", "Select none", "選択を解除", "선택 해제"],
+["取消全選", "Deselect all", "選択を解除", "선택 해제"],
 ["整理進知識庫（{0} 篇）", "Organise into the knowledge base ({0})", "ナレッジベースに整理（{0} 件）", "지식 베이스에 정리 ({0}개)"],
 ["排隊中", "Queued", "順番待ち", "대기 중"],
 ["整理中", "Organising", "整理中", "정리 중"],

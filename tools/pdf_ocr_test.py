@@ -317,6 +317,7 @@ def unit_tests():
     pdf = os.path.join(att, "scan.pdf")
     open(pdf, "wb").write(b"%PDF-1.4\n")
     rel = wiki.vrel(pdf)
+    wiki.choose_pdfs([rel])                      # only PDFs the user picked are tried (again)
     with open(wiki.PDF2RAW_SKIPPED, "w", encoding="utf-8") as f:
         json.dump({rel: {"reason": "x", "mtime": os.path.getmtime(pdf), "ocr_missing": ["zh-Hant"]}}, f)
     real = wiki.installed_ocr_langs

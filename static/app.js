@@ -389,6 +389,26 @@ function renderJournal(el, filter) {
 
 // ---------- 筆記 › 待整理 (triage order; the same notes the orange dots mark)
 
+// 「Jev 正在替新筆記排順序…」 with its spinner, while Jev ranks new notes (資料夾 › 筆記 › 還沒整理, folders.js)
+const rankHint = q => q.ranking ? T('<div class="hint"><span class="spin"></span> Jev 正在替新筆記排順序…</div>') : "";
+// The PDF lines under 「打開一篇筆記…」 on 資料夾 › 筆記 › 還沒整理 (folders.js): waiting, converting, failed, and the missing
+// scan-language hints (server.py api_queue, ticket #18). q is /api/queue's answer; "" when there is nothing to say.
+function pdfHints(q) {
+  const ocrMissing = (q.pdfs && q.pdfs.ocr_missing) || [];
+  const P = q.pdfs || {}, need = P.tool ? 0 : (P.unpicked || []).length || P.waiting;   // without the converter: the PDFs not picked yet (else the picked ones)
+  return (P.waiting || need ? '<div class="hint">' + (P.converting ? KL('<span class="spin"></span> 正在把 {0} 個 PDF 轉成筆記…', P.waiting)
+      : P.setup === "installing" ? T('<span class="spin"></span> 正在下載轉檔工具…')
+      : !P.tool ? KL("有 {0} 個 PDF 要先轉成筆記，第一次會先下載轉檔工具。", need) +
+        (P.error ? T('<br><span class="cn-err">上次安裝失敗：') + esc(P.error) + "</span>" : "")
+      : KL("有 {0} 個 PDF 等著轉成筆記。", P.waiting)) + "</div>" : "") +
+    (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) +
+      "</div>" : "") +
+    // a scan that failed for lack of a Windows text-recognition language (server.py api_queue, ticket #18), or a
+    // computer that can't read scans at all
+    (ocrMissing.includes("zh-Hant") ? '<div class="hint">' + esc(T("無法讀取的掃描 PDF 如果是中文，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
+    (ocrMissing.includes("en") ? '<div class="hint">' + esc(T("無法讀取的掃描 PDF 如果是英文，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
+    (q.pdfs && q.pdfs.no_ocr && !ocrMissing.length ? '<div class="hint">' + esc(T("這台電腦讀不出掃描 PDF 裡的文字。")) + "</div>" : "");
+}
 let queueData = null;
 async function renderQueue(el, filter) {
   if (!queueData) {
@@ -405,22 +425,8 @@ async function renderQueue(el, filter) {
     if (!judged.has(unit)) unranked.set(unit, (unranked.get(unit) || 0) + 1);
   }
   const units = [...q.units, ...[...unranked].map(([unit, files]) => ({ unit, files, decision: "unranked" }))];
-  const ocrMissing = (q.pdfs && q.pdfs.ocr_missing) || [];
   let html = T('<div class="hint">打開一篇筆記，按「整理進知識庫」；你的筆記不會被更改。</div>') +
-    (q.ranking ? T('<div class="hint"><span class="spin"></span> Jev 正在替新筆記排順序…</div>') : "") +
-    (q.pdfs && q.pdfs.waiting ? '<div class="hint">' + (q.pdfs.converting ? KL('<span class="spin"></span> 正在把 {0} 個 PDF 轉成筆記…', q.pdfs.waiting)
-      : q.pdfs.setup === "installing" ? T('<span class="spin"></span> 正在下載轉檔工具…')
-      : !q.pdfs.tool ? KL("有 {0} 個 PDF 要先轉成筆記，第一次會先下載轉檔工具。", q.pdfs.waiting) +
-        (q.pdfs.error ? T('<br><span class="cn-err">上次安裝失敗：') + esc(q.pdfs.error) + "</span>" : "") +
-        T(' <button class="primary" data-pdf-setup>轉成筆記</button>')
-      : KL("有 {0} 個 PDF 等著轉成筆記。", q.pdfs.waiting)) + "</div>" : "") +
-    (q.pdfs && q.pdfs.failed.length ? T('<div class="hint">轉不出文字的 PDF：') + q.pdfs.failed.map(f => esc(baseName(f))).join(T("、")) +
-      "</div>" : "") +
-    // a scan that failed for lack of a Windows text-recognition language (server.py api_queue, ticket #18), or a
-    // computer that can't read scans at all
-    (ocrMissing.includes("zh-Hant") ? '<div class="hint">' + esc(T("無法讀取的掃描 PDF 如果是中文，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
-    (ocrMissing.includes("en") ? '<div class="hint">' + esc(T("無法讀取的掃描 PDF 如果是英文，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
-    (q.pdfs && q.pdfs.no_ocr && !ocrMissing.length ? '<div class="hint">' + esc(T("這台電腦讀不出掃描 PDF 裡的文字。")) + "</div>" : "");
+    rankHint(q) + pdfHints(q);
   if (q.ranking || (q.pdfs && (q.pdfs.converting || q.pdfs.setup === "installing"))) setTimeout(() => { if (S.sideTab === "raw" && S.rawMode === "todo") { queueData = null; renderTree(); } }, 8000);
   let last = null;
   for (const u of units.filter(u => !filter || u.unit.toLowerCase().includes(filter))) {
@@ -478,7 +484,6 @@ async function renderAssets(el, filter) {
 $("#tree").addEventListener("click", e => {
   const del = e.target.closest("[data-del]");
   if (del) { e.stopPropagation(); deleteFile(del.dataset.del); return; }
-  if (e.target.closest("[data-pdf-setup]")) { setupPdf(); return; }
   const row = e.target.closest(".row");
   if (!row) return;
   if (row.dataset.folder) {
@@ -660,30 +665,31 @@ async function moveFile(path, dir) {
 }
 
 async function importFiles(files, dir) {
-  let notes = 0, atts = 0, last = null, needPdf = false;
+  let notes = 0, atts = 0, last = null; const needPdf = [];
   for (const f of files) {
     if (f.size > 200 * 1048576) { toast(T("「") + f.name + T("」超過 200 MB")); continue; }
     try {
       const r = await api("/api/import", { name: f.name, dir, data: await fileToBase64(f) });
       r.note ? notes++ : atts++; last = r.path;
-      if (r.pdf_tool === false) needPdf = true;
+      if (r.pdf_tool === false) needPdf.push(r.path);
     } catch (e) { toast(T("「") + f.name + T("」匯入失敗：") + e.message); }
   }
   if (!last) return;
   await refreshTree();
   toast(notes && atts ? KL("匯入 {0} 篇筆記、{1} 個附件。", notes, atts) : notes ? KL("匯入 {0} 篇筆記。", notes) : KL("匯入 {0} 個附件。", atts));
   if (files.length === 1) openNote(last);
-  if (needPdf) offerPdfSetup();
+  if (needPdf.length) offerPdfSetup(needPdf);
 }
 
 // A PDF needs converting into a note before it can be searched or organised; the first time, Lumen asks once and then
 // downloads the converter itself (the user never has to know its name).
-async function offerPdfSetup() {
+async function offerPdfSetup(files) {   // files: the PDFs just added; only those are converted
+  if (!files || !files.length) return;
   if (!(await dialog(T("把 PDF 轉成筆記？"), T("<p>轉成筆記後就能搜尋和整理，第一次會先下載轉檔工具。</p>"), T("轉成筆記")))) return;
-  await setupPdf();
+  await setupPdf(files);
 }
-async function setupPdf() {
-  try { await api("/api/pdf/setup", {}); toast(T("正在準備轉檔，完成後 PDF 會出現在筆記裡。")); queueData = null; renderTree(); }
+async function setupPdf(files) {   // files: the PDFs the user picked (rel paths); nothing converts unless picked
+  try { await api("/api/pdf/setup", { files }); toast(T("正在準備轉檔，完成後 PDF 會出現在筆記裡。")); queueData = null; renderTree(); if (window.NX && NX.folders && NX.folders.renew) NX.folders.renew(); }
   catch (e) { toast(T("開始轉檔失敗：") + e.message); }
 }
 
@@ -1750,7 +1756,7 @@ async function attach(files) {
     try {
       const r = await api("/api/attach", { name: f.name || "pasted.png", data: await fileToBase64(f) });
       TREE.images[r.name.toLowerCase()] = r.path; assetsData = null;
-      if (r.pdf_tool === false) setTimeout(offerPdfSetup, 4000);
+      if (r.pdf_tool === false) setTimeout(() => offerPdfSetup([r.path]), 4000);
       links.push((r.image ? "![[" : "[[") + r.name + "]]");
     } catch (e) { toast(T("「") + f.name + T("」儲存失敗：") + e.message); }
   }

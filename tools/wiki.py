@@ -542,6 +542,7 @@ ATTACH = attachment_folder()
 ATTACH_DIRS = sorted({ATTACH} | ({os.path.join(RAW, "assets")} if os.path.isdir(os.path.join(RAW, "assets")) else set()))
 PDF_DIRS = [d for d in ATTACH_DIRS if not any(d.startswith(o + os.sep) for o in ATTACH_DIRS)]   # PDFs anywhere under these
 PDF2RAW_SKIPPED = os.path.join(DATA, ".pdf2raw_skipped.json")
+PDF_CHOSEN = os.path.join(DATA, ".pdf_chosen.json")     # the PDFs the user picked to convert (app data, never the vault)
 
 
 _PDF_LINKS = {}   # a note's full path → (its mtime, the PDF its frontmatter `pdf:` names, or None)
@@ -635,10 +636,61 @@ def _ocr_retry(missing):
     return have is None or bool(set(missing) & have)
 
 
+def chosen_pdfs():
+    """The set of vault-relative PDF paths the user picked to convert. Nothing converts unless it is in here."""
+    try:
+        d = json.load(open(PDF_CHOSEN, encoding="utf-8"))
+        return {norm(x) for x in d.get("files", []) if isinstance(x, str)}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def choose_pdfs(files):
+    """Add `files` (vault-relative paths) to the picked set. Returns (picked, ignored): only existing PDFs under the
+    PDF folders count."""
+    have, picked, ignored = chosen_pdfs(), [], []
+    for f in files:
+        rel = norm(str(f))
+        full = os.path.join(VAULT, rel)
+        ok = (rel.lower().endswith(".pdf") and not rel.startswith("..") and os.path.isfile(full)
+              and any(os.path.abspath(full).startswith(os.path.abspath(d) + os.sep) for d in PDF_DIRS))
+        (picked if ok else ignored).append(rel if ok else str(f))
+    if picked:
+        os.makedirs(os.path.dirname(PDF_CHOSEN), exist_ok=True)
+        tmp = PDF_CHOSEN + ".tmp"
+        json.dump({"files": sorted(have | set(picked))}, open(tmp, "w", encoding="utf-8"), ensure_ascii=False)
+        os.replace(tmp, PDF_CHOSEN)
+    return picked, ignored
+
+
+def _all_pdfs():
+    for root, dirs, files in (w for d in PDF_DIRS for w in os.walk(d)):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for fn in sorted(files):
+            if fn.lower().endswith(".pdf"):
+                yield vrel(os.path.join(root, fn))
+
+
+def unpicked_pdfs(limit=200):
+    """PDFs not converted and not picked: [{path, size, mtime}], by name."""
+    done, chosen = set(pdf_links()), chosen_pdfs()
+    out = []
+    for rel in sorted(_all_pdfs()):
+        if norm(rel) in done or norm(rel) in chosen:
+            continue
+        try:
+            st = os.stat(os.path.join(VAULT, rel))
+        except OSError:
+            continue
+        out.append({"path": rel, "size": st.st_size, "mtime": st.st_mtime})
+    return out[:limit]
+
+
 def waiting_pdfs():
-    """PDFs under raw/assets/ that no raw note points to (frontmatter `pdf:`), split into
-    (to convert, could not convert)."""
+    """PDFs under raw/assets/ that the user picked and no raw note points to (frontmatter `pdf:`), split into
+    (to convert, could not convert). A PDF nobody picked waits in unpicked_pdfs()."""
     done = set(pdf_links())
+    chosen = chosen_pdfs()
     try:
         skipped = json.load(open(PDF2RAW_SKIPPED, encoding="utf-8"))
     except (OSError, ValueError):
@@ -650,7 +702,7 @@ def waiting_pdfs():
             if not fn.lower().endswith(".pdf"):
                 continue
             rel = vrel(os.path.join(root, fn))
-            if norm(rel) in done:
+            if norm(rel) in done or norm(rel) not in chosen:
                 continue
             s = skipped.get(rel)
             if s and s.get("mtime") == os.path.getmtime(os.path.join(VAULT, rel)) and not (
@@ -694,7 +746,7 @@ def convert_pdfs():
         return
     print("Converting %d new PDF(s):" % len(todo))
     sys.stdout.flush()
-    r = subprocess.run(pdf2raw_cmd(uv), capture_output=True, text=True,
+    r = subprocess.run(pdf2raw_cmd(uv) + [os.path.join(VAULT, t) for t in todo], capture_output=True, text=True,
                        encoding="utf-8",      # (Windows would read it in its own code page)
                        env=dict(os.environ, LUMEN_VAULT=VAULT, LUMEN_DATA=DATA, PYTHONIOENCODING="utf-8"))
     for line in (r.stdout.strip() or r.stderr.strip()[-500:] or "(no output)").splitlines():

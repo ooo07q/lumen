@@ -203,7 +203,11 @@
     if (r.stopped) return hide();
     if (r.dup) { hide(); openNote(r.dup, { newTab: true }); return toast(KL("這個網頁已經儲存過：「{0}」。", r.title), { label: T("再儲存一次"), fn: () => clip(url, from, true) }); }   // saved before: that note opens (2026-12-09, the user); saving again stays one press away
     if (r.problem) return problem(r.problem, r, url, from);
-    if (r.pdf) { hide(); await refreshTree().catch(() => {}); openNote(r.file, { newTab: true }); return toast(KL("PDF 儲存進附件「{0}」，Lumen 會把它轉成筆記。", r.title)); }
+    if (r.pdf) {   // r.pdf_tool: without the converter the consent (offerPdfSetup) comes instead of the promise
+      const tool = r.pdf_tool;
+      hide(); await refreshTree().catch(() => {}); openNote(r.file, { newTab: true });
+      if (tool === false) { setTimeout(() => offerPdfSetup([r.file]), 600); return; }
+      return toast(KL("PDF 儲存進附件「{0}」，Lumen 會把它轉成筆記。", r.title)); }
     if (r.video) return video(r);
     await done(r, r.image ? KL("圖片儲存成筆記「{0}」，圖片放在附件。", r.title) : "");
   }
@@ -244,7 +248,7 @@
   // (the page isn't kept), a .md note goes in as it is, anything else to the attachments (a PDF is read into a note there)
   async function addFiles(files, from, dir) {   // dir: the notes folder they were dropped in (the 資料夾 panel), else the root
     stopWork(); show(from); pop.innerHTML = ""; const w = wait(KL("正在加入 {0} 個檔案…", files.length)); enter(pop, from);
-    const made = []; let img = null, err = null;
+    const made = []; let img = null, err = null; const needPdf = [];
     for (const f of files) {
       if (w.gone) return;   // stopped: what was added so far stays
       try {
@@ -260,7 +264,7 @@
           if (r.stopped || w.gone) return;
           made.push(r.dup ? { path: r.dup, title: r.title } : r);
         } else {
-          const r = await api("/api/import", { name, dir: dir || ROOT(), data }); if (r.note) made.push({ path: r.path, title: stem(name) }); else made.push({ path: r.path, title: name, file: true });
+          const r = await api("/api/import", { name, dir: dir || ROOT(), data }); if (r.pdf_tool === false) needPdf.push(r.path); if (r.note) made.push({ path: r.path, title: stem(name) }); else made.push({ path: r.path, title: name, file: true });
         }
       } catch (e) { w.job = null; err = e.message; }
     }
@@ -272,6 +276,7 @@
     hide(); await refreshTree().catch(() => {});
     for (const r of made) { if (!r.file) NX.Mind && NX.Mind.add("saved", { key: r.path, path: r.path, title: r.title, len: 2000 }); openNote(r.path, { newTab: true }); }
     toast(KL("加入了 {0} 個檔案。", made.length) + (err ? " " + err : ""));
+    if (needPdf.length) setTimeout(() => offerPdfSetup(needPdf), 600);   // once for the whole batch: the user's yes to downloading the converter
   }
 
   // ---------- 轉成筆記 on a saved page (.html) already in the attachments (app.js htmlToNote): the same line, count, 停止
@@ -367,31 +372,51 @@
   });
 
   // ---------- 還沒整理 (the 資料夾 panel): tick notes, organise them one after another. Each still shows its plan for your OK.
-  const picked = new Set(), Q = { list: [], cur: null, turn: null };
+  const picked = new Set(), pk = new Set(), Q = { list: [], cur: null, turn: null };   // pk: the PDFs ticked to convert
   function todoPage(pg, rows, fit) {
-    const notes = rows.filter(n => n.path && /\.md$/i.test(n.path));
-    if (!notes.length) return;
+    const notes = rows.filter(n => n.path && /\.md$/i.test(n.path)), pdfs = rows.filter(n => n.pdf);
+    if (!notes.length && !pdfs.length) return;
+    const isPdf = p => /\.pdf$/i.test(p), sel = p => isPdf(p) ? pk : picked;
     for (const b of pg.querySelectorAll(".fp-row[data-path]")) {
-      const p = b.dataset.path; if (!/\.md$/i.test(p)) continue;
-      const ck = document.createElement("span"); ck.className = "as-ck"; ck.setAttribute("role", "checkbox"); ck.setAttribute("aria-checked", String(picked.has(p)));
+      const p = b.dataset.path; if (!/\.(md|pdf)$/i.test(p)) continue;
+      const ck = document.createElement("span"); ck.className = "as-ck"; ck.setAttribute("role", "checkbox"); ck.setAttribute("aria-checked", String(sel(p).has(p)));
       ck.setAttribute("aria-label", baseName(p)); b.prepend(ck);
       const st = Q.cur === p ? T("整理中") : Q.list.includes(p) ? T("排隊中") : ""; if (st) { b.classList.add("as-q"); b.querySelector(".fp-s").textContent = st; }
     }
-    const bar = document.createElement("div"); bar.className = "as-bar";
-    bar.innerHTML = '<span class="muted">' + T("勾選幾篇筆記，一次整理。") + '</span><button type="button" class="as-all"></button><button type="button" class="primary as-go"></button>';
-    pg.append(bar);
+    // PDFs and notes are two groups, each with its own button: 轉成筆記 under the PDF rows, 整理進知識庫 at the bottom
+    let pbar = null, bar = null;
+    if (pdfs.length) {
+      const last = [...pg.querySelectorAll(".fp-row[data-path]")].filter(b => isPdf(b.dataset.path)).pop();
+      pbar = document.createElement("div"); pbar.className = "as-bar as-pbar";
+      pbar.innerHTML = '<span class="muted"></span><button type="button" class="as-all"></button><button type="button" class="primary as-go"></button>';
+      last.after(pbar);
+    }
+    if (notes.length) {
+      bar = document.createElement("div"); bar.className = "as-bar";
+      bar.innerHTML = '<span class="muted">' + T("勾選幾篇筆記，一次整理。") + '</span><button type="button" class="as-all"></button><button type="button" class="primary as-go"></button>';
+      pg.append(bar);
+    }
     const paint = () => {
-      const n = notes.filter(x => picked.has(x.path)).length, all = n === notes.length, go = bar.querySelector(".as-go");
-      bar.querySelector(".as-all").textContent = all ? T("全不選") : T("全選");
-      go.disabled = !n; go.textContent = n > 1 ? KL("整理進知識庫（{0} 篇）", n) : T("整理進知識庫");
-      for (const c of pg.querySelectorAll(".as-ck")) c.setAttribute("aria-checked", String(picked.has(c.parentElement.dataset.path)));
+      if (bar) { const n = notes.filter(x => picked.has(x.path)).length, all = n === notes.length, go = bar.querySelector(".as-go");
+        bar.querySelector(".as-all").textContent = all ? T("取消全選") : T("全選");
+        go.disabled = !n; go.textContent = n > 1 ? KL("整理進知識庫（{0} 篇）", n) : T("整理進知識庫"); }
+      if (pbar) { const n = pdfs.filter(x => pk.has(x.path)).length, go = pbar.querySelector(".as-go");
+        pbar.querySelector(".as-all").textContent = n === pdfs.length ? T("取消全選") : T("全選");
+        go.disabled = !n; go.textContent = T("轉成筆記"); }
+      for (const c of pg.querySelectorAll(".as-ck")) { const p = c.parentElement.dataset.path; c.setAttribute("aria-checked", String(sel(p).has(p))); }
     };
     pg.addEventListener("click", e => {
       const c = e.target.closest(".as-ck"); if (!c) return;
-      e.stopPropagation(); const p = c.parentElement.dataset.path; picked.has(p) ? picked.delete(p) : picked.add(p); paint();
+      e.stopPropagation(); const p = c.parentElement.dataset.path, set = sel(p); set.has(p) ? set.delete(p) : set.add(p); paint();
     }, true);
-    bar.querySelector(".as-all").onclick = e => { e.stopPropagation(); pressKey(e.currentTarget); const all = notes.every(x => picked.has(x.path)); for (const x of notes) all ? picked.delete(x.path) : picked.add(x.path); paint(); };
-    bar.querySelector(".as-go").onclick = e => { e.stopPropagation(); pressKey(e.currentTarget); const ps = notes.map(x => x.path).filter(p => picked.has(p)); ps.forEach(p => picked.delete(p)); NX.folders.hide(); organise(ps); };
+    if (bar) {
+      bar.querySelector(".as-all").onclick = e => { e.stopPropagation(); pressKey(e.currentTarget); const all = notes.every(x => picked.has(x.path)); for (const x of notes) all ? picked.delete(x.path) : picked.add(x.path); paint(); };
+      bar.querySelector(".as-go").onclick = e => { e.stopPropagation(); pressKey(e.currentTarget); const ps = notes.map(x => x.path).filter(p => picked.has(p)); ps.forEach(p => picked.delete(p)); NX.folders.hide(); organise(ps); };
+    }
+    if (pbar) {
+      pbar.querySelector(".as-all").onclick = e => { e.stopPropagation(); pressKey(e.currentTarget); const all = pdfs.every(x => pk.has(x.path)); for (const x of pdfs) all ? pk.delete(x.path) : pk.add(x.path); paint(); };
+      pbar.querySelector(".as-go").onclick = e => { e.stopPropagation(); pressKey(e.currentTarget); const fs = pdfs.map(x => x.path).filter(p => pk.has(p)); fs.forEach(p => pk.delete(p)); setupPdf(fs); };   // the first time this also downloads the converter, as the line above says
+    }
     paint(); fit && fit();
   }
   const END = ["done", "error", "cancelled", "stopped"];
