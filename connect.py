@@ -197,8 +197,9 @@ def install_env(**extra):
     then builds its own, whereas one inherited from PowerShell 7 (Lumen started from pwsh) points at modules it can't
     load, and the installer fails at Get-ExecutionPolicy (ticket #18, seen on GitHub's Windows runner)."""
     env = dict(os.environ, **extra)
-    if SYSTEM == "windows":
-        env.pop("PSModulePath", None)
+    if SYSTEM == "windows":                     # os.environ's names are upper case there: match any case
+        for k in [k for k in env if k.upper() == "PSMODULEPATH"]:
+            del env[k]
     return env
 
 
