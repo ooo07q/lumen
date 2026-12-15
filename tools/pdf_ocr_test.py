@@ -8,7 +8,7 @@ text layer) in a temp vault: an English page, a Traditional Chinese page, a vert
 spread. It runs pdf2raw the way wiki.py convert_pdfs does (wiki.pdf2raw_cmd: uv and its --with list), then checks the
 notes and their `ocr:` frontmatter (Mac: apple-vision, Windows: windows-ocr). What it checks depends on the OCR
 languages the computer has:
-  - Mac, or Windows with Traditional Chinese: all four scans are read ("zh-Hant installed: tested reading");
+  - Mac, or Windows with Traditional Chinese: all five scans are read ("zh-Hant installed: tested reading");
   - Windows without it: the two Chinese scans are skipped with ocr_missing == ["zh-Hant"], server.py's api_queue
     reports it, English still reads ("zh-Hant missing: tested the missing-language report").
 It also checks, with fakes, the WinRT result -> (text, x, y, height) conversion, the CJK space joining, the Windows
@@ -29,6 +29,8 @@ EN = ["The quick brown fox jumps over the lazy dog.", "A short test page with pl
       "Reading these lines needs no special setup.", "Every sentence here is made up for testing."]
 ZH = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
       "傍晚時大家一起回家吃飯", "晚餐之後還要整理房間"]
+ZH_DENSE = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
+            "傍晚時大家一起回家吃飯", "晚餐之後還要整理房間"] * 4     # 24 lines
 ZH_V = ["今天早上的天氣非常晴朗", "我們一起走到附近的公園", "路邊的樹木長出了新葉子", "孩子們在草地上開心玩耍",
         "傍晚時大家一起回家吃飯"]
 LEFT = ["Left page first line here.", "Left page second line here.", "Left page third line here.", "Left page last line here."]
@@ -70,6 +72,11 @@ def make_pdfs(out):
         return im, ImageDraw.Draw(im)
 
     f_en, f_zh = font_path(False), font_path(True)
+    im, d = sheet(1654, 2339)                                       # Chinese, dense: 24 lines
+    ft = ImageFont.truetype(f_zh, 44)
+    for i, t in enumerate(ZH_DENSE):
+        d.text((160, 120 + i * 88), t, font=ft, fill=0)
+    save("dense.pdf", im)
     im, d = sheet(1654, 2339)                                       # English
     ft = ImageFont.truetype(f_en, 46)
     for i, t in enumerate(EN):
@@ -125,6 +132,10 @@ def unit_tests():
     row = (list("今天早上"), [(100 + 60 * i, 500, 55, 55) for i in range(4)])
     check(pdf2raw.win_is_vertical([col(900), col(750), col(600)]), "columns are vertical text")
     check(not pdf2raw.win_is_vertical([row, row, row]) and not pdf2raw.win_is_vertical([]), "rows are not")
+    good = "The quick brown fox jumps over the lazy dog. Reading these lines needs no special setup at all."
+    junk = "J E 7 U fi §C Jl qF ~ | xq zzv wk 3 + Vv ; l1 rn ll ii hh -- ' I l | 1 7"
+    check(pdf2raw.english_share(good) > 0.8 and pdf2raw.english_share(junk) < 0.2 and pdf2raw.english_share("") == 0,
+          "english_share %.2f / %.2f" % (pdf2raw.english_share(good), pdf2raw.english_share(junk)))
     # language tags
     for tag, want in [("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-Hans-CN", None), ("en-US", "en"), ("en", "en"), ("de-DE", None)]:
         check(wiki.ocr_tag(tag) == want, "ocr_tag(%r)" % tag)
@@ -288,7 +299,7 @@ def main():
     run(base + ["python", me, "--inner", "unit", vault])
     print("ok  unit tests (WinRT fakes, CJK joining, retry rule)")
     run(base + ["python", me, "--inner", att, vault])
-    print("ok  made 4 scanned PDFs in " + att)
+    print("ok  made 5 scanned PDFs in " + att)
 
     out = run(wiki.pdf2raw_cmd(uv))                       # as wiki.py convert_pdfs does
     print(out.strip())
@@ -334,9 +345,10 @@ def main():
     print("ok  spread: left page, then right page")
     if zh:
         read("chinese", "".join(ZH), 0.7)
+        read("dense", "".join(ZH_DENSE), 0.7)
         read("vertical", "".join(ZH_V), 0.6)
         return
-    for name in ("chinese", "vertical"):
+    for name in ("chinese", "dense", "vertical"):
         if note_of(name) is not None:
             fail("%s: read although zh-Hant is missing?" % name)
         s = next((v for k, v in skipped.items() if name in k), None)

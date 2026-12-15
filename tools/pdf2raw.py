@@ -340,6 +340,25 @@ def win_lines(png, langs):
     return win_tuples(lines, w or 1, h or 1)
 
 
+ENGLISH_MIN = 0.3   # English prose scores 0.6-0.95 (numbers and tables lower, ~0.45); Latin letters and symbols made out
+                    # of Chinese score 0-0.2 (only words of 3+ letters count: "ll", "ii", "hh" are noise that is in the list)
+
+
+def english_share(text):
+    """The share of `text`'s non-space characters that sit in common English words of 3+ letters (tools/wordfreq/en.txt)."""
+    freq = wiki.word_freq("en")
+    total = len(re.sub(r"\s", "", text))
+    return sum(len(w) for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() in freq) / total if total else 0.0
+
+
+def win_not_english(pages, langs):
+    """Windows with no Traditional Chinese engine: a scan read with the English one as English. True when what came out
+    isn't English (a Chinese scan turned into Latin letters and symbols), so it counts as not read."""
+    if ocr_backend() != "windows-ocr" or langs != ["en-US"] or "zh-Hant" in win_engines():
+        return False
+    return english_share("\n".join(t for _, t in pages)) < ENGLISH_MIN
+
+
 def win_missing():
     """The OCR languages a scan may need (zh-Hant, en) that Windows doesn't have installed."""
     try:
@@ -795,8 +814,10 @@ def process(pdf, dry, out_dir, force_ocr=False):
         os.rmdir(tmp)
         ocr = ocr_pages(doc)
         ok = ocr and sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) >= 150 * max(1, doc.page_count) * 0.3
-        if not ok:
-            why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr else "; OCR unavailable")
+        not_en = bool(ok) and win_not_english(*ocr)      # Chinese read by the English engine: not text
+        if not ok or not_en:
+            why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr and not not_en else
+                                                      "; OCR read no English (Chinese scan?)" if ocr else "; OCR unavailable")
             missing = win_missing() if ocr and ocr_backend() == "windows-ocr" else []   # a language pack it may need isn't installed
             if missing:
                 why += "; Windows OCR language missing: " + ", ".join(missing)
