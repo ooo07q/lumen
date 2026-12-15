@@ -298,6 +298,7 @@ def open_vault(path):
         STORE = Store(os.path.join(APP, "vaults", vid + ".json"))
         _MENTIONS.clear()
         _REFS.clear()
+        _warm_drop()
         V = Vault()
         V.fresh()
         fid_look()                                                  # renames and moves made while Lumen was closed: the lists follow before anything is served
@@ -1427,6 +1428,7 @@ def tree_file():
 
 def tree_forget():
     _TREE.clear()
+    _warm_drop()
 
 
 def _has_birth():
@@ -1596,7 +1598,7 @@ def _tree_save(new):
             pass
 
 
-def tree_scan(page_rels):
+def _tree_scan(page_rels):
     """(notes, attachments, {note: added}, {page: added}): the same as walking the vault now, from the saved scan for
     every folder that didn't change since. Fresh lists and dicts each time; the saved ones are never handed out."""
     with _TREE_LOCK:
@@ -1614,6 +1616,70 @@ def tree_scan(page_rels):
             if new != c:
                 _tree_save(new)
         return notes, att, dict(nb), dict(pb)
+
+
+# The first scan after a start, begun as soon as the server listens, so it overlaps with the window and page loading
+# (the folder checks are slow on a disk that was just switched on). A /api/tree that comes while it runs waits for
+# it and takes its result instead of scanning again. Only for the requests that were waiting: the list is never older
+# than the scan they waited for, and a request after it ends scans as usual.
+_WARM = {"w": None}
+_WARM_LOCK = threading.Lock()
+WARM_WAIT = 60
+
+
+class _Warm(threading.Thread):
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.done = threading.Event()
+        self.res = self.rels = None
+        self.dead = False
+        self.vault, self.key = VAULT, tree_key()
+
+    def run(self):
+        try:
+            v = V.fresh()
+            rels = [p.rel for p in v.pages]
+            res = _tree_scan(rels)
+            if not self.dead and self.vault == VAULT and self.key == tree_key():
+                self.rels, self.res = rels, res
+        except Exception:                                  # the requests then scan for themselves
+            pass
+        finally:
+            with _WARM_LOCK:
+                if _WARM["w"] is self:
+                    _WARM["w"] = None
+            self.done.set()
+
+
+def tree_warm():
+    """Start the first scan in the background. Returns the thread (None when there is no vault)."""
+    if not VAULT:
+        return None
+    with _WARM_LOCK:
+        if _WARM["w"] is not None:
+            return _WARM["w"]
+        w = _WARM["w"] = _Warm()
+    w.start()
+    return w
+
+
+def _warm_drop():
+    with _WARM_LOCK:
+        w, _WARM["w"] = _WARM["w"], None
+    if w is not None:
+        w.dead = True
+        w.done.set()                                       # the requests waiting on it scan for themselves now
+
+
+def tree_scan(page_rels):
+    """_tree_scan, or the result of the warm-up scan when one is running and was made for the same vault and pages."""
+    w = _WARM["w"]
+    if w is not None and threading.current_thread() is not w:
+        w.done.wait(WARM_WAIT)
+        if w.res is not None and not w.dead and w.rels == list(page_rels) and w.vault == VAULT and w.key == tree_key():
+            notes, att, nb, pb = w.res
+            return list(notes), list(att), dict(nb), dict(pb)
+    return _tree_scan(page_rels)
 
 
 def api_tree(q):
@@ -7789,6 +7855,8 @@ def main():
                              else ", READ-ONLY" if READ_ONLY else ""))
     print("  app data: %s" % APP)
     sys.stdout.flush()
+    if VAULT:
+        tree_warm()
     if ARGS.open:
         webbrowser.open(url)
     def quit_now(*_):

@@ -99,6 +99,83 @@ server.tree_scan([])
 if len(LISTED) < 5:
     fails.append("key change did not rescan")
 print("ok   key change rescans" if len(LISTED) >= 5 else "FAIL key change")
+
+# ---- warm-up: the scan started when the server is listening (server.tree_warm) ----
+import threading
+SCANS = []
+_orig_raw = server._scan_raw
+_gate = threading.Event()
+_gate.set()
+
+
+def _counting_raw(old):
+    SCANS.append(1)
+    _gate.wait(20)                            # a test can hold the scan open
+    return _orig_raw(old)
+
+
+server._scan_raw = _counting_raw
+
+
+def warm_case(label, ok):
+    if not ok:
+        fails.append(label)
+    print(("ok   " if ok else "FAIL ") + label)
+
+
+def api_in_thread(out, i):
+    out[i] = json.dumps(server.api_tree({}), sort_keys=True)
+
+
+server.tree_forget(); server.open_vault(VAULT)
+want = fresh_tree()
+SCANS.clear(); _gate.clear()
+w = server.tree_warm()
+time.sleep(0.3)
+out = [None] * 3
+ts = [threading.Thread(target=api_in_thread, args=(out, i)) for i in range(3)]
+for t in ts:
+    t.start()
+time.sleep(0.3)
+warm_case("requests wait while the warm-up runs", all(o is None for o in out))
+_gate.set()
+for t in ts:
+    t.join(20)
+warm_case("three requests mid warm-up: one scan only", len(SCANS) == 1)
+warm_case("those requests got the same list as a fresh scan", all(o == want for o in out))
+SCANS.clear()
+api_in_thread(out, 0)
+warm_case("a request after the warm-up is the usual one scan", len(SCANS) == 1 and out[0] == want)
+
+# a later /api/tree still sees changes
+server.tree_forget(); server.open_vault(VAULT)
+server.tree_warm().join(20)
+put("after_warm.md"); settle()
+SCANS.clear()
+api_in_thread(out, 0)
+warm_case("a change after the warm-up shows (rescans)", len(SCANS) == 1 and "after_warm.md" in out[0])
+
+# a note added while the warm-up is held open is not lost for requests that come after it
+server.tree_forget(); server.open_vault(VAULT)
+_gate.clear(); SCANS.clear()
+w = server.tree_warm(); time.sleep(0.2)
+t = threading.Thread(target=api_in_thread, args=(out, 1)); t.start(); time.sleep(0.2)
+server.tree_forget()                         # a vault switch or forget while it runs: that scan is not handed out
+_gate.set(); t.join(20)
+warm_case("tree_forget during warm-up: request gets its own scan", len(SCANS) == 2 and out[1] == fresh_tree())
+
+# the warm-up fails: nobody waits for ever
+server.tree_forget(); server.open_vault(VAULT)
+def _boom(old):
+    raise RuntimeError("disk gone")
+server._scan_raw = _boom
+server.tree_warm().join(10)
+server._scan_raw = _counting_raw
+SCANS.clear()
+t = threading.Thread(target=api_in_thread, args=(out, 2)); t.start(); t.join(10)
+warm_case("failed warm-up: request still answers", not t.is_alive() and out[2] == fresh_tree())
+server._scan_raw = _orig_raw
+
 leftover = [f for f in os.listdir(os.path.dirname(path)) if f.endswith(".tmp")]
 if leftover:
     fails.append("tmp files left")
