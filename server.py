@@ -1601,6 +1601,11 @@ def _tree_save(new):
 def _tree_scan(page_rels):
     """(notes, attachments, {note: added}, {page: added}): the same as walking the vault now, from the saved scan for
     every folder that didn't change since. Fresh lists and dicts each time; the saved ones are never handed out."""
+    return _tree_scan_dirs(page_rels)[:4]
+
+
+def _tree_scan_dirs(page_rels):
+    """_tree_scan, plus the folder entries the notes' part was made from (the warm-up keeps them to check later)."""
     with _TREE_LOCK:
         key = tree_key()
         c = _tree_load(key) if TREE_CACHE_ON else None
@@ -1615,7 +1620,7 @@ def _tree_scan(page_rels):
             _TREE["c"] = new
             if new != c:
                 _tree_save(new)
-        return notes, att, dict(nb), dict(pb)
+        return notes, att, dict(nb), dict(pb), dirs
 
 
 # The first scan after a start, begun as soon as the server listens, so it overlaps with the window and page loading
@@ -1639,7 +1644,7 @@ class _Warm(threading.Thread):
         try:
             v = V.fresh()
             rels = [p.rel for p in v.pages]
-            res = _tree_scan(rels)
+            res = _tree_scan_dirs(rels)
             if not self.dead and self.vault == VAULT and self.key == tree_key():
                 self.rels, self.res = rels, res
         except Exception:                                  # the requests then scan for themselves
@@ -1671,14 +1676,51 @@ def _warm_drop():
         w.done.set()                                       # the requests waiting on it scan for themselves now
 
 
+def _raw_current(dirs):
+    """True when every folder of a notes scan still has the time that scan saw and was not too fresh to trust then:
+    stats only, no listing. What a scan started now would find in each of them is what the scan found."""
+    def one(rel):
+        e = dirs[rel]
+        return isinstance(e, dict) and not e.get("racy") and e.get("m") == _mtime(rel)
+    return all(_pool_map(one, list(dirs)))
+
+
+def _from_warm(w, page_rels):
+    """The warm-up's result brought up to date, or None when a folder changed since it looked (the caller then scans;
+    the saved list makes that rescan list only the changed folders). The notes' part is kept when every folder it
+    saw is as it was; the pages' part is made now for the pages as they are now (one stat per page folder)."""
+    notes, att, nb, _, dirs = w.res
+    if not _raw_current(dirs):
+        return None
+    with _TREE_LOCK:
+        if w.dead or w.vault != VAULT or w.key != tree_key():
+            return None
+        c = _TREE.get("c") if TREE_CACHE_ON else None
+        try:
+            pb, pdirs = _scan_wiki(page_rels, (c or {}).get("wiki") or {})
+        except (KeyError, TypeError, AttributeError, ValueError, IndexError):
+            pb, pdirs = _scan_wiki(page_rels, {})
+        if TREE_CACHE_ON:
+            new = {"key": w.key, "raw": {"dirs": dirs}, "wiki": {"dirs": pdirs, "b": pb}}
+            _TREE["c"] = new
+            if new != c:
+                _tree_save(new)
+    nb = dict(nb)
+    if not _has_birth():                                   # the times are mtimes here, which editing changes
+        nb = _births(notes)
+    return list(notes), list(att), nb, dict(pb)
+
+
 def tree_scan(page_rels):
-    """_tree_scan, or the result of the warm-up scan when one is running and was made for the same vault and pages."""
+    """_tree_scan, or the warm-up scan's result when one is running: waited for, then checked against the disk as it
+    is now (folder times only), so the list is as current as a scan started now."""
     w = _WARM["w"]
     if w is not None and threading.current_thread() is not w:
         w.done.wait(WARM_WAIT)
-        if w.res is not None and not w.dead and w.rels == list(page_rels) and w.vault == VAULT and w.key == tree_key():
-            notes, att, nb, pb = w.res
-            return list(notes), list(att), dict(nb), dict(pb)
+        if w.res is not None and not w.dead and w.vault == VAULT and w.key == tree_key():
+            got = _from_warm(w, page_rels)
+            if got is not None:
+                return got
     return _tree_scan(page_rels)
 
 
