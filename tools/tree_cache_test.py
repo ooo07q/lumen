@@ -242,6 +242,79 @@ got = json.dumps(server.api_tree({}), sort_keys=True)
 _seen = list(LISTED)
 warm_case("saved list after a page change is consistent", _seen == [] and got == fresh_tree())
 
+# ---- folders inside their 2 s window at the warm-up (#31): relisted by the warm-up, or only those by the request ----
+OFF = [0.0]                                   # the clock the cache sees: real time plus this
+server._now = lambda: time.time() + OFF[0]
+PAUSED, RELEASE = threading.Event(), threading.Event()
+PAUSES = []
+
+
+def _pause_gate(ev, secs):
+    PAUSES.append(secs)
+    PAUSED.set()
+    RELEASE.wait(20)
+
+
+server._pause = _pause_gate
+
+
+def racy_warm(change):
+    """A vault settled on disk, then `change()` (folders now racy), then the warm-up held while it waits for the windows."""
+    settle()
+    server.tree_forget(); server.open_vault(VAULT)
+    server._scan_raw = _orig_raw
+    change()
+    OFF[0] = 0.0
+    PAUSED.clear(); RELEASE.clear(); PAUSES.clear()
+    w = server.tree_warm()
+    assert PAUSED.wait(20), "warm-up did not wait for the windows"
+    return w
+
+
+def racy_dirs(w):
+    return sorted(r for r, e in w.res[4].items() if e["racy"])
+
+
+# (a) the windows pass before the page asks: the warm-up lists them itself, the request lists nothing
+w = racy_warm(lambda: put("Fresh/n1.md"))
+want_racy = racy_dirs(w)
+OFF[0] = 3.0                                  # time passes
+RELEASE.set(); w.join(20)
+LISTED.clear()
+got = json.dumps(server.api_tree({}), sort_keys=True)
+warm_case("racy folder, window passed before the request: request lists nothing", LISTED == [] and got == fresh_tree() and "Fresh/n1.md" in got)
+warm_case("  (the folders it waited for were the fresh ones)", "Fresh" in want_racy and not w.is_alive())
+OFF[0] = 0.0
+
+# (b) the page asks inside the window: only the racy folders are listed, a note added later still shows
+w = racy_warm(lambda: put("Fresh2/m1.md"))
+want_racy = racy_dirs(w)
+LISTED.clear()
+got = json.dumps(server.api_tree({}), sort_keys=True)
+warm_case("request inside the window: only the racy folders listed", sorted(LISTED) == want_racy and "Fresh2" in want_racy and got == fresh_tree() and "Fresh2/m1.md" in got)
+put("Fresh2/m2.md")
+LISTED.clear()
+got = json.dumps(server.api_tree({}), sort_keys=True)
+warm_case("a note added after that shows on the next request", "Fresh2/m2.md" in got and got == fresh_tree() and "Fresh2" in LISTED)
+RELEASE.set(); server.tree_forget(); w.join(20)
+
+# (c) a folder changed after the warm-up: only that folder is listed
+settle()
+server.tree_forget(); server.open_vault(VAULT)
+server.tree_warm().join(20)
+w = None
+server.tree_forget(); server.open_vault(VAULT)
+_gate.clear(); REACHED.clear(); ENTERED.clear(); LISTED.clear()
+server._scan_raw = _counting_raw
+server.tree_warm(); assert REACHED.wait(20)
+put("Books/after_warm2.md")
+res = [None]
+t = threading.Thread(target=api_in_thread, args=(res, 0)); t.start(); ENTERED.wait(20); _gate.set(); t.join(30)
+server._scan_raw = _orig_raw
+warm_case("folder changed after the warm-up: only it is listed", LISTED == ["Books"] and "Books/after_warm2.md" in res[0] and res[0] == fresh_tree())
+server._now = time.time
+server._pause = lambda ev, s: ev.wait(s)
+
 leftover = [f for f in os.listdir(os.path.dirname(path)) if f.endswith(".tmp")]
 if leftover:
     fails.append("tmp files left")

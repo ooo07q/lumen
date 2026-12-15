@@ -1507,10 +1507,17 @@ def _entry_ok(e):
             and all(isinstance(e.get(k), list) for k in ("sub", "notes", "att")) and isinstance(e.get("b"), dict))
 
 
+def _now():
+    return time.time()
+
+
 def _scan_raw(old):
     """(notes, attachments, {note: added}, {folder: saved entry}): like wiki.raw_files and attachment_files, listing
-    only the folders whose time differs from the saved one."""
-    t0 = time.time()
+    only the folders whose time differs from the saved one (and the ones that were too fresh to trust then)."""
+    return _walk_raw(old, _now())
+
+
+def _walk_raw(old, t0):
     root = vrel(wiki.RAW)
     entries, pending = {}, []
     level = [(root, True)]
@@ -1557,7 +1564,7 @@ def _scan_raw(old):
 def _scan_wiki(page_rels, old):
     """({page: added}, {folder: {m, racy}}, {page: added} to keep): a page folder's saved times are kept while its time
     is the one it had."""
-    t0 = time.time()
+    t0 = _now()
     by = {}
     for r in page_rels:
         by.setdefault(os.path.dirname(r) or ".", []).append(r)
@@ -1632,28 +1639,74 @@ _WARM_LOCK = threading.Lock()
 WARM_WAIT = 60
 
 
+def _pause(ev, secs):
+    ev.wait(secs)                                          # a test swaps this for a gate and a clock it moves itself
+
+
 class _Warm(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.done = threading.Event()
+        self.wake = threading.Event()
         self.res = self.rels = None
         self.dead = False
         self.vault, self.key = VAULT, tree_key()
 
+    def valid(self):
+        return not self.dead and self.vault == VAULT and self.key == tree_key()
+
     def run(self):
         try:
-            v = V.fresh()
-            rels = [p.rel for p in v.pages]
-            res = _tree_scan_dirs(rels)
-            if not self.dead and self.vault == VAULT and self.key == tree_key():
-                self.rels, self.res = rels, res
-        except Exception:                                  # the requests then scan for themselves
-            pass
+            try:
+                v = V.fresh()
+                rels = [p.rel for p in v.pages]
+                res = _tree_scan_dirs(rels)
+                if self.valid():
+                    self.rels, self.res = rels, res
+            except Exception:                              # the requests then scan for themselves
+                pass
+            finally:
+                self.done.set()                            # requests don't wait for the folders' 2 s windows
+            self.settle()
         finally:
             with _WARM_LOCK:
                 if _WARM["w"] is self:
                     _WARM["w"] = None
             self.done.set()
+
+    def settle(self):
+        """Folders the scan found too fresh to trust are listed again here once their window has passed, so the first
+        request has nothing left to list."""
+        try:
+            for _ in range(5):
+                if self.res is None or not self.valid():
+                    return
+                now = _now()
+                due = [e["m"] / 1e9 + TREE_RACY - now for e in self.res[4].values()
+                       if isinstance(e, dict) and e.get("racy") and e.get("m") and e["m"] / 1e9 <= now + 1]
+                if not due:
+                    return
+                if max(due) > 0:
+                    _pause(self.wake, max(due) + 0.05)
+                if not self.valid():
+                    return
+                with _TREE_LOCK:
+                    if not self.valid():
+                        return
+                    self._merge(_walk_raw(self.res[4], _now()))
+        except Exception:
+            pass
+
+    def _merge(self, got):
+        """Take a new notes' scan as the result and the saved list's notes part (call with _TREE_LOCK held)."""
+        notes, att, nb, dirs = got
+        self.res = (notes, att, nb, self.res[3], dirs)
+        c = _TREE.get("c") if TREE_CACHE_ON else None
+        if c is not None and c.get("key") == self.key:
+            new = dict(c, raw={"dirs": dirs})
+            _TREE["c"] = new
+            if new != c:
+                _tree_save(new)
 
 
 def tree_warm():
@@ -1673,42 +1726,35 @@ def _warm_drop():
         w, _WARM["w"] = _WARM["w"], None
     if w is not None:
         w.dead = True
+        w.wake.set()
         w.done.set()                                       # the requests waiting on it scan for themselves now
 
 
-def _raw_current(dirs):
-    """True when every folder of a notes scan still has the time that scan saw and was not too fresh to trust then:
-    stats only, no listing. What a scan started now would find in each of them is what the scan found."""
-    def one(rel):
-        e = dirs[rel]
-        return isinstance(e, dict) and not e.get("racy") and e.get("m") == _mtime(rel)
-    return all(_pool_map(one, list(dirs)))
-
-
 def _from_warm(w, page_rels):
-    """The warm-up's result brought up to date, or None when a folder changed since it looked (the caller then scans;
-    the saved list makes that rescan list only the changed folders). The notes' part is kept when every folder it
-    saw is as it was; the pages' part is made now for the pages as they are now (one stat per page folder)."""
-    notes, att, nb, _, dirs = w.res
-    if not _raw_current(dirs):
-        return None
+    """The warm-up's result brought up to date, or None when it can't be used (the caller then scans). Only the folders
+    that changed since, or were too fresh to trust then and still are, are listed (the others cost one stat each); the
+    folders still inside their window are marked fresh again, so a later request lists them once more. The pages'
+    part is made now for the pages as they are now (one stat per page folder)."""
     with _TREE_LOCK:
-        if w.dead or w.vault != VAULT or w.key != tree_key():
+        if not w.valid() or w.res is None:
             return None
+        try:
+            got = _walk_raw(w.res[4], _now())
+        except Exception:
+            return None
+        notes, att, nb, dirs = got
         c = _TREE.get("c") if TREE_CACHE_ON else None
         try:
             pb, pdirs = _scan_wiki(page_rels, (c or {}).get("wiki") or {})
         except (KeyError, TypeError, AttributeError, ValueError, IndexError):
             pb, pdirs = _scan_wiki(page_rels, {})
+        w.res = (notes, att, nb, w.res[3], dirs)
         if TREE_CACHE_ON:
             new = {"key": w.key, "raw": {"dirs": dirs}, "wiki": {"dirs": pdirs, "b": pb}}
             _TREE["c"] = new
             if new != c:
                 _tree_save(new)
-    nb = dict(nb)
-    if not _has_birth():                                   # the times are mtimes here, which editing changes
-        nb = _births(notes)
-    return list(notes), list(att), nb, dict(pb)
+    return list(notes), list(att), dict(nb), dict(pb)
 
 
 def tree_scan(page_rels):
@@ -1717,7 +1763,7 @@ def tree_scan(page_rels):
     w = _WARM["w"]
     if w is not None and threading.current_thread() is not w:
         w.done.wait(WARM_WAIT)
-        if w.res is not None and not w.dead and w.vault == VAULT and w.key == tree_key():
+        if w.res is not None and w.valid():
             got = _from_warm(w, page_rels)
             if got is not None:
                 return got
