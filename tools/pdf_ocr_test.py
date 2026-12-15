@@ -205,6 +205,22 @@ def unit_tests():
     check(pdf2raw.unread_bands(pix, en) == (6, 4), "unread_bands: %r" % (pdf2raw.unread_bands(pix, en),))
     check(pdf2raw.unread_bands(pix, []) == (0, 0), "unread_bands without lines")
     check(pdf2raw.english_share("\n".join(MIX_EN)) > 0.6, "english_share of English")
+    import tempfile
+    fake_path = os.path.join(tempfile.mkdtemp(), "x.pdf")
+    open(fake_path, "wb").write(b"%PDF")
+    rel2 = wiki.vrel(fake_path)
+    mt = os.path.getmtime(fake_path)
+    real_b, real_m, real_s = pdf2raw.ocr_backend, pdf2raw.win_missing, pdf2raw.skipped
+    try:
+        pdf2raw.ocr_backend = lambda: "windows-ocr"
+        for entry, missing, want, what in (({"mtime": mt, "ocr_missing": ["zh-Hant"]}, ["zh-Hant"], True, "still missing: stands"),
+                                           ({"mtime": mt, "ocr_missing": ["zh-Hant"]}, [], False, "installed now: read again"),
+                                           ({"mtime": mt}, [], True, "no language involved: stands"),
+                                           ({"mtime": mt - 5, "ocr_missing": ["zh-Hant"]}, ["zh-Hant"], False, "PDF changed: read again")):
+            pdf2raw.win_missing, pdf2raw.skipped = (lambda m=missing: m), (lambda e=entry: {rel2: e})
+            check(pdf2raw.skip_stands(rel2, fake_path) == want, "skip_stands: " + what)
+    finally:
+        pdf2raw.ocr_backend, pdf2raw.win_missing, pdf2raw.skipped = real_b, real_m, real_s
     # language tags
     for tag, want in [("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-Hans-CN", None), ("en-US", "en"), ("en", "en"), ("de-DE", None)]:
         check(wiki.ocr_tag(tag) == want, "ocr_tag(%r)" % tag)
@@ -337,6 +353,33 @@ def similar(want, got):
     return sum(x.size for x in m.get_matching_blocks()) / max(1, len(a))
 
 
+KEEP = os.path.join(tempfile.gettempdir(), "lumen-ocr-last-enonly.txt")   # where the en-only run left its folder
+
+
+def retry_after_install(uv, tmp):
+    """Run 2 on Windows: the language was installed after run 1 (en-only) left its vault and data folder; the retry the app
+    makes (wiki.waiting_pdfs, then wiki.convert_pdfs) must turn the skipped Chinese scan into a note."""
+    if not os.path.exists(KEY := KEEP):
+        print("no en-only run before this one: the retry after installing was not tested")
+        return
+    old = open(KEY, encoding="utf-8").read().strip()
+    os.remove(KEY)
+    vault, data = os.path.join(old, "vault"), os.path.join(old, "data")
+    skipf = os.path.join(data, ".pdf2raw_skipped.json")
+    before = open(skipf, encoding="utf-8").read() if os.path.exists(skipf) else "(none)"
+    code = ("import sys; sys.path.insert(0, %r); import wiki; todo, failed = wiki.waiting_pdfs(); "
+            "print('waiting:', todo, 'failed:', [f for f, _ in failed]); wiki.convert_pdfs()" % HERE)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8",
+                       env=dict(os.environ, LUMEN_VAULT=vault, LUMEN_DATA=data, LUMEN_UV=uv, PYTHONIOENCODING="utf-8"))
+    after = open(skipf, encoding="utf-8").read() if os.path.exists(skipf) else "(none)"
+    note = [f for f in os.listdir(vault) if f.endswith(".md") and "chinese" in open(os.path.join(vault, f), encoding="utf-8").read()[:600]]
+    print("retry after installing zh-Hant:\n" + r.stdout + r.stderr[-800:])
+    if not note:
+        fail("the skipped Chinese scan did not become a note after zh-Hant was installed.\nskip entry before: %s\nafter: %s"
+             % (before, after))
+    print("ok  retry after installing: chinese.pdf became " + note[0])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) > 2 and sys.argv[1] == "--inner":
@@ -374,6 +417,8 @@ def main():
     print(out.strip())
 
     have = wiki.installed_ocr_langs() if WIN else None
+    if WIN and "zh-Hant" in (have or set()):
+        retry_after_install(uv, tmp)
     zh = True if not WIN else "zh-Hant" in (have or set())
     if WIN and "en" not in (have or set()):
         fail("Windows has no English OCR language: the test needs it (installed: %r)" % have)
@@ -434,6 +479,8 @@ def main():
         r = s["reason"]
         print("ok  %-8s skipped, ocr_missing == ['zh-Hant']; decided by: %s; %s" % (
             name, "not-English" if "no English" in r else "too-little-text" if "too little" in r else "other", r))
+    with open(KEEP, "w", encoding="utf-8") as f:       # run 2 (after the language is installed) retries this vault
+        f.write(tmp)
     # server.py's api_queue reports it (in this process, with the server's own code)
     sys.argv = [os.path.join(REPO, "server.py")]
     os.environ.update(LUMEN_APP_DIR=app, LUMEN_NO_BACKGROUND="1")

@@ -251,14 +251,14 @@ def win_engines():
     language per engine). Raises ImportError when the winrt packages or Windows' text recognition aren't there."""
     if "engines" not in _WIN:
         from winrt.windows.media.ocr import OcrEngine
-        out = {}
+        out, seen = {}, []
         for lang in OcrEngine.available_recognizer_languages:
             tag = wiki.ocr_tag(lang.language_tag)
-            if tag and tag not in out:
-                eng = OcrEngine.try_create_from_language(lang)
-                if eng:
-                    out[tag] = eng
-        _WIN["engines"] = out
+            eng = OcrEngine.try_create_from_language(lang) if tag and tag not in out else None
+            if eng:
+                out[tag] = eng
+            seen.append(str(lang.language_tag) + ("" if eng or not tag else " (no engine)"))
+        _WIN["engines"], _WIN["seen"] = out, seen
     return _WIN["engines"]
 
 
@@ -398,6 +398,27 @@ def win_not_english(pages, langs):
     if unread >= UNREAD_MIN and unread > UNREAD_SHARE * (cov + unread):
         return "%d of %d lines of text were not read" % (unread, cov + unread)
     return ""
+
+
+def win_seen():
+    """What Windows' own list of OCR languages held when this process looked (for the skip line), as text."""
+    try:
+        win_engines()
+    except Exception as e:     # noqa: BLE001
+        return "none (%s)" % type(e).__name__
+    return ", ".join(_WIN.get("seen") or []) or "none"
+
+
+def skip_stands(rel, path):
+    """Does the skip entry for this PDF still hold? It does while the PDF is unchanged, unless a Windows OCR language it
+    was missing is installed now (wiki.py waiting_pdfs sends it back for the same reason: both must agree, or the PDF
+    is sent here and left alone, as in the packaged-app test 2026-12-15)."""
+    s = skipped().get(rel)
+    if not s or s.get("mtime") != os.path.getmtime(path):
+        return False
+    if s.get("ocr_missing") and ocr_backend() == "windows-ocr" and set(s["ocr_missing"]) - set(win_missing()):
+        return False
+    return True
 
 
 def win_missing():
@@ -872,7 +893,7 @@ def process(pdf, dry, out_dir, force_ocr=False):
                 else "; OCR unavailable")
             missing = win_missing() if ocr and ocr_backend() == "windows-ocr" else []   # a language pack it may need isn't installed
             if missing:
-                why += "; Windows OCR language missing: " + ", ".join(missing)
+                why += "; Windows OCR language missing: " + ", ".join(missing) + " (Windows lists: " + win_seen() + ")"
             if ocr and key and not missing:  # OCR missing for now: not kept, so it is tried again once there
                 cache_put(key, [], None, None, why, None)
             return write_notes(pdf, rel_pdf, doc, dry, out_dir, [], None, None, why, None, None, no_ocr=not ocr, ocr_missing=missing)
@@ -993,7 +1014,7 @@ def run(out):
     todo = [os.path.abspath(p) for p in a.pdfs] or sorted(
         p for d in PDF_DIRS for p in glob.glob(os.path.join(d, "**", "*.pdf"), recursive=True)
         if wiki.vrel(p) not in done
-        and skipped().get(wiki.vrel(p), {}).get("mtime") != os.path.getmtime(p))
+        and not skip_stands(wiki.vrel(p), p))
     if not todo:
         print("no new PDFs", file=out)
         return
