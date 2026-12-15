@@ -121,6 +121,10 @@ def unit_tests():
     check(pdf2raw.win_tuples([([], [])], 10, 10) == [], "empty line dropped")
     check(pdf2raw.lines_to_text(pdf2raw.win_tuples([(["今", "天"], [(0, 0, 10, 10)]), (["好"], [(0, 11, 10, 10)])], 100, 100)) == "今天好",
           "CJK lines run together")
+    col = lambda x: (list("今天早上的天氣"), [(x, 100 + 60 * i, 50, 55) for i in range(7)])
+    row = (list("今天早上"), [(100 + 60 * i, 500, 55, 55) for i in range(4)])
+    check(pdf2raw.win_is_vertical([col(900), col(750), col(600)]), "columns are vertical text")
+    check(not pdf2raw.win_is_vertical([row, row, row]) and not pdf2raw.win_is_vertical([]), "rows are not")
     # language tags
     for tag, want in [("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-Hans-CN", None), ("en-US", "en"), ("en", "en"), ("de-DE", None)]:
         check(wiki.ocr_tag(tag) == want, "ocr_tag(%r)" % tag)

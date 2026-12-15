@@ -306,6 +306,15 @@ async def _win_read(engine, png):
             for ln in res.lines], decoder.pixel_width, decoder.pixel_height
 
 
+def win_is_vertical(lines):
+    """True when most multi-character lines Windows read run top to bottom (a page of vertical text, which Windows reads
+    column by column but in the wrong order and poorly): [(words, rects)] as _win_read gives them."""
+    tall = [r for _, r in lines if len(r) >= 3]
+    n = sum(1 for r in tall if (max(a[1] + a[3] for a in r) - min(a[1] for a in r)) >
+            2 * (max(a[0] + a[2] for a in r) - min(a[0] for a in r)))
+    return bool(tall) and n * 2 >= len(tall) and n >= 2
+
+
 def win_lines(png, langs):
     """Windows OCR on one PNG: [(text, x, y_top, height)] as vision_lines. Chinese when `langs` asks for it and its
     engine is installed, else English (the Chinese engine reads Latin text too, when English isn't installed)."""
@@ -326,6 +335,8 @@ def win_lines(png, langs):
         im.save(buf, "PNG")
         png = buf.getvalue()
     lines, w, h = asyncio.run(_win_read(engine, png))
+    if "zh-Hant" in langs and win_is_vertical(lines):
+        return []          # nothing: ocr_page then re-lays the columns as horizontal lines (vertical_png), as on a Mac
     return win_tuples(lines, w or 1, h or 1)
 
 
