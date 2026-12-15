@@ -254,14 +254,14 @@ if [[ ! -f "$KEY.pub" ]]; then
 fi
 if [[ -f "$PUB_IN_REPO" ]] && ! cmp -s "$KEY.pub" "$PUB_IN_REPO"; then
   warn "repo 裡的 $PUB_IN_REPO 和這台電腦的公鑰不一樣。"
-  if ! confirm "要用這台電腦的公鑰取代它嗎？（$KEEP_KEY_WARNING）"; then
+  if ! confirm "要用這台電腦的公鑰取代它嗎？（${KEEP_KEY_WARNING}）"; then
     say "保留 repo 裡的公鑰。請先弄清楚哪一把才是正在用的金鑰，再重跑。"
     exit 1
   fi
 fi
 cp "$KEY.pub" "$PUB_IN_REPO"
 printf '\n  %s✓ 公鑰已複製到%s %s\n' "$GREEN" "$RESET" "$PUB_IN_REPO"
-note "公鑰可以公開，之後會寫進 tauri.conf.json。私鑰只留在 $KEY。"
+note "公鑰可以公開，之後會寫進 tauri.conf.json。私鑰只留在 ${KEY}。"
 pause "按 Enter 繼續。"
 
 # ── 2. 確認密碼 ────────────────────────────────────────────────────────────
@@ -304,7 +304,7 @@ if ! existing=$(gh secret list --json name -q '.[].name'); then
   exit 1
 fi
 if grep -qx "$SECRET_KEY" <<<"$existing" && \
-   ! confirm "GitHub 上已經有 $SECRET_KEY。要用這台電腦的金鑰覆寫嗎？（$KEEP_KEY_WARNING）"; then
+   ! confirm "GitHub 上已經有 ${SECRET_KEY}。要用這台電腦的金鑰覆寫嗎？（${KEEP_KEY_WARNING}）"; then
   say "保留 GitHub 上原本的 secrets，不覆寫。"
 else
   set_secret "$SECRET_KEY" "$(cat "$KEY")"
