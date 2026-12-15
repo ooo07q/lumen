@@ -351,30 +351,52 @@ def english_share(text):
     return sum(len(w) for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() in freq) / total if total else 0.0
 
 
-JUNK_LINES = 0.25   # more than this share of the text in lines that aren't English: Chinese read by the English engine
-LINE_LOG = []       # the text of every line the final reading of a scan found (ocr_text), for win_not_english
+UNREAD = [0, 0]     # text-like bands of ink on the pages read so far: [with an OCR line, with none] (unread_bands)
+UNREAD_MIN, UNREAD_SHARE = 3, 0.25   # a scan with this many unread bands, and more than this share of all, isn't read
 
 
-def junk_share(lines):
-    """The share of the characters in `lines` (strings) that sit in lines of 6+ characters that aren't English."""
-    junk = total = 0
-    for t in lines:
-        n = len(re.sub(r"\s", "", t))
-        total += n
-        if n >= 6 and english_share(t) < ENGLISH_MIN:
-            junk += n
-    return junk / total if total else 0.0
+def unread_bands(pix, lines):
+    """(covered, unread): the bands of ink on a page (gray pixmap) that look like lines of text, split by whether an OCR
+    line (text, x, y_top, height; 0-1) sits on them. Windows' English engine drops Chinese lines without a trace, so
+    this is how a page of Chinese lines among English ones shows. Not counted: bands much taller or shorter than the
+    OCR lines (pictures, rules, boxes) and bands with fewer than 6 separate marks across (a bar of a chart)."""
+    import numpy as np
+    if not lines:
+        return 0, 0
+    gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+    ink = gray < min(140, max(60, int(np.median(gray)) - 70))
+    mh = sorted(l[3] for l in lines)[len(lines) // 2] * pix.height
+    spans = [(l[2] * pix.height - 0.5 * l[3] * pix.height, (l[2] + l[3]) * pix.height + 0.5 * l[3] * pix.height) for l in lines]
+    cov = unread = 0
+    for a, b in _runs(ink.sum(axis=1) > 2, 2):
+        if not 0.5 * mh <= b - a <= 2.5 * mh or len(_runs(ink[a:b].sum(axis=0) > 0, 1)) < 6:
+            continue
+        mid = (a + b) / 2
+        if any(x <= mid <= y for x, y in spans):
+            cov += 1
+        else:
+            unread += 1
+    return cov, unread
+
+
+def win_en_only(langs):
+    """Windows' text recognition has English but no Traditional Chinese engine, and this scan is read as English."""
+    return ocr_backend() == "windows-ocr" and langs == ["en-US"] and "zh-Hant" not in win_engines()
 
 
 def win_not_english(pages, langs):
-    """Windows with no Traditional Chinese engine: a scan read with the English one as English. Returns why it isn't
-    (a Chinese scan, or a page with Chinese lines among English ones, turned into Latin letters and symbols; such a
-    scan counts as not read), else ''."""
-    if ocr_backend() != "windows-ocr" or langs != ["en-US"] or "zh-Hant" in win_engines():
+    """Windows with no Traditional Chinese engine: why a scan read with the English engine can't be trusted, else ''.
+    Evidence (CI run, 2026-12-15): on Chinese text that engine returns almost nothing (0-16 characters a page), not garbage,
+    so a Chinese scan fails the length check; english_share is only a guard against garbage. Chinese lines among English
+    ones are dropped silently: unread_bands sees them (a page with 3+ unread text bands, over a quarter of all)."""
+    if not win_en_only(langs):
         return ""
-    share, junk = english_share("\n".join(t for _, t in pages)), junk_share(LINE_LOG)
-    if share < ENGLISH_MIN or junk > JUNK_LINES:
-        return "english share %.2f, %.0f%% of the text in lines that aren't English" % (share, junk * 100)
+    share = english_share("\n".join(t for _, t in pages))
+    cov, unread = UNREAD
+    if share < ENGLISH_MIN:
+        return "english share %.2f" % share
+    if unread >= UNREAD_MIN and unread > UNREAD_SHARE * (cov + unread):
+        return "%d of %d lines of text were not read" % (unread, cov + unread)
     return ""
 
 
@@ -531,7 +553,7 @@ def ocr_pages(doc):
     # Pick languages from a few sample pages: Chinese model if the text is mostly CJK.
     probe = "".join(t for i in sorted({doc.page_count // 4, doc.page_count // 2, 3 * doc.page_count // 4})
                     for t, *_ in ocr_page(doc, i, ["zh-Hant", "en-US"]))
-    del LINE_LOG[:]
+    UNREAD[:] = [0, 0]
     cjk = len(CJK.findall(probe))
     chinese = cjk > 0.3 * max(1, len(re.sub(r"\s", "", probe)))
     langs = (["zh-Hant", "en-US"] if backend == "windows-ocr" else ["zh-Hant", "zh-Hans", "en-US"]) if chinese else ["en-US"]
@@ -567,7 +589,10 @@ def ocr_text(doc, i, langs):
     mid = gutter(doc[i]) if r.width >= 1.25 * r.height else None
     def read(clip=None):
         lines = ocr_page(doc, i, langs, clip)
-        LINE_LOG.extend(l[0] for l in lines)
+        if win_en_only(langs):
+            c, u = unread_bands(doc[i].get_pixmap(dpi=100, colorspace=pymupdf.csGRAY, clip=clip), lines)
+            UNREAD[0] += c
+            UNREAD[1] += u
         return lines_to_text(lines)
     if mid is None:
         return read()
@@ -842,7 +867,7 @@ def process(pdf, dry, out_dir, force_ocr=False):
         if not ok or not_en:
             nchars = sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) if ocr else 0
             why = "almost no text (scanned PDF?)" + (
-                "; OCR read no English, Chinese scan? (%s)" % not_en if not_en else
+                "; OCR can't be trusted, Chinese scan? (%s)" % not_en if not_en else
                 "; OCR found too little text" + ("" if ocr_backend() != "windows-ocr" else " (%d characters)" % nchars) if ocr
                 else "; OCR unavailable")
             missing = win_missing() if ocr and ocr_backend() == "windows-ocr" else []   # a language pack it may need isn't installed

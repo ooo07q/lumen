@@ -192,6 +192,16 @@ def install_cmd(script):
         ["/bin/sh", "-c", "curl -LsSf %s.sh | sh" % base]
 
 
+def install_env(**extra):
+    """The environment for install_cmd: this one plus extra. On Windows without PSModulePath: Windows PowerShell 5.1
+    then builds its own, whereas one inherited from PowerShell 7 (Lumen started from pwsh) points at modules it can't
+    load, and the installer fails at Get-ExecutionPolicy (ticket #18, seen on GitHub's Windows runner)."""
+    env = dict(os.environ, **extra)
+    if SYSTEM == "windows":
+        env.pop("PSModulePath", None)
+    return env
+
+
 def exe_places(places):
     """The places a tool may be at; on Windows each one's .exe name comes first (tools there have it)."""
     out = []
@@ -410,7 +420,7 @@ def _install():
     j.pop("total", None)
     j.pop("route", None)
     try:
-        env = dict(os.environ)
+        env = install_env()
         ch = _curl_home()
         if j["status"] != "running":              # cancelled while measuring
             return

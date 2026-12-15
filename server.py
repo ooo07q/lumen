@@ -3001,7 +3001,7 @@ def api_pdf_setup(body):
 
     def run():
         try:
-            env = dict(os.environ, UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
+            env = connect.install_env(UV_INSTALL_DIR=os.path.join(APP, "bin"), UV_NO_MODIFY_PATH="1", INSTALLER_NO_MODIFY_PATH="1")
             r = subprocess.run(connect.install_cmd("uv"), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                                **connect.UTF8, errors="replace", timeout=600)
             if not pdf_tool():

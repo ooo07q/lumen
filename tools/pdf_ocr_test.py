@@ -42,6 +42,7 @@ MIX_ZH = ["今天早上的天氣非常晴朗", "我們一起走到附近的公�
 MIX_EN = ["The weather was clear and warm this morning.", "Children played on the grass near the park.",
           "We walked home together before the evening meal."]
 MIX = [MIX_ZH[0], MIX_ZH[1], MIX_EN[0], MIX_ZH[2], MIX_ZH[3], MIX_EN[1], MIX_ZH[4], MIX_ZH[5], MIX_EN[2]]
+FIG_WORD = "圖一"
 LEFT = ["Left page first line here.", "Left page second line here.", "Left page third line here.", "Left page last line here."]
 RIGHT = ["Right page first line here.", "Right page second line here.", "Right page third line here.", "Right page last line here."]
 
@@ -111,6 +112,16 @@ def make_pdfs(out):
     for i, t in enumerate(ZH_BOOK):
         d.text((160, 200 + i * 120), t, font=ft, fill=0)
     save("book.pdf", im)
+    im, d = sheet(1654, 2339)                                       # English with a picture, a bar chart and one Chinese word
+    fte, ftz = ImageFont.truetype(f_en, 46), ImageFont.truetype(f_zh, 46)
+    for i, t in enumerate(EN):
+        d.text((160, 150 + i * 90), t, font=fte, fill=0)
+    d.rectangle((160, 600, 1300, 1000), fill=140)
+    d.ellipse((400, 650, 900, 950), fill=60)
+    for i in range(4):
+        d.rectangle((160, 1100 + i * 80, 160 + 250 * (i + 1), 1150 + i * 80), fill=0)
+    d.text((160, 1500), "Figure 1: plain bars " + FIG_WORD, font=ftz, fill=0)
+    save("figure.pdf", im)
     im, d = sheet(1654, 2339)                                       # Chinese and English lines on one page
     ftz, fte = ImageFont.truetype(f_zh, 50), ImageFont.truetype(f_en, 42)
     for i, t in enumerate(MIX):
@@ -175,10 +186,25 @@ def unit_tests():
     junk = "J E 7 U fi §C Jl qF ~ | xq zzv wk 3 + Vv ; l1 rn ll ii hh -- ' I l | 1 7"
     check(pdf2raw.english_share(good) > 0.8 and pdf2raw.english_share(junk) < 0.2 and pdf2raw.english_share("") == 0,
           "english_share %.2f / %.2f" % (pdf2raw.english_share(good), pdf2raw.english_share(junk)))
-    en_lines = ["The weather was clear and warm this morning.", "Children played on the grass near the park."]
-    zh_junk = ["J E 7 U fi §C Jl qF ~ | xq zzv", "Ill lI iI ~ ' | J7 fl 5C xq", "fhe qu1ck br0wn f0x jumps 0ver"]
-    check(pdf2raw.junk_share(en_lines) == 0 and pdf2raw.junk_share(en_lines + zh_junk) > pdf2raw.JUNK_LINES
-          and pdf2raw.junk_share(en_lines * 4 + zh_junk[:1]) < pdf2raw.JUNK_LINES, "junk_share: English lines among garbage lines")
+    from PIL import Image, ImageDraw, ImageFont
+    f_en, f_zh = ImageFont.truetype(font_path(False), 23), ImageFont.truetype(font_path(True), 25)   # 100 dpi
+    im = Image.new("L", (800, 1100), 255)
+    d = ImageDraw.Draw(im)
+    en, rows = [], []
+    for i, t in enumerate(MIX_EN * 2):                       # six English lines, read
+        d.text((60, 60 + i * 60), t, font=f_en, fill=0)
+        en.append((t, 60 / 800, (60 + i * 60) / 1100, 28 / 1100))
+    for i, t in enumerate(MIX_ZH[:4]):                       # four Chinese lines no OCR line covers
+        d.text((60, 460 + i * 60), t, font=f_zh, fill=0)
+    d.rectangle((60, 760, 600, 900), fill=120)               # a picture, rules, and a bar chart
+    for y in (920, 930):
+        d.line((60, y, 700, y), fill=0, width=2)
+    for i in range(3):
+        d.rectangle((60, 950 + i * 40, 60 + 150 * (i + 1), 975 + i * 40), fill=0)
+    pix = Obj(samples=im.tobytes(), width=800, height=1100, stride=800)
+    check(pdf2raw.unread_bands(pix, en) == (6, 4), "unread_bands: %r" % (pdf2raw.unread_bands(pix, en),))
+    check(pdf2raw.unread_bands(pix, []) == (0, 0), "unread_bands without lines")
+    check(pdf2raw.english_share("\n".join(MIX_EN)) > 0.6, "english_share of English")
     # language tags
     for tag, want in [("zh-Hant-TW", "zh-Hant"), ("zh-TW", "zh-Hant"), ("zh-Hans-CN", None), ("en-US", "en"), ("en", "en"), ("de-DE", None)]:
         check(wiki.ocr_tag(tag) == want, "ocr_tag(%r)" % tag)
@@ -382,6 +408,7 @@ def main():
         return body
 
     read("english", " ".join(EN))
+    read("figure", " ".join(EN), 0.8)                  # a picture, bars and one Chinese word don't make it unread
     body = read("spread", " ".join(LEFT + RIGHT))
     if squash(body).find(squash(LEFT[-1])) > squash(body).find(squash(RIGHT[0])):
         fail("spread: the left page should come before the right one")
