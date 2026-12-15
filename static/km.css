@@ -73,7 +73,7 @@ body.km-at .ph.ph3 { max-width: none; height: 100%; padding: 0; box-sizing: bord
 .km-n.lead.chain .km-b { --km-w: 280px; }
 .km-core.home > .km-acts { display: none; }   /* the home card is no page: nothing to open or ask yet */
 /* the question offered on the start screen: as wide as the main suggestion, but outlined, so the card stays the main thing (2026-12-03) */
-.km-n.ask .km-b { --km-w: 340px; min-height: 36px; }
+.km-n.ask .km-b { --km-w: 340px; min-height: 36px; padding: 10px 20px; border-radius: 16px; }   /* the question under the card: the card's side space and corner radius, a little less above and below; the box hugs its lines (km.js lineFit) */
 /* names and notes that wrap break into even lines, never one word alone on the last (2026-12-03) */
 .km-n:is(.quiet, .over, .step, .ask) .km-b { text-wrap: balance; } .km-n.say:not(.over) .km-b { text-wrap: pretty; }
 /* the grey names beside the home card when the room beside it is small (km.js home): smaller letters, then a narrower box */
