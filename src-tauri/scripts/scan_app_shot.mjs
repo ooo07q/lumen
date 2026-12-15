@@ -26,11 +26,24 @@ const js = async expr => (await send("Runtime.evaluate", { expression: expr, awa
 await js(`localStorage.setItem("lumen.lang", ${JSON.stringify(lang)}); localStorage.setItem("side-tab", "raw"); localStorage.setItem("raw-mode", "todo");`);
 await send("Page.reload"); await sleep(5000);
 await js(`document.querySelector("[data-cn-close]")?.click()`); await sleep(500);   // a fresh app data folder opens 連接 AI first
-// as a person opens it: 資料夾 (top bar) > 筆記 > 還沒整理 (static/one.js, folders.js; the old left column is always off here)
-await js(`document.querySelector("#nx-folders")?.click()`); await sleep(1200);
-await js(`document.querySelector('.fp-pg:not(.gone) .fp-place[data-place="raw"]')?.click()`); await sleep(1200);
-await js(`[...document.querySelectorAll(".fp-pg:not(.gone) .fp-row")].find(b => b.querySelector(".fp-l")?.textContent.trim() === "還沒整理")?.click()`);
-await sleep(4000);                                  // (it asks /api/queue when opened)
+// as a person opens it: 資料夾 (top bar) > 筆記 > 還沒整理 (static/one.js, folders.js; the old left column is always off here).
+// Each click is tried until its target is there (the page may still be drawing).
+const until = async (expr, n = 20) => { for (let i = 0; i < n; i++) { if (await js(expr)) return true; await sleep(500); } return false; };
+const PG = `document.querySelector(".fp-pg:not(.gone)")`;
+const click = async (find, ok) => { if (await js(ok)) return true; for (let i = 0; i < 4; i++) { await js(`(${find})?.click()`); if (await until(ok, 6)) return true; } return false; };
+await click(`document.querySelector("#nx-folders")`, `!!${PG}`);
+await click(`document.querySelector('.fp-pg:not(.gone) .fp-place[data-place="raw"]')`, `!![...${PG}?.querySelectorAll(".fp-row") || []].find(b => b.querySelector(".fp-l")?.textContent.trim() === "還沒整理")`);
+await click(`[...document.querySelectorAll(".fp-pg:not(.gone) .fp-row")].find(b => b.querySelector(".fp-l")?.textContent.trim() === "還沒整理")`,
+  `!!${PG}?.innerText.includes("打開一篇筆記")`);
+// it asks /api/queue when opened (folders.js queue().load) and the PDF lines come with the answer: wait until the hint is
+// there, or (when none is expected) until the panel's text has stopped changing
+let last = "", same = 0;
+for (let i = 0; i < 30 && same < 4; i++) {
+  const t = await js(`${PG}?.innerText || ""`);
+  if (needle && t.includes(needle)) break;
+  same = t === last ? same + 1 : 0; last = t; await sleep(500);
+}
+await sleep(500);
 const found = await js(`(() => {
   const vis = el => {                               // on screen: sized, inside the window, not hidden, not covered
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
@@ -42,7 +55,7 @@ const found = await js(`(() => {
     return top && (el === top || el.contains(top) || top.contains(el)) ? "" : "covered by " + (top ? top.tagName + "." + top.className : "nothing");
   };
   const pg = document.querySelector(".fp-pg:not(.gone)");
-  const hint = [...document.querySelectorAll(".hint")].find(h => h.textContent.includes(${JSON.stringify(needle)}));
+  const hint = [...(pg ? pg.querySelectorAll(".hint") : [])].find(h => h.textContent.includes(${JSON.stringify(needle)}));
   return JSON.stringify({ panel: pg ? vis(pg) : "no panel", panelText: pg ? pg.innerText : "", hintFound: !!hint, hintWhy: hint ? vis(hint) : "not in the page" });
 })()`);
 const text = JSON.parse(found || "{}");
