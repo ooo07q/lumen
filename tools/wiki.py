@@ -623,9 +623,16 @@ def ocr_missing_pdfs(failed):
         skipped = json.load(open(PDF2RAW_SKIPPED, encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    have = installed_ocr_langs() or set()
+    have = installed_ocr_langs()          # None: can't be told, so the skip entries' word stands
     miss = {t for rel, _ in failed for t in (skipped.get(rel) or {}).get("ocr_missing", [])}
-    return [t for t in ("zh-Hant", "en") if t in miss and t not in have]
+    return [t for t in ("zh-Hant", "en") if t in miss and t not in (have or set())]
+
+
+def _ocr_retry(missing):
+    """A skipped scan is tried again when one of its missing OCR languages is installed now, or when Windows can't be
+    asked (pdf2raw finds out for itself)."""
+    have = installed_ocr_langs()
+    return have is None or bool(set(missing) & have)
 
 
 def waiting_pdfs():
@@ -647,7 +654,7 @@ def waiting_pdfs():
                 continue
             s = skipped.get(rel)
             if s and s.get("mtime") == os.path.getmtime(os.path.join(VAULT, rel)) and not (
-                    s.get("ocr_missing") and set(s["ocr_missing"]) & (installed_ocr_langs() or set())):
+                    s.get("ocr_missing") and _ocr_retry(s["ocr_missing"])):
                 failed.append((rel, s.get("reason", "")))      # (a missing OCR language installed since: tried again)
             else:
                 todo.append(rel)

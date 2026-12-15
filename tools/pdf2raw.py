@@ -368,7 +368,7 @@ def ocr_backend():
 
 def recognise(png, langs):
     """The one place the OCR backend is picked: [(text, x, y_top, height)] for a PNG."""
-    return win_lines(png, langs) if sys.platform == "win32" else vision_lines(png, langs)
+    return win_lines(png, langs) if ocr_backend() == "windows-ocr" else vision_lines(png, langs)
 
 
 def lines_to_text(lines):
@@ -487,14 +487,15 @@ def ocr_page(doc, i, langs, clip=None):
 def ocr_pages(doc):
     """OCR a scanned PDF with Apple Vision (macOS) or Windows' text recognition. Returns ([(page, text)], languages) or
     None when this computer has no OCR."""
-    if not ocr_backend():
+    backend = ocr_backend()
+    if not backend:
         return None
     # Pick languages from a few sample pages: Chinese model if the text is mostly CJK.
     probe = "".join(t for i in sorted({doc.page_count // 4, doc.page_count // 2, 3 * doc.page_count // 4})
                     for t, *_ in ocr_page(doc, i, ["zh-Hant", "en-US"]))
     cjk = len(CJK.findall(probe))
     chinese = cjk > 0.3 * max(1, len(re.sub(r"\s", "", probe)))
-    langs = (["zh-Hant", "en-US"] if sys.platform == "win32" else ["zh-Hant", "zh-Hans", "en-US"]) if chinese else ["en-US"]
+    langs = (["zh-Hant", "en-US"] if backend == "windows-ocr" else ["zh-Hant", "zh-Hans", "en-US"]) if chinese else ["en-US"]
     return [(i + 1, ocr_text(doc, i, langs)) for i in range(doc.page_count)], langs
 
 
@@ -796,7 +797,7 @@ def process(pdf, dry, out_dir, force_ocr=False):
         ok = ocr and sum(len(re.sub(r"\s", "", t)) for _, t in ocr[0]) >= 150 * max(1, doc.page_count) * 0.3
         if not ok:
             why = "almost no text (scanned PDF?)" + ("; OCR found too little text" if ocr else "; OCR unavailable")
-            missing = win_missing() if ocr and sys.platform == "win32" else []   # a language pack it may need isn't installed
+            missing = win_missing() if ocr and ocr_backend() == "windows-ocr" else []   # a language pack it may need isn't installed
             if missing:
                 why += "; Windows OCR language missing: " + ", ".join(missing)
             if ocr and key and not missing:  # OCR missing for now: not kept, so it is tried again once there
@@ -830,7 +831,7 @@ def write_notes(pdf, rel_pdf, doc, dry, out_dir, pages, tmp, ocr, skip, meta, ca
     if ocr:
         nimg = 0
         warns_ocr = [f"OCR ({'+'.join(langs)})"]
-        ocr_fm = {"ocr": q(("windows-ocr " if sys.platform == "win32" else "apple-vision ") + "+".join(langs))}
+        ocr_fm = {"ocr": q((ocr_backend() or "apple-vision") + " " + "+".join(langs))}
     else:
         pages, nimg = place_images(pages, tmp, os.path.join(IMG_DIR, title), sid, dry)
         warns_ocr, ocr_fm = [], {}

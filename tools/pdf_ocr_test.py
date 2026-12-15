@@ -232,6 +232,10 @@ def unit_tests():
         wiki.installed_ocr_langs = lambda: {"en", "zh-Hant"}
         todo, failed = wiki.waiting_pdfs()
         check(todo == [rel] and not failed, "tried again once zh-Hant is installed")
+        wiki.installed_ocr_langs = lambda: None
+        todo, failed = wiki.waiting_pdfs()
+        check(todo == [rel] and not failed, "tried again when Windows can't be asked")
+        check(wiki.ocr_missing_pdfs([(rel, "x")]) == ["zh-Hant"], "the skip entry's word stands when Windows can't be asked")
     finally:
         wiki.installed_ocr_langs = real
         os.remove(wiki.PDF2RAW_SKIPPED)

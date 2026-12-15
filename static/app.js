@@ -405,6 +405,7 @@ async function renderQueue(el, filter) {
     if (!judged.has(unit)) unranked.set(unit, (unranked.get(unit) || 0) + 1);
   }
   const units = [...q.units, ...[...unranked].map(([unit, files]) => ({ unit, files, decision: "unranked" }))];
+  const ocrMissing = (q.pdfs && q.pdfs.ocr_missing) || [];
   let html = T('<div class="hint">打開一篇筆記，按「整理進知識庫」；你的筆記不會被更改。</div>') +
     (q.ranking ? T('<div class="hint"><span class="spin"></span> Jev 正在替新筆記排順序…</div>') : "") +
     (q.pdfs && q.pdfs.waiting ? '<div class="hint">' + (q.pdfs.converting ? KL('<span class="spin"></span> 正在把 {0} 個 PDF 轉成筆記…', q.pdfs.waiting)
@@ -417,9 +418,9 @@ async function renderQueue(el, filter) {
       "</div>" : "") +
     // a scan that failed for lack of a Windows text-recognition language (server.py api_queue, ticket #18), or a
     // computer that can't read scans at all
-    (q.pdfs && (q.pdfs.ocr_missing || []).includes("zh-Hant") ? '<div class="hint">' + esc(T("要讀出中文的掃描 PDF，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
-    (q.pdfs && (q.pdfs.ocr_missing || []).includes("en") ? '<div class="hint">' + esc(T("要讀出英文的掃描 PDF，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
-    (q.pdfs && q.pdfs.no_ocr && !(q.pdfs.ocr_missing || []).length ? '<div class="hint">' + esc(T("這台電腦讀不出掃描 PDF 裡的文字。")) + "</div>" : "");
+    (ocrMissing.includes("zh-Hant") ? '<div class="hint">' + esc(T("要讀出中文的掃描 PDF，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
+    (ocrMissing.includes("en") ? '<div class="hint">' + esc(T("要讀出英文的掃描 PDF，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
+    (q.pdfs && q.pdfs.no_ocr && !ocrMissing.length ? '<div class="hint">' + esc(T("這台電腦讀不出掃描 PDF 裡的文字。")) + "</div>" : "");
   if (q.ranking || (q.pdfs && (q.pdfs.converting || q.pdfs.setup === "installing"))) setTimeout(() => { if (S.sideTab === "raw" && S.rawMode === "todo") { queueData = null; renderTree(); } }, 8000);
   let last = null;
   for (const u of units.filter(u => !filter || u.unit.toLowerCase().includes(filter))) {
