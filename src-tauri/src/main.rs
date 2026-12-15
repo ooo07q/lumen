@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod server;
+mod update;
 #[cfg(windows)]
 mod jumplist;
 
@@ -364,6 +365,16 @@ fn quit_on_sigterm(app: tauri::AppHandle) {
 #[cfg(not(unix))]
 fn quit_on_sigterm(_: tauri::AppHandle) {}
 
+/// The app could not start (say, no folder for its data): a line in desktop.log (or the temp folder's, when even that
+/// folder is unknown) and stderr, then a normal exit with code 1, not a panic.
+fn setup_failed(app: &AppHandle, why: &str) {
+    let line = format!("shell: Lumen could not start: {why}");
+    eprintln!("{line}");
+    let dir = app.path().data_dir().ok().map(|d| server::app_dir(&d)).filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
+    server::log(&dir, &line);
+    app.exit(1);
+}
+
 fn main() {
     let server = Arc::new(server::Server::default());
     let srv = server.clone();
@@ -381,8 +392,13 @@ fn main() {
         }
     }));
     let app = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![read_transcript, set_labels, close_window])
         .setup(move |app| {
+            // a failure here is logged and Lumen ends normally: returning the error would make Tauri panic inside the
+            // system's Apple Event handler, which macOS reports as a crash
+            let started: Result<(), Box<dyn std::error::Error>> = (|| {
             quit_on_sigterm(app.handle().clone());
             if let Ok(list) = std::env::var("LUMEN_READ_TRANSCRIPT") {
                 read_for_test(app.handle().clone(), list, server::app_dir(&app.path().data_dir()?));
@@ -463,6 +479,9 @@ fn main() {
                             *origin.lock().unwrap() = Some(o);
                             SERVING.store(true, Ordering::SeqCst);
                             let _ = win.navigate(u);
+                            update::start(win.app_handle().clone(), note, |a| {
+                                ask_page(a, |a| { update::restart_after_install(); quit(a) }, show_main)
+                            });
                         }
                         Err(e) => server::log(&data, &format!("shell: bad server link {url}: {e}")),
                     },
@@ -477,6 +496,11 @@ fn main() {
                     }
                 }
             });
+            Ok(())
+            })();
+            if let Err(e) = started {
+                setup_failed(app.handle(), &e.to_string());
+            }
             Ok(())
         })
         .on_menu_event(|app, e| {
@@ -521,6 +545,7 @@ fn main() {
         if let RunEvent::Exit = e {
             server.note("shell: quitting");
             server.stop();
+            update::install_pending(app, note); // after the server has stopped: no child is left when the update starts
         }
     });
 }

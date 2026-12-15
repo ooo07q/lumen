@@ -8,8 +8,17 @@ edition = "2021"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# only for src-tauri/scripts/update_test.py: Lumen reads the update address and key from the environment and
+# answers the update question itself. Release builds never have it (the release workflow doesn't turn it on).
+update-test = []
+
 [dependencies]
 tauri = { version = "2", features = [] }
+# looking for a newer Lumen on GitHub's releases and installing it (src/update.rs); the question is a system dialog
+tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
+serde_json = "1"                        # (the config's plugins section, read by tauri::generate_context)
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

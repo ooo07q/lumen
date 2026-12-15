@@ -1,0 +1,107 @@
+# Pushing a v* tag builds the three installers (Mac Apple Silicon, Mac Intel, Windows per user) with signed update
+# files and attaches them, with latest.json, to a GitHub Release (ticket #12). The Mac apps are signed with one
+# self-signed certificate (so macOS keeps the folder permissions the person allowed across updates); no Apple
+# developer certificate, no notarization.
+# Only the tag starts it: pull requests never get the update key, and their builds (ci.yml) stay unsigned.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest, bundles: "app,dmg", python: python3 }
+          - { target: x86_64-apple-darwin, os: macos-latest, bundles: "app,dmg", python: python3 }   # built on the Apple Silicon runner
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, bundles: "nsis", python: python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5          # stage.py, the build's first step
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release-${{ matrix.target }}
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "2.13.1" --locked
+      - name: The tag is the app's version
+        shell: bash
+        run: python src-tauri/scripts/release_manifest.py --check-tag "${GITHUB_REF_NAME}"
+      - name: Mac, certificate (the same self-signed one every release, so macOS keeps the app's folder permissions)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERT_P12: ${{ secrets.MAC_SIGNING_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MAC_SIGNING_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_P12" ]; then
+            echo "::warning::No MAC_SIGNING_CERT_P12 secret: this Mac build is not signed (run src-tauri/scripts/mac_cert_wizard.sh)"
+            exit 0
+          fi
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          bash src-tauri/scripts/mac_keychain.sh setup "$RUNNER_TEMP/cert.p12" "$CERT_PASSWORD" "$RUNNER_TEMP/signing.keychain-db"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "APPLE_SIGNING_IDENTITY=Lumen Release Signing" >> "$GITHUB_ENV"
+      - name: Build, with the signed update file
+        working-directory: src-tauri
+        shell: bash
+        run: cargo tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config release.conf.json
+      - name: Mac, certificate removed
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: bash src-tauri/scripts/mac_keychain.sh teardown "$RUNNER_TEMP/signing.keychain-db"
+      - name: Keep what the release needs
+        shell: bash
+        run: |
+          mkdir -p "keep/${{ matrix.target }}"
+          find "src-tauri/target/${{ matrix.target }}/release/bundle" -type f \
+            \( -name "*.dmg" -o -name "*.app.tar.gz" -o -name "*.app.tar.gz.sig" -o -name "*-setup.exe" -o -name "*-setup.exe.sig" \) \
+            -exec cp {} "keep/${{ matrix.target }}/" \;
+          ls -l "keep/${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.target }}
+          path: keep/${{ matrix.target }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write                          # the only job that may write to the repository
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Name the files and write latest.json
+        run: |
+          mkdir -p by-target
+          for d in artifacts/build-*; do mv "$d" "by-target/${d#artifacts/build-}"; done
+          python3 src-tauri/scripts/release_manifest.py --tag "${GITHUB_REF_NAME}" --artifacts by-target --out release-files
+      - name: Attach everything to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-files/* --title "${GITHUB_REF_NAME}" --generate-notes
