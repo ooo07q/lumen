@@ -418,8 +418,8 @@ async function renderQueue(el, filter) {
       "</div>" : "") +
     // a scan that failed for lack of a Windows text-recognition language (server.py api_queue, ticket #18), or a
     // computer that can't read scans at all
-    (ocrMissing.includes("zh-Hant") ? '<div class="hint">' + esc(T("讀不出文字的掃描 PDF 如果是中文，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
-    (ocrMissing.includes("en") ? '<div class="hint">' + esc(T("讀不出文字的掃描 PDF 如果是英文，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
+    (ocrMissing.includes("zh-Hant") ? '<div class="hint">' + esc(T("無法讀取的掃描 PDF 如果是中文，請先在 Windows 設定加上「中文（繁體，台灣）」語言。")) + "</div>" : "") +
+    (ocrMissing.includes("en") ? '<div class="hint">' + esc(T("無法讀取的掃描 PDF 如果是英文，請先在 Windows 設定加上「English (United States)」語言。")) + "</div>" : "") +
     (q.pdfs && q.pdfs.no_ocr && !ocrMissing.length ? '<div class="hint">' + esc(T("這台電腦讀不出掃描 PDF 裡的文字。")) + "</div>" : "");
   if (q.ranking || (q.pdfs && (q.pdfs.converting || q.pdfs.setup === "installing"))) setTimeout(() => { if (S.sideTab === "raw" && S.rawMode === "todo") { queueData = null; renderTree(); } }, 8000);
   let last = null;
