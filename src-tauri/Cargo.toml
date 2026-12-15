@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 # key are NOT overridden in code: the test builds with a `--config` layer that replaces plugins.updater (address,
 # pubkey, dangerousInsecureTransportProtocol), the way release.conf.json layers createUpdaterArtifacts.
 update-test = []
+# Only for src-tauri/scripts/fps_test.py: the page measures its animation frame rate and reports it (scripts/fps_probe.js).
+fps-test = []
 
 [dependencies]
 tauri = { version = "2", features = [] }

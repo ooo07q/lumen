@@ -109,6 +109,72 @@ fn ask_page(app: &AppHandle, go: fn(&AppHandle), wait: fn(&AppHandle)) {
     });
 }
 
+/// WKWebView holds requestAnimationFrame and CSS animations near 60 fps when WebKit's feature "Prefer Page Rendering
+/// Updates near 60fps" is on (Safari lists it under Feature Flags), also on a 120 Hz ProMotion display. Lumen turns it
+/// off for its own web view so animations follow the display. The switch is WebKit's private WKPreferences
+/// _setEnabled:forFeature:, found by the feature's key; if WebKit lacks it (an older or newer system) the call does
+/// nothing and the page keeps whatever rate the system gives it. Nothing else changes: rAF still stops when the page
+/// has nothing to animate, so an idle window costs no more than before.
+#[cfg(target_os = "macos")]
+mod mac_fps {
+    use super::*;
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    use std::ffi::{c_char, CString};
+
+    const KEY: &str = "PreferPageRenderingUpdatesNear60FPSEnabled";
+
+    unsafe fn ns(s: &str) -> *mut AnyObject {
+        let c = CString::new(s).unwrap();
+        msg_send![objc2::class!(NSString), stringWithUTF8String: c.as_ptr() as *const c_char]
+    }
+
+    /// Returns what it did, for the log.
+    unsafe fn set(web_view: *mut AnyObject) -> String {
+        let cls = objc2::class!(WKPreferences);
+        let has: Bool = msg_send![cls, respondsToSelector: sel!(_features)];
+        if !has.as_bool() { return "no _features".into(); }
+        let list: *mut AnyObject = msg_send![cls, _features];
+        let n: usize = msg_send![list, count];
+        let key = ns(KEY);
+        let conf: *mut AnyObject = msg_send![web_view, configuration];
+        let prefs: *mut AnyObject = msg_send![conf, preferences];
+        for i in 0..n {
+            let f: *mut AnyObject = msg_send![list, objectAtIndex: i];
+            let k: *mut AnyObject = msg_send![f, key];
+            let same: Bool = msg_send![k, isEqualToString: key];
+            if !same.as_bool() { continue; }
+            let before: Bool = msg_send![prefs, _isEnabledForFeature: f];
+            let keep = cfg!(feature = "fps-test") && std::env::var("LUMEN_FPS_KEEP_CAP").is_ok(); // (test: measure the capped rate)
+            if !keep {
+                let _: () = msg_send![prefs, _setEnabled: Bool::NO, forFeature: f];
+            }
+            let after: Bool = msg_send![prefs, _isEnabledForFeature: f];
+            return format!("near-60 cap was {}, now {}", before.as_bool(), after.as_bool());
+        }
+        "feature not found".into()
+    }
+
+    pub fn uncap(win: &WebviewWindow, data: &std::path::Path) {
+        let data = data.to_path_buf();
+        let _ = win.with_webview(move |wv| {
+            let r = unsafe { set(wv.inner() as *mut AnyObject) };
+            server::log(&data, &format!("shell: frame rate: {r}"));
+        });
+    }
+}
+
+#[cfg(feature = "fps-test")]
+mod fps_test {
+    use super::*;
+    /// LUMEN_FPS_REPORT=<http address>: the probe's numbers go there (scripts/fps_test.py).
+    pub fn probe(w: &WebviewWindow) {
+        if let Ok(to) = std::env::var("LUMEN_FPS_REPORT") {
+            let _ = w.eval(include_str!("../scripts/fps_probe.js").replace("__REPORT__", &to));
+        }
+    }
+}
+
 /// On a Mac, Quit in the Dock's menu, logging out and shutting down end an app through the system, not through
 /// Lumen's menu: tao (Tauri's window layer) has no hook for it, so Lumen adds applicationShouldTerminate: to tao's app
 /// delegate. It answers "later", asks the page (ask_page) and then tells the system: go on when nothing would be lost,
@@ -435,6 +501,10 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
                 true
             })
             .on_page_load(move |w, p| {
+                #[cfg(feature = "fps-test")]
+                if p.event() == PageLoadEvent::Finished && p.url().host_str() == Some("127.0.0.1") {
+                    fps_test::probe(&w);
+                }
                 // the loading page, not the server's (on Windows the bundled page is http://tauri.localhost too)
                 if p.event() == PageLoadEvent::Finished && p.url().host_str() != Some("127.0.0.1") {
                     on_load.lock().unwrap().page_loaded(&w);
@@ -443,6 +513,8 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
             .build()?;
         let res = app.path().resource_dir()?.join("server");
         let data = server::app_dir(&app.path().data_dir()?);
+        #[cfg(target_os = "macos")]
+        mac_fps::uncap(&win, &data);
         let srv = srv.clone();
         std::thread::spawn(move || {
             let show = |what: server::Show| {
