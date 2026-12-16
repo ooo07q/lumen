@@ -35,6 +35,8 @@ jobs:
         run: python3 src-tauri/scripts/transcript_test.py
       - name: PDF status the page gets (clip pdf_tool, queue converting)
         run: python3 tools/pdf_queue_test.py
+      - name: The port opens before the last vault is read
+        run: python3 tools/start_test.py
       - uses: astral-sh/setup-uv@v6
       - name: Scanned PDFs read with Apple Vision (ticket #18)
         run: python3 tools/pdf_ocr_test.py "$(which uv)"
@@ -55,6 +57,8 @@ jobs:
         run: python src-tauri/scripts/transcript_test.py
       - name: PDF status the page gets (clip pdf_tool, queue converting)
         run: python tools/pdf_queue_test.py
+      - name: The port opens before the last vault is read
+        run: python tools/start_test.py
       - uses: astral-sh/setup-uv@v6
       - name: OCR languages on this runner
         shell: powershell
