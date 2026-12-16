@@ -32,6 +32,7 @@ import traceback
 import unicodedata
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+import socketserver
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from collections import Counter
 from urllib.parse import urlparse, parse_qs, quote
@@ -7819,6 +7820,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.key_ok():
             self.send(401, {"error": "請從 Lumen 的啟動連結開啟", "nokey": True})
             return False
+        STARTING.wait()                               # the last vault is still being opened: no start screen, no half state
         if path in needs_vault and VAULT is None:
             self.send(409, {"error": "還沒有打開資料夾", "novault": True})
             return False
@@ -7933,25 +7935,58 @@ class Handler(BaseHTTPRequestHandler):
         self.send(code, out)
 
 
-def main():
-    start = ARGS.vault
-    if not start:
-        start = next((v["path"] for v in vaults_moved(load_settings())["vaults"] if os.path.isdir(v["path"])), None)
-    if start:
-        open_vault(start)
+STARTING = threading.Event()        # set once the last vault is open (or given up): requests wait for it, see Handler.gate
+
+
+def open_start():
+    """Open the vault of --vault, or the one used last, after the port is bound. A folder the system asks about (Documents,
+    Desktop, Downloads) can hold a read until the person answers, and the app gives up on a server that is not
+    listening within 60 s. Requests wait (Handler.gate) so none sees the start screen or a half-open vault."""
+    global VAULT, V, STORE
+    start = None
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", ARGS.port), Handler)  # noqa
+        with SWITCH.exclusive():
+            try:
+                start = ARGS.vault
+                if not start:
+                    start = next((v["path"] for v in vaults_moved(load_settings())["vaults"] if os.path.isdir(v["path"])), None)
+                if start:
+                    open_vault(start)
+            except Exception as e:                      # folder gone, access denied: the start screen
+                traceback.print_exc()
+                VAULT = V = STORE = None
+                os.environ.pop("LUMEN_VAULT", None)
+                print("  vault: could not open %s (%s): the start screen" % (start, e))
+                sys.stdout.flush()
+                return
+        print("  vault: %s%s" % (VAULT or "(none yet: the start screen)", ", PROTECTED → READ-ONLY" if PROTECTED
+                                 else ", READ-ONLY" if READ_ONLY else ""))
+        sys.stdout.flush()
+    finally:
+        STARTING.set()
+    if VAULT:
+        tree_warm()
+
+
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        """As http.server's, without socket.getfqdn("127.0.0.1"): a reverse name lookup that can hang for many seconds
+        (it did on a CI Mac), before `Lumen on`, while the app waits only 60 s. Nothing here uses the name."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
+def main():
+    try:
+        srv = Server(("127.0.0.1", ARGS.port), Handler)  # noqa
     except OSError:                                     # the port is taken: any free one
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        srv = Server(("127.0.0.1", 0), Handler)
     connect.PORT = srv.server_address[1]
     url = "http://127.0.0.1:%d/?k=%s" % (srv.server_address[1], KEY)
     print("Lumen on %s" % url)
-    print("  vault: %s%s" % (VAULT or "(none yet: the start screen)", ", PROTECTED → READ-ONLY" if PROTECTED
-                             else ", READ-ONLY" if READ_ONLY else ""))
     print("  app data: %s" % APP)
     sys.stdout.flush()
-    if VAULT:
-        tree_warm()
+    threading.Thread(target=open_start, daemon=True).start()
     if ARGS.open:
         webbrowser.open(url)
     def quit_now(*_):
