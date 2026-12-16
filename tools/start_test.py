@@ -9,8 +9,9 @@ SERVER = os.path.join(os.path.dirname(HERE), "server.py")
 
 
 def child(mode, vault):
-    import runpy, _thread, http.client, io
+    import runpy, _thread, http.client, io, faulthandler
     real_out = sys.stdout
+    faulthandler.dump_traceback_later(8, file=sys.__stderr__)   # if `Lumen on` is late, where every thread is (seen in CI)
     sys.argv = [SERVER, "--port", "0"]
     seen, up, lock = [], threading.Event(), threading.Lock()
     release = threading.Event()
@@ -59,9 +60,14 @@ def child(mode, vault):
     def drive():
         try:
             t0 = time.time()
-            say(up.wait(5), "%s: `Lumen on` printed while the read is %s" % (mode, "held" if mode == "hold" else "failing"))
-            say(time.time() - t0 < 4, "%s: and printed quickly" % mode)
+            # the app waits 60 s for this line; a cold CI runner may take a few seconds to start server.py at all
+            ok = up.wait(30)
+            faulthandler.cancel_dump_traceback_later()
+            say(ok, "%s: `Lumen on` printed while the read is %s" % (mode, "held" if mode == "hold" else "failing"))
+            say(time.time() - t0 < 30, "%s: and printed well within the app's 60 s" % mode)
             text = "".join(seen)
+            if not ok:
+                out.append("server output so far:\n" + text)
             m = re.search(r"http://127\.0\.0\.1:(\d+)/\?k=(\S+)", text)
             port, key = int(m.group(1)), m.group(2)
 
