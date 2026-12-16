@@ -2,7 +2,7 @@
 """Scanned PDFs through the packaged app (ticket #18). Stdlib only; needs the network.
 
   python3 src-tauri/scripts/scan_app_test.py path/to/Lumen.app [--shots DIR] [--keep]                      (macOS)
-  python  src-tauri/scripts/scan_app_test.py path/to/Lumen_<version>_x64-setup.exe [--shots DIR] [--add-chinese]   (Windows)
+  python  src-tauri/scripts/scan_app_test.py path/to/Lumen_<version>_x64-setup.exe [--shots DIR] [--add-chinese] [--require-shot]   (Windows)
 
 The closest thing to a person's computer that CI can do: it installs the app as launcher_test.py does (Windows: the real
 NSIS installer, silent, into a temporary folder), opens it on a fresh app data folder and a vault whose Attachments/
@@ -42,6 +42,8 @@ WIN = os.name == "nt"
 ARGS = sys.argv[1:]
 SHOTS = os.path.abspath(ARGS[ARGS.index("--shots") + 1]) if "--shots" in ARGS else None
 DEBUG_PORT = 9222
+HINT = "無法讀取的掃描 PDF 如果是中文"
+REQUIRE_SHOT = "--require-shot" in ARGS     # CI: the app was built with --features shot-test; no page screenshot or hint is a failure
 PYTHON = ">=3.11,<3.15"             # as tools/wiki.py PDF2RAW_PYTHON
 CAPABILITY = 'Add-WindowsCapability -Online -Name "Language.OCR~~~zh-TW~0.0.1.0"'
 SEEN = set()                        # command lines of the app's child processes, seen while it worked
@@ -234,13 +236,16 @@ def shoot(name, expect=None):
     text = ""
     if node:
         r = subprocess.run([node, os.path.join(HERE, "scan_app_shot.mjs"), str(DEBUG_PORT),
-                            os.path.join(SHOTS, name + "-page.png"), "zh-Hant"], capture_output=True, text=True,
+                            os.path.join(SHOTS, name + "-page.png"), "zh-Hant", HINT], capture_output=True, text=True,
                            encoding="utf-8", timeout=120)
         if r.returncode:
-            say("WARN   no page screenshot (%s): %s" % (name, (r.stderr or r.stdout).strip()[-600:]))
+            say("%s no page screenshot (%s): %s" % ("FAIL:" if REQUIRE_SHOT else "WARN  ", name, (r.stderr or r.stdout).strip()[-600:]))
             debug_port_report()
+            if REQUIRE_SHOT:
+                fail("the page could not be driven through the debugging port (is the app built with --features shot-test?)")
         else:
-            text = json.loads(r.stdout.strip().splitlines()[-1])["text"]
+            seen = json.loads(r.stdout.strip().splitlines()[-1])
+            text = seen["panelText"]
             open(os.path.join(SHOTS, name + "-list.txt"), "w", encoding="utf-8").write(text)
             say("ok     page screenshot %s-page.png" % name)
     else:
@@ -252,11 +257,28 @@ def shoot(name, expect=None):
               "$m.Save('%s',[System.Drawing.Imaging.ImageFormat]::Png)" % os.path.join(SHOTS, name + "-screen.png"))
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
         say("ok     screen screenshot %s-screen.png" % name if not r.returncode else "WARN   no screen screenshot: " + r.stderr[-200:])
-    if expect is not None and text:
-        for s, want in expect:
-            if (s in text) != want:
-                fail("the to-do list %s %r:\n%s" % ("lacks" if want else "shows", s, text[:800]))
-        say("ok     the to-do list reads as expected (%s)" % ", ".join(s[:14] for s, _ in expect))
+    if expect is None or not text:
+        if expect is not None and REQUIRE_SHOT:
+            fail("the 資料夾 panel's 還沒整理 page could not be read")
+        return
+    if "打開一篇筆記" not in text:
+        msg = "the 還沒整理 page did not open (the panel shows: %r)" % text[:200]
+        if REQUIRE_SHOT:
+            fail(msg)
+        say("WARN   " + msg)
+        return
+    # what a person sees: the panel is on screen, and the hint is (or isn't, when it should be gone)
+    if seen["panel"]:
+        fail("the 還沒整理 page is not on screen (%s)" % seen["panel"])
+    for s_, want in expect:
+        shown = seen["hintFound"] and not seen["hintWhy"]
+        if shown != want:
+            msg = "the hint %r is %s (%s)" % (s_, "visible" if shown else "not visible", seen["hintWhy"] or "in the page")
+            if REQUIRE_SHOT:
+                fail(msg + "\npanel text:\n" + text[:600])
+            say("WARN   " + msg)
+            return
+    say("ok     on screen in the app's window: 資料夾 > 筆記 > 還沒整理%s" % (", with the hint " + HINT if expect[0][1] else ", without the hint"))
 
 
 def main():
@@ -285,7 +307,7 @@ def main():
         json.dump(["jev"], f)                                   # Jev off, as a person who hasn't connected it
     env = dict(os.environ, LUMEN_APP_DIR=data, LUMEN_CLAUDE_PATHS="", PYTHONIOENCODING="utf-8",
                PATH=without_uv(os.environ.get("PATH", "")),
-               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=%d --remote-allow-origins=*" % DEBUG_PORT)
+               LUMEN_TEST_DEBUG_PORT=str(DEBUG_PORT))     # (an app built with --features shot-test opens that port)
     for k in ("TYPESAFE_API_KEY", "LUMEN_UV", "LUMEN_NO_BACKGROUND", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"):
         env.pop(k, None)
     if os.path.exists(os.path.expanduser("~/.config/typesafe/api_key")):
@@ -327,7 +349,7 @@ def main():
         if [os.path.basename(f) for f in q["failed"]] != ["chinese.pdf"]:
             fail("failed should be chinese.pdf only: %r" % (q["failed"],))
         say("ok  4. chinese.pdf not converted; /api/queue: ocr_missing == ['zh-Hant']")
-        shoot("1-english-only", [("無法讀取的掃描 PDF 如果是中文", True)])
+        shoot("1-english-only", [(HINT, True)])
         if "--add-chinese" in ARGS:
             say("       installing Windows' Traditional Chinese text recognition ...")
             t0 = time.time()
@@ -345,13 +367,13 @@ def main():
             if q["ocr_missing"] or q["failed"] or q["no_ocr"]:
                 fail("after the retry /api/queue pdfs should be clean: %r" % (q,))
             say("ok  5. retried by itself: chinese.pdf is a note, ocr_missing == []")
-            shoot("2-chinese-added", [("無法讀取的掃描 PDF 如果是中文", False)])
+            shoot("2-chinese-added", [(HINT, False)])
     else:
         check_note(n, "chinese", ZH_TEXT, None, "windows-ocr" if WIN else "apple-vision")
         if q["ocr_missing"] or q["failed"]:
             fail("/api/queue pdfs should be clean: %r" % (q,))
         say("ok  4. both scans read; ocr_missing == []")
-        shoot("1-both-read", [("無法讀取的掃描 PDF 如果是中文", False)])
+        shoot("1-both-read", [(HINT, False)])
 
     # no AI: nothing of Jev's or the wiki agent's work is on disk, no such process was seen
     for f in ("triage.json", "wiki", "jobs", "agent"):

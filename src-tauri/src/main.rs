@@ -462,7 +462,7 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
         let (o1, o2) = (origin.clone(), origin.clone());
         let a = app.handle().clone();
         let saving: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default(); // download link -> where it goes
-        let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
             .title("Lumen")
             .inner_size(1280.0, 820.0)
             .min_inner_size(640.0, 480.0)
@@ -509,8 +509,17 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
                 if p.event() == PageLoadEvent::Finished && p.url().host_str() != Some("127.0.0.1") {
                     on_load.lock().unwrap().page_loaded(&w);
                 }
-            })
-            .build()?;
+            });
+        // Only for src-tauri/scripts/scan_app_test.py (`--features shot-test`; release builds never have it): the web view
+        // answers on the debugging port in $LUMEN_TEST_DEBUG_PORT, so the test can open a panel in the app's own window and
+        // read what it shows. WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS did not reach it: these replace wry's own default flags.
+        #[cfg(all(feature = "shot-test", windows))]
+        let builder = match std::env::var("LUMEN_TEST_DEBUG_PORT") {
+            Ok(p) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => builder.additional_browser_args(&format!(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={p} --remote-allow-origins=*")),
+            _ => builder,
+        };
+        let win = builder.build()?;
         let res = app.path().resource_dir()?.join("server");
         let data = server::app_dir(&app.path().data_dir()?);
         #[cfg(target_os = "macos")]

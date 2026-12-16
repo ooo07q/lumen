@@ -144,13 +144,17 @@ jobs:
       # missing zh-Hant), then Traditional Chinese text recognition is added (about 10 minutes) and the app retries on
       # its own. In this job, not a job of its own: it needs the installer built above (a second job would build it
       # again), and the only parallelism a second job could buy is the last two steps.
+      - name: Build the installer again with the test-only debugging port (--features shot-test; no release has it)
+        if: ${{ !cancelled() }}
+        working-directory: src-tauri
+        run: cargo tauri build --features shot-test
       - name: Scanned PDFs in the installed app (English only, then after adding Traditional Chinese text recognition)
         if: ${{ !cancelled() }}
         timeout-minutes: 40
         shell: pwsh
         run: |
           $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
-          python src-tauri/scripts/scan_app_test.py $setup --add-chinese --shots scan-app-out
+          python src-tauri/scripts/scan_app_test.py $setup --add-chinese --require-shot --shots scan-app-out
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
