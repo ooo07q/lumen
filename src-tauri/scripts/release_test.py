@@ -53,7 +53,13 @@ check(set(rel) <= {"$schema", "bundle"} and set(rel["bundle"]) == {"createUpdate
 
 wf = open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8").read()
 on = re.search(r"^on:\n((?:[ \t]+.*\n|\n)+)", wf, re.M).group(1)
-check(re.findall(r"^  (\w+):", on, re.M) == ["push"], "it starts on push only")
+check(re.findall(r"^  (\w+):", on, re.M) == ["push", "workflow_dispatch"], "it starts on a pushed tag, or by hand as a trial run")
+check("inputs" not in on, "a trial run takes no inputs")
+# a trial run (workflow_dispatch) builds, signs and tests the installers and keeps them on the run; only a tag publishes
+rel_job = wf[wf.index("  release:"):]
+check(re.search(r"^  release:\n    if: github.event_name == 'push'\n", wf, re.M) is not None, "only a pushed tag publishes a release")
+check(re.search(r"- name: The tag is the app's version\n        if: github.event_name == 'push'\n", wf) is not None,
+      "the tag check runs for a tag only (a trial run has no tag)")
 check(re.search(r'tags: \["v\*"\]', on) is not None and "branches" not in on, "only a v* tag starts it")
 check("pull_request" not in wf, "no pull_request or pull_request_target")
 for t in ("aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"):
@@ -87,6 +93,15 @@ key_step = build_job[build_job.index("name: The update key is there"):build_job.
 check("::error::" in cert_step and "exit 1" in cert_step and "::warning::" not in wf and "exit 0" not in cert_step
       and "MAC_SIGNING_CERT_PASSWORD" in cert_step.split("run:")[1], "a missing certificate or password fails the release, it doesn't just warn")
 check("::error::" in key_step and "exit 1" in key_step, "a missing update key fails the release")
+# a signed .dmg is blocked by Gatekeeper on its own (a second 強制打開 before the app's; tried on macOS 26, 2026-12-16):
+# the release ships it without a signature, the app inside keeps its own
+check("name: Mac, the .dmg without a signature" in build_job, "the Mac builds rewrite the .dmg without a signature")
+if "name: Mac, the .dmg without a signature" in build_job:
+    dmg_step = build_job[build_job.index("name: Mac, the .dmg without a signature"):build_job.index("name: Keep what the release needs")]
+    check(build_job.index("name: Launcher test, Mac") < build_job.index("name: Mac, the .dmg without a signature")
+          and "if: runner.os == 'macOS'" in dmg_step and "hdiutil convert" in dmg_step
+          and "not signed at all" in dmg_step and "exit 1" in dmg_step and "Lumen Release Signing" in dmg_step,
+          "after the launcher test the .dmg is rewritten, it fails unless the .dmg is unsigned and its app still signed")
 check("APPLE_CERTIFICATE" not in wf and "APPLE_ID" not in wf, "no Apple developer certificate or notarization settings")
 check(wf.count("MAC_SIGNING_CERT_P12 }}") == 1 and "if: runner.os == 'macOS'" in wf, "the certificate only reaches one Mac step")
 check("MAC_SIGNING" not in open(os.path.join(REPO, ".github", "workflows", "ci.yml")).read(), "ci.yml never sees the certificate")

@@ -10,6 +10,55 @@ AI 只寫知識庫。你的筆記一個字都不會被更改。
 
 寫筆記時，標題、粗體、清單、核取方塊和表格直接以成品的樣子顯示，看不到 `#` 和 `**`。檔案仍然是 Markdown，你沒動過的行，內容不變。
 
+## 下載
+
+到 [Releases](https://github.com/ooo07q/lumen-app/releases/latest) 下載安裝檔。不需要終端機、git 或 Python。
+
+| 電腦 | 下載這個檔案 |
+|---|---|
+| Mac，Apple 晶片（M1 以後） | 結尾是 `_aarch64.dmg` |
+| Mac，Intel 處理器 | 結尾是 `_x64.dmg` |
+| Windows 10 或 11 | 結尾是 `_x64-setup.exe` |
+
+不確定 Mac 是哪一種，點擊左上角的蘋果選單，選「關於這台 Mac」。寫著「晶片」的是 Apple 晶片，寫著「處理器」的是 Intel。
+
+第一次打開時，系統會擋下 Lumen。Lumen 沒有向 Apple 或 Microsoft 付費申請開發者簽署，系統認不出它是誰做的，所以會警告。照下面的步驟允許一次，之後就和一般 app 一樣打開。
+
+### macOS
+
+1. 打開下載的 `.dmg`，把 Lumen 拖進「應用程式」資料夾。
+2. 在「應用程式」資料夾打開 Lumen。macOS 說 Apple 無法驗證 Lumen 是否為惡意軟體，按「完成」。
+
+   <img src="docs/readme/mac-zh-1-blocked.png" width="260" alt="未打開「Lumen」，按鈕有「完成」和「丟到垃圾桶」">
+
+3. 打開「系統設定」的「隱私權與安全性」，捲到「安全性」。在「已阻擋「Lumen」以保護你的 Mac。」那一行，按「強制打開」。
+
+   <img src="docs/readme/mac-zh-2-settings.png" width="475" alt="隱私權與安全性的「安全性」，已阻擋 Lumen 那一行右邊是「強制打開」">
+
+4. 跳出「要打開「Lumen」嗎？」，再按一次「強制打開」。
+
+   <img src="docs/readme/mac-zh-3-confirm.png" width="260" alt="要打開「Lumen」嗎？按鈕有「丟到垃圾桶」「強制打開」「完成」">
+
+5. 用 Touch ID，或按「使用密碼⋯」輸入 Mac 的密碼。Lumen 就會打開。
+
+   <img src="docs/readme/mac-zh-4-password.png" width="260" alt="隱私權與安全性，要求管理者的 Touch ID 或密碼">
+
+### Windows
+
+1. 打開下載的 `-setup.exe`。
+2. 出現「Windows 已保護您的電腦」時，按「其他資訊」，再按「仍要執行」。
+3. 安裝檔只裝給目前登入的使用者，不需要系統管理員權限。裝好後，Lumen 會自動打開。
+
+<!-- 截圖（乾淨的 Windows）：步驟 2 的兩個畫面 -->
+
+### 第一次打開
+
+第一次打開時，Lumen 會下載它需要的 Python，放在 Lumen 自己使用的位置，請保持網路連接。下載完成後，下次打開就不用再等。
+
+在 Mac 上，資料夾如果放在「文件」、「桌面」或「下載」裡，macOS 會問 Lumen 能不能取用，按「允許」。
+
+有新版本時，Lumen 打開後會問「有新版本了。要現在更新嗎？」。按「更新」，Lumen 會下載新版，裝好後重新打開。按「稍後」，下次打開時再問。
+
 ## 資料夾裡的三個地方
 
 | 地方 | 內容 |
@@ -20,9 +69,9 @@ AI 只寫知識庫。你的筆記一個字都不會被更改。
 
 資料夾就是電腦上的一般資料夾。裡面已經有 Markdown 筆記的資料夾，也可以直接用 Lumen 打開。
 
-## 安裝與啟動
+## 從原始碼執行
 
-需要 macOS 和 Python 3。系統內建的版本就夠，不必另外安裝套件。
+不用安裝檔，也可以直接從原始碼執行。需要 Python 3，Mac 內建的版本就夠，不必另外安裝套件。
 
 ```
 git clone https://github.com/ooo07q/lumen-app.git ~/Lumen
@@ -138,7 +187,7 @@ PDF 拖進視窗或放進附件，Lumen 會在背景轉成一篇筆記。第一�
 | 知識庫 | 資料夾的 `wiki/` |
 | 以前的版本 | 資料夾的 `.lumen/history/` |
 | 刪除的檔案 | 資料夾的 `.trash/`，可以復原 |
-| 設定、登入、快取、錯誤紀錄 | `~/Library/Application Support/Lumen/` |
+| 設定、登入、快取、錯誤紀錄 | Mac：`~/Library/Application Support/Lumen/`；Windows：`%APPDATA%\Lumen\` |
 
 伺服器只在這台電腦上執行，位址是 127.0.0.1。每次閱讀或寫入，都要帶存取碼。
 
