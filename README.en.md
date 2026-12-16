@@ -11,6 +11,49 @@ page in the answer opens with a click. The AI writes only to the knowledge base.
 While you edit, headings, bold, lists, checkboxes and tables look like what they are, with no `#` or `**` marks. The
 file is still saved as Markdown, and lines you didn't touch stay exactly as they were.
 
+## Download
+
+Get the installer from [Releases](https://github.com/ooo07q/lumen-app/releases/latest). No terminal, git or Python
+needed.
+
+| Computer | File to download |
+|---|---|
+| Mac with Apple silicon (M1 or later) | the one ending in `_aarch64.dmg` |
+| Mac with an Intel processor | the one ending in `_x64.dmg` |
+| Windows 10 or 11 | the one ending in `_x64-setup.exe` |
+
+Not sure which Mac you have? Choose Apple menu → About This Mac. "Chip" means Apple silicon; "Processor" means Intel.
+
+The first time you open Lumen, your system blocks it. Lumen isn't signed with a paid Apple or Microsoft developer
+certificate, so the system can't tell who made it and warns you. Allow it once with the steps below; after that it
+opens like any other app.
+
+### macOS
+
+1. Open the downloaded `.dmg` and drag Lumen into the Applications folder.
+2. Open Lumen from Applications. macOS says it can't verify that Lumen is free of malware: click Done.
+3. Open System Settings → Privacy & Security and scroll to the bottom. On the line saying Lumen was blocked, click
+   Open Anyway.
+4. Enter your Mac's password, then click Open Anyway once more.
+
+<!-- Screenshots (clean Mac): the warning in step 2, Open Anyway in step 3, the confirmation in step 4 -->
+
+### Windows
+
+1. Open the downloaded `-setup.exe`.
+2. When "Windows protected your PC" appears, click More info, then Run anyway.
+3. The installer installs for your user account only and needs no administrator rights. Lumen opens when it's done.
+
+<!-- Screenshots (clean Windows): the two screens of step 2 -->
+
+### First launch
+
+The first time it opens, Lumen downloads the Python it needs into its own folder, so stay connected to the internet.
+Once that's done, later launches don't wait for it.
+
+When there's a new version, Lumen asks "A new version is available. Update now?" after it opens. Update downloads it,
+installs it and opens Lumen again; Later asks again next time.
+
 ## Three places
 
 A folder holds three places, and Lumen keeps them apart:
@@ -23,9 +66,10 @@ A folder holds three places, and Lumen keeps them apart:
 
 The folder is an ordinary folder on your computer. A folder that already holds Markdown notes opens in Lumen as it is.
 
-## Install and run
+## Run from source
 
-You need macOS and Python 3 (the one that comes with the system is fine). Nothing else to install.
+You can also skip the installer and run Lumen from source. You need Python 3 (on a Mac, the one that comes with the
+system is fine). Nothing else to install.
 
 ```
 git clone https://github.com/ooo07q/lumen-app.git ~/Lumen
@@ -164,7 +208,7 @@ Settings → General, where you can also add folders of your own.
 | Knowledge base | the folder's `wiki/` |
 | Earlier versions | the folder's `.lumen/history/` |
 | Deleted files | the folder's `.trash/` (restorable) |
-| Settings, sign-ins, caches, error log | `~/Library/Application Support/Lumen/` |
+| Settings, sign-ins, caches, error log | Mac: `~/Library/Application Support/Lumen/`; Windows: `%APPDATA%\Lumen\` |
 
 The server runs on this computer only (127.0.0.1), and every read or write needs the access code.
 
