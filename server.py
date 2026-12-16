@@ -32,6 +32,7 @@ import traceback
 import unicodedata
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+import socketserver
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from collections import Counter
 from urllib.parse import urlparse, parse_qs, quote
@@ -7967,11 +7968,19 @@ def open_start():
         tree_warm()
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        """As http.server's, without socket.getfqdn("127.0.0.1"): a reverse name lookup that can hang for many seconds
+        (it did on a CI Mac), before `Lumen on`, while the app waits only 60 s. Nothing here uses the name."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
 def main():
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", ARGS.port), Handler)  # noqa
+        srv = Server(("127.0.0.1", ARGS.port), Handler)  # noqa
     except OSError:                                     # the port is taken: any free one
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        srv = Server(("127.0.0.1", 0), Handler)
     connect.PORT = srv.server_address[1]
     url = "http://127.0.0.1:%d/?k=%s" % (srv.server_address[1], KEY)
     print("Lumen on %s" % url)
