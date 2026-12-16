@@ -87,6 +87,15 @@ key_step = build_job[build_job.index("name: The update key is there"):build_job.
 check("::error::" in cert_step and "exit 1" in cert_step and "::warning::" not in wf and "exit 0" not in cert_step
       and "MAC_SIGNING_CERT_PASSWORD" in cert_step.split("run:")[1], "a missing certificate or password fails the release, it doesn't just warn")
 check("::error::" in key_step and "exit 1" in key_step, "a missing update key fails the release")
+# a signed .dmg is blocked by Gatekeeper on its own (a second 強制打開 before the app's; tried on macOS 26, 2026-12-16):
+# the release ships it without a signature, the app inside keeps its own
+check("name: Mac, the .dmg without a signature" in build_job, "the Mac builds rewrite the .dmg without a signature")
+if "name: Mac, the .dmg without a signature" in build_job:
+    dmg_step = build_job[build_job.index("name: Mac, the .dmg without a signature"):build_job.index("name: Keep what the release needs")]
+    check(build_job.index("name: Launcher test, Mac") < build_job.index("name: Mac, the .dmg without a signature")
+          and "if: runner.os == 'macOS'" in dmg_step and "hdiutil convert" in dmg_step
+          and "not signed at all" in dmg_step and "exit 1" in dmg_step and "Lumen Release Signing" in dmg_step,
+          "after the launcher test the .dmg is rewritten, it fails unless the .dmg is unsigned and its app still signed")
 check("APPLE_CERTIFICATE" not in wf and "APPLE_ID" not in wf, "no Apple developer certificate or notarization settings")
 check(wf.count("MAC_SIGNING_CERT_P12 }}") == 1 and "if: runner.os == 'macOS'" in wf, "the certificate only reaches one Mac step")
 check("MAC_SIGNING" not in open(os.path.join(REPO, ".github", "workflows", "ci.yml")).read(), "ci.yml never sees the certificate")

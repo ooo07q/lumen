@@ -93,6 +93,27 @@ jobs:
         if: always() && runner.os == 'macOS'
         shell: bash
         run: bash src-tauri/scripts/mac_keychain.sh teardown "$RUNNER_TEMP/signing.keychain-db"
+      - name: Mac, the .dmg without a signature (a signed .dmg is blocked on its own, a second 強制打開 before the app's; the app inside keeps its signature)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dmg=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          hdiutil convert -quiet "$dmg" -format UDZO -o "$RUNNER_TEMP/unsigned.dmg"
+          mv -f "$RUNNER_TEMP/unsigned.dmg" "$dmg"
+          sig=$(codesign -dv "$dmg" 2>&1 || true)
+          if [[ "$sig" != *"not signed at all"* ]]; then
+            echo "::error::$dmg still has a signature: $sig"
+            exit 1
+          fi
+          mnt=$(mktemp -d)
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          auth=$(codesign -dvv "$mnt/Lumen.app" 2>&1 | grep "^Authority=" || true)
+          if codesign --verify --deep --strict "$mnt/Lumen.app"; then ok=1; else ok=0; fi
+          hdiutil detach -quiet "$mnt"
+          if [[ $ok != 1 || "$auth" != "Authority=Lumen Release Signing" ]]; then
+            echo "::error::the app in $dmg lost its signature (${auth:-none})"
+            exit 1
+          fi
       - name: Keep what the release needs
         shell: bash
         run: |

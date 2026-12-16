@@ -52,6 +52,8 @@ opens like any other app.
 The first time it opens, Lumen downloads the Python it needs into its own folder, so stay connected to the internet.
 Once that's done, later launches don't wait for it.
 
+On a Mac, if your folder is in Documents, Desktop or Downloads, macOS asks whether Lumen may access it: click Allow.
+
 When there's a new version, Lumen asks "A new version is available. Update now?" after it opens. Update downloads it,
 installs it and opens Lumen again; Later asks again next time.
 

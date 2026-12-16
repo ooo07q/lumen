@@ -94,7 +94,8 @@ src-tauri/scripts/mac_cert_wizard.sh` (run by a person) makes it and sets the se
 before the first `v*` tag: the release fails when the certificate or the update key is missing (local and pull request
 builds don't need them). Every installer passes `launcher_test.py` in the release workflow before it is uploaded (the
 Intel app on `macos-15-intel`, a native Intel runner GitHub offers until August 2027). No Apple developer certificate,
-no notarization.
+no notarization. The `.dmg` itself ships without a signature (`hdiutil convert` after the launcher test): macOS blocks
+a signed one on its own, which would mean 強制打開 twice; the app inside keeps its signature, and the step checks both.
 `python3 src-tauri/scripts/release_test.py` checks the pieces (config, workflow shape, manifest; no build).
 `python3 src-tauri/scripts/update_test.py` (macOS; needs the network, builds twice) builds two versions with a
 throwaway key and certificate, a local web server standing in for GitHub, and checks the update end to end: later,
