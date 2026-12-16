@@ -32,12 +32,19 @@ opens like any other app.
 
 1. Open the downloaded `.dmg` and drag Lumen into the Applications folder.
 2. Open Lumen from Applications. macOS says Apple could not verify that Lumen is free of malware: click Done.
-3. Open System Settings → Privacy & Security and scroll down to Security. On the line saying "Lumen" was blocked to
-   protect your Mac, click Open Anyway.
-4. A dialog asks whether to open "Lumen": click Open Anyway again.
-5. Use Touch ID, or click Use Password… and enter your Mac's password. Lumen opens.
 
-<!-- Screenshots in English (Mac set to English): steps 2–5, as docs/readme/mac-en-1-blocked.png … mac-en-4-password.png -->
+   <img src="docs/readme/mac-en-1-blocked.png" width="260" alt="“Lumen” Not Opened, with Move to Trash and Done">
+
+3. Open System Settings → Privacy & Security and scroll down to Security. On the line saying “Lumen” was blocked to
+   protect your Mac, click Open Anyway.
+
+   <img src="docs/readme/mac-en-2-settings.png" width="475" alt="Security in Privacy & Security: “Lumen” was blocked to protect your Mac, with Open Anyway">
+
+4. A dialog asks whether to open “Lumen”: click Open Anyway again.
+
+   <img src="docs/readme/mac-en-3-confirm.png" width="260" alt="Open “Lumen”?, with Move to Trash, Open Anyway and Done">
+
+5. Use Touch ID, or click Use Password… and enter your Mac's password. Lumen opens.
 
 ### Windows
 
