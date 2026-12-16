@@ -53,7 +53,13 @@ check(set(rel) <= {"$schema", "bundle"} and set(rel["bundle"]) == {"createUpdate
 
 wf = open(os.path.join(REPO, ".github", "workflows", "release.yml"), encoding="utf-8").read()
 on = re.search(r"^on:\n((?:[ \t]+.*\n|\n)+)", wf, re.M).group(1)
-check(re.findall(r"^  (\w+):", on, re.M) == ["push"], "it starts on push only")
+check(re.findall(r"^  (\w+):", on, re.M) == ["push", "workflow_dispatch"], "it starts on a pushed tag, or by hand as a trial run")
+check("inputs" not in on, "a trial run takes no inputs")
+# a trial run (workflow_dispatch) builds, signs and tests the installers and keeps them on the run; only a tag publishes
+rel_job = wf[wf.index("  release:"):]
+check(re.search(r"^  release:\n    if: github.event_name == 'push'\n", wf, re.M) is not None, "only a pushed tag publishes a release")
+check(re.search(r"- name: The tag is the app's version\n        if: github.event_name == 'push'\n", wf) is not None,
+      "the tag check runs for a tag only (a trial run has no tag)")
 check(re.search(r'tags: \["v\*"\]', on) is not None and "branches" not in on, "only a v* tag starts it")
 check("pull_request" not in wf, "no pull_request or pull_request_target")
 for t in ("aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"):

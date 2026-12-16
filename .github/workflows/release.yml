@@ -4,12 +4,15 @@
 # developer certificate, no notarization.
 # Every installer passes the launcher test (the app opens, serves, quits and leaves nothing behind; the same one ci.yml
 # runs) before it is uploaded, and the release job needs all three: a broken installer never ships.
-# Only the tag starts it: pull requests never get the update key, and their builds (ci.yml) stay unsigned.
+# Only the tag publishes: a trial run by hand (gh workflow run release.yml --ref <branch>) does everything but the
+# release job, and its installers stay on the run as artifacts. Pull requests never get the update key, and their
+# builds (ci.yml) stay unsigned.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:          # a trial run, by hand: builds, signs and tests the installers and keeps them on the run; publishes nothing
 
 permissions:
   contents: read
@@ -46,6 +49,7 @@ jobs:
       - name: Install the Tauri CLI
         run: cargo install tauri-cli --version "2.13.1" --locked
       - name: The tag is the app's version
+        if: github.event_name == 'push'
         shell: bash
         run: python src-tauri/scripts/release_manifest.py --check-tag "${GITHUB_REF_NAME}"
       - name: Mac, certificate (the same self-signed one every release, so macOS keeps the app's folder permissions)
@@ -129,6 +133,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
