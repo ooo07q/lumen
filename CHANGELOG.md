@@ -2,6 +2,13 @@
 
 格式依 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號依 [語意化版本](https://semver.org/lang/zh-TW/)。
 
+## [0.4.1] - 2026-12-16
+
+### 修正
+
+- 上次用的資料夾放在「文件」、「桌面」或「下載」裡時，macOS 會先問 Lumen 能不能取用。0.4.0 等你回答超過 60 秒，就會顯示「Lumen 沒有順利開啟，請關閉後再開啟一次。」，macOS 的問題也跟著消失。現在 Lumen 會先打開，等你回答後再讀取資料夾。
+- 用 `--vault` 指定的資料夾不存在時，Lumen 不再無法啟動，會改為顯示開始畫面。
+
 ## [0.4.0] - 2026-12-16
 
 Lumen 有了安裝檔，Mac 和 Windows 都能用。不需要終端機，也不必自己裝 Python。用過 0.3.0 的資料夾可以直接打開。
@@ -113,6 +120,7 @@ App 裡的三個地方有了固定的名字：筆記、日記，和 AI 整理出
 
 改版前的最後一版，介面是左邊一排按鈕，加上左右兩欄。
 
+[0.4.1]: https://github.com/ooo07q/lumen-app/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ooo07q/lumen-app/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/ooo07q/lumen/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ooo07q/lumen/releases/tag/v0.2.0
