@@ -203,11 +203,9 @@
     if (r.stopped) return hide();
     if (r.dup) { hide(); openNote(r.dup, { newTab: true }); return toast(KL("這個網頁已經儲存過：「{0}」。", r.title), { label: T("再儲存一次"), fn: () => clip(url, from, true) }); }   // saved before: that note opens (2026-12-09, the user); saving again stays one press away
     if (r.problem) return problem(r.problem, r, url, from);
-    if (r.pdf) {   // r.pdf_tool: without the converter the consent (offerPdfSetup) comes instead of the promise
-      const tool = r.pdf_tool;
+    if (r.pdf) {   // nothing converts unless picked: the consent (offerPdfSetup) comes, and only a yes starts converting
       hide(); await refreshTree().catch(() => {}); openNote(r.file, { newTab: true });
-      if (tool === false) { setTimeout(() => offerPdfSetup([r.file]), 600); return; }
-      return toast(KL("PDF 儲存進附件「{0}」，Lumen 會把它轉成筆記。", r.title)); }
+      setTimeout(() => offerPdfSetup([r.file], r.pdf_tool), 600); return; }
     if (r.video) return video(r);
     await done(r, r.image ? KL("圖片儲存成筆記「{0}」，圖片放在附件。", r.title) : "");
   }
@@ -248,7 +246,7 @@
   // (the page isn't kept), a .md note goes in as it is, anything else to the attachments (a PDF is read into a note there)
   async function addFiles(files, from, dir) {   // dir: the notes folder they were dropped in (the 資料夾 panel), else the root
     stopWork(); show(from); pop.innerHTML = ""; const w = wait(KL("正在加入 {0} 個檔案…", files.length)); enter(pop, from);
-    const made = []; let img = null, err = null; const needPdf = [];
+    const made = []; let img = null, err = null; const needPdf = []; let toolOk = false;
     for (const f of files) {
       if (w.gone) return;   // stopped: what was added so far stays
       try {
@@ -264,7 +262,7 @@
           if (r.stopped || w.gone) return;
           made.push(r.dup ? { path: r.dup, title: r.title } : r);
         } else {
-          const r = await api("/api/import", { name, dir: dir || ROOT(), data }); if (r.pdf_tool === false) needPdf.push(r.path); if (r.note) made.push({ path: r.path, title: stem(name) }); else made.push({ path: r.path, title: name, file: true });
+          const r = await api("/api/import", { name, dir: dir || ROOT(), data }); if (typeof r.pdf_tool === "boolean") { needPdf.push(r.path); toolOk = r.pdf_tool; } if (r.note) made.push({ path: r.path, title: stem(name) }); else made.push({ path: r.path, title: name, file: true });
         }
       } catch (e) { w.job = null; err = e.message; }
     }
@@ -276,7 +274,7 @@
     hide(); await refreshTree().catch(() => {});
     for (const r of made) { if (!r.file) NX.Mind && NX.Mind.add("saved", { key: r.path, path: r.path, title: r.title, len: 2000 }); openNote(r.path, { newTab: true }); }
     toast(KL("加入了 {0} 個檔案。", made.length) + (err ? " " + err : ""));
-    if (needPdf.length) setTimeout(() => offerPdfSetup(needPdf), 600);   // once for the whole batch: the user's yes to downloading the converter
+    if (needPdf.length) setTimeout(() => offerPdfSetup(needPdf, toolOk), 600);   // once for the whole batch: the user's yes to converting (and downloading the converter)
   }
 
   // ---------- 轉成筆記 on a saved page (.html) already in the attachments (app.js htmlToNote): the same line, count, 停止

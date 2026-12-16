@@ -665,27 +665,27 @@ async function moveFile(path, dir) {
 }
 
 async function importFiles(files, dir) {
-  let notes = 0, atts = 0, last = null; const needPdf = [];
+  let notes = 0, atts = 0, last = null; const needPdf = []; let toolOk = false;
   for (const f of files) {
     if (f.size > 200 * 1048576) { toast(T("「") + f.name + T("」超過 200 MB")); continue; }
     try {
       const r = await api("/api/import", { name: f.name, dir, data: await fileToBase64(f) });
       r.note ? notes++ : atts++; last = r.path;
-      if (r.pdf_tool === false) needPdf.push(r.path);
+      if (typeof r.pdf_tool === "boolean") { needPdf.push(r.path); toolOk = r.pdf_tool; }   // a PDF: always asked (nothing converts unless picked)
     } catch (e) { toast(T("「") + f.name + T("」匯入失敗：") + e.message); }
   }
   if (!last) return;
   await refreshTree();
   toast(notes && atts ? KL("匯入 {0} 篇筆記、{1} 個附件。", notes, atts) : notes ? KL("匯入 {0} 篇筆記。", notes) : KL("匯入 {0} 個附件。", atts));
   if (files.length === 1) openNote(last);
-  if (needPdf.length) offerPdfSetup(needPdf);
+  if (needPdf.length) offerPdfSetup(needPdf, toolOk);
 }
 
 // A PDF needs converting into a note before it can be searched or organised; the first time, Lumen asks once and then
 // downloads the converter itself (the user never has to know its name).
-async function offerPdfSetup(files) {   // files: the PDFs just added; only those are converted
+async function offerPdfSetup(files, tool) {   // files: the PDFs just added; only those are converted. tool: the converter is already installed (no download sentence)
   if (!files || !files.length) return;
-  if (!(await dialog(T("把 PDF 轉成筆記？"), T("<p>轉成筆記後就能搜尋和整理，第一次會先下載轉檔工具。</p>"), T("轉成筆記")))) return;
+  if (!(await dialog(T("把 PDF 轉成筆記？"), T(tool ? "<p>轉成筆記後就能搜尋和整理。</p>" : "<p>轉成筆記後就能搜尋和整理，第一次會先下載轉檔工具。</p>"), T("轉成筆記")))) return;
   await setupPdf(files);
 }
 async function setupPdf(files) {   // files: the PDFs the user picked (rel paths); nothing converts unless picked
@@ -1756,7 +1756,7 @@ async function attach(files) {
     try {
       const r = await api("/api/attach", { name: f.name || "pasted.png", data: await fileToBase64(f) });
       TREE.images[r.name.toLowerCase()] = r.path; assetsData = null;
-      if (r.pdf_tool === false) setTimeout(() => offerPdfSetup([r.path]), 4000);
+      if (typeof r.pdf_tool === "boolean") setTimeout(() => offerPdfSetup([r.path], r.pdf_tool), 4000);
       links.push((r.image ? "![[" : "[[") + r.name + "]]");
     } catch (e) { toast(T("「") + f.name + T("」儲存失敗：") + e.message); }
   }
