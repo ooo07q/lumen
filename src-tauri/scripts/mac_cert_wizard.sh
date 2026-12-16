@@ -219,7 +219,7 @@ if [[ ! -t 0 ]]; then
   exit 1
 fi
 for tool in openssl security gh; do
-  command -v "$tool" >/dev/null 2>&1 || { warn "找不到 $tool。"; exit 1; }
+  command -v "$tool" >/dev/null 2>&1 || { warn "找不到 ${tool}。"; exit 1; }
 done
 if ! gh auth status >/dev/null 2>&1; then
   warn "gh 還沒登入。請先執行 gh auth login，再重跑這支腳本。"
@@ -325,7 +325,7 @@ warn "GitHub 上的 secret 設好就讀不回來，不能當備份。"
 note "弄丟的影響比更新金鑰輕：只是使用者要再允許一次資料夾讀取，Lumen 照常更新。"
 printf '\n'
 step "在密碼管理器新增一筆「Lumen Mac 簽名憑證」。"
-step "附上 $P12，再填上密碼。"
+step "附上 ${P12}，再填上密碼。"
 printf '\n'
 until confirm "憑證檔和密碼都存到這台電腦以外了嗎？"; do
   note "還沒存好就先去存；真的要停，按 Ctrl-C，之後重跑會沿用同一張憑證。"
