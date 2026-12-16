@@ -31,12 +31,13 @@ opens like any other app.
 ### macOS
 
 1. Open the downloaded `.dmg` and drag Lumen into the Applications folder.
-2. Open Lumen from Applications. macOS says it can't verify that Lumen is free of malware: click Done.
-3. Open System Settings → Privacy & Security and scroll to the bottom. On the line saying Lumen was blocked, click
-   Open Anyway.
-4. Enter your Mac's password, then click Open Anyway once more.
+2. Open Lumen from Applications. macOS says Apple could not verify that Lumen is free of malware: click Done.
+3. Open System Settings → Privacy & Security and scroll down to Security. On the line saying "Lumen" was blocked to
+   protect your Mac, click Open Anyway.
+4. A dialog asks whether to open "Lumen": click Open Anyway again.
+5. Use Touch ID, or click Use Password… and enter your Mac's password. Lumen opens.
 
-<!-- Screenshots (clean Mac): the warning in step 2, Open Anyway in step 3, the confirmation in step 4 -->
+<!-- Screenshots in English (Mac set to English): steps 2–5, as docs/readme/mac-en-1-blocked.png … mac-en-4-password.png -->
 
 ### Windows
 

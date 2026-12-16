@@ -27,11 +27,21 @@ AI 只寫知識庫。你的筆記一個字都不會被更改。
 ### macOS
 
 1. 打開下載的 `.dmg`，把 Lumen 拖進「應用程式」資料夾。
-2. 在「應用程式」資料夾打開 Lumen。macOS 說無法確認 Lumen 不含惡意軟體，按「完成」。
-3. 打開「系統設定」的「隱私權與安全性」，捲到最下方。在說 Lumen 已被阻擋的那一行，按「強制打開」。
-4. 輸入 Mac 的密碼，再按一次「強制打開」。
+2. 在「應用程式」資料夾打開 Lumen。macOS 說 Apple 無法驗證 Lumen 是否為惡意軟體，按「完成」。
 
-<!-- 截圖（乾淨的 Mac）：步驟 2 的警告、步驟 3 的「強制打開」、步驟 4 的確認視窗 -->
+   <img src="docs/readme/mac-zh-1-blocked.png" width="260" alt="未打開「Lumen」，按鈕有「完成」和「丟到垃圾桶」">
+
+3. 打開「系統設定」的「隱私權與安全性」，捲到「安全性」。在「已阻擋「Lumen」以保護你的 Mac。」那一行，按「強制打開」。
+
+   <img src="docs/readme/mac-zh-2-settings.png" width="475" alt="隱私權與安全性的「安全性」，已阻擋 Lumen 那一行右邊是「強制打開」">
+
+4. 跳出「要打開「Lumen」嗎？」，再按一次「強制打開」。
+
+   <img src="docs/readme/mac-zh-3-confirm.png" width="260" alt="要打開「Lumen」嗎？按鈕有「丟到垃圾桶」「強制打開」「完成」">
+
+5. 用 Touch ID，或按「使用密碼⋯」輸入 Mac 的密碼。Lumen 就會打開。
+
+   <img src="docs/readme/mac-zh-4-password.png" width="260" alt="隱私權與安全性，要求管理者的 Touch ID 或密碼">
 
 ### Windows
 
