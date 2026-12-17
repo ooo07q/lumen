@@ -23,7 +23,7 @@ ws.addEventListener("message", e => { const m = JSON.parse(e.data); if (wait.has
 const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const js = async expr => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
 
-await js(`localStorage.setItem("lumen.lang", ${JSON.stringify(lang)}); localStorage.setItem("side-tab", "raw"); localStorage.setItem("raw-mode", "todo");`);
+await js(`localStorage.setItem("lumen.lang", ${JSON.stringify(lang)}); localStorage.setItem("lumen.tour", "1"); localStorage.setItem("side-tab", "raw"); localStorage.setItem("raw-mode", "todo");`);
 await send("Page.reload"); await sleep(5000);
 await js(`document.querySelector("[data-cn-close]")?.click()`); await sleep(500);   // a fresh app data folder opens 連接 AI first
 // as a person opens it: 資料夾 (top bar) > 筆記 > 還沒整理 (static/one.js, folders.js; the old left column is always off here).

@@ -113,6 +113,14 @@ The test-only feature `update-test` (`cargo tauri build --features update-test`,
 `LUMEN_UPDATE_ANSWER` and `LUMEN_UPDATE_PAGE` and a background restart; the address and key are never overridden in
 code, the test lays its own `plugins.updater` over the config. Release builds have none of it.
 
+Languages: Lumen's page follows the system's language (`static/i18n.js`), and the shell must too. `src-tauri/Info.plist`
+(laid over the one Tauri writes) lists Lumen's five languages in `CFBundleLocalizations`; without the list macOS runs
+the app as English-only and the web view's own right-click menu, the file dialogs and Services are English on any Mac.
+`mac_menu` in `main.rs` writes the menu bar in Lumen's language (the page sends it with `set_labels`; the system's until
+then, logged in `desktop.log` as "system language"). On Windows the web view takes the display language by itself, and
+the installer carries the same five languages (`tauri.windows.conf.json`). `launcher_test.py` checks the list and the
+log line on a Mac. A language chosen inside Lumen changes the page and the menu bar, not what the system writes.
+
 Frame rate (Mac): WKWebView holds the page near 60 fps even on a 120 Hz display; `mac_fps` in `main.rs` turns that
 off with WebKit's private `_setEnabled:forFeature:` (logged in `desktop.log` as "frame rate"). `python3
 src-tauri/scripts/fps_test.py <Lumen.app> [--both]` checks it on a build with the test-only feature `fps-test`
@@ -138,6 +146,9 @@ faster than 70 Hz. Run it with the display on and the window visible. WebView2 o
 - One symbol means one thing. Lumen has no mascot or character, and no ✦ or ◆.
 - Motion: menus open in 150ms (opacity plus scale .97, `--ease-out`); `.pressed` lasts at least 120ms; keyboard
   actions animate the same way as mouse ones; gestures take effect on release.
+- The first-run tour (`static/tour.js`, 設定 › 介面導覽 plays it again) names controls by their selectors: a control that
+  moves or is renamed needs its step updated, and a new main control may need a step. `qa/cdp/nav_tour.mjs` walks it
+  (`QA_TOUR=1`; the other tests keep it out with `localStorage["lumen.tour"]`).
 - Note body text uses `var(--serif)`. Framed surfaces use `static/surface.css`; cards standing on the map are solid.
 
 ## Agent skills

@@ -1,5 +1,5 @@
 {
- "made": "2026-12-15",
+ "made": "2026-12-17",
  "lang": "en",
  "controls": {
   "gear": "Settings",
@@ -42,7 +42,8 @@
       "The “Recent” list (if there is one): each row is a name and a path, and may carry “In use”, “Protected · read-only” or “Folder not found”. Every row except the one in use has an × on the right; it only takes the row off the list and leaves the folder alone. There is no button that clears the whole list at once.",
       "Two buttons: “＋ New folder” and “Open a folder…”. Press one and a folder browser appears below: the top row shows the places where your recently used folders are (up to 3; before you have used any, this row isn't there), then ← up one level and the subfolders. In your home folder, the first row is “iCloud Drive”. Folders Lumen has opened are marked “Folder used by Lumen”; other apps' settings or folder names don't count. To create one, type a name and press “Create in “X””; to open one, press “Open “X””. You can't choose your whole home folder.",
       "The first time you open a folder, Lumen shows “These look like a journal”: it lists the folders it doesn't provide to any AI for now. You can set each folder separately, then press “Save settings”. You can also change this later in [c:gear] › [c:general]. Only Lumen's own journal section is the journal; other folders that look like a journal are still notes, just not provided to AI for now.",
-      "You reach the home map. While the map loads, it shows “Loading Lumen…”. When the knowledge base has no pages yet, the card says “Where to start?” and “The knowledge base has no pages yet; organise a note with AI first.”, with “Add a web page or file” below. If you type in the [c:search] at this point, the card changes to “The knowledge base has no pages to search yet; press ⌘ + Enter to ask AI.”"
+      "You reach the home map. While the map loads, it shows “Loading Lumen…”. When the knowledge base has no pages yet, the card says “Where to start?” and “The knowledge base has no pages yet; organise a note with AI first.”, with “Add a web page or file” below. If you type in the [c:search] at this point, the card changes to “The knowledge base has no pages to search yet; press ⌘ + Enter to ask AI.”",
+      "The first time you reach the home map, once the screen has been still for about 1 second, the Tour starts by itself and introduces nine places in turn. After you press “Skip” or finish it, it doesn't start by itself again; details are in [p:prefs]."
      ]
     },
     {
@@ -61,7 +62,7 @@
     "search"
    ],
    "rel": [
-    "top"
+    "prefs"
    ]
   },
   {
@@ -87,7 +88,7 @@
       "[c:search]: “Search pages and notes, or press ⌘ + Enter to ask AI”；when the capsule narrows, it shortens to “Search pages or ask AI”, then to just “Search”, and when even “Search” doesn't fit, only the magnifying glass is left. “Lumen” on the left stays visible at every width and in [c:split]. When the map is in view, typing only moves the map ([p:type])；if you ask how to use Lumen, the card in the middle of the map changes to the guide ([p:ask]).；⌘K jumps here. When a note or journal fills the screen, typing brings up a drop-down list, and Enter opens a search results tab；clicking the empty search box opens [c:folders]. If you leave the search box and click back into it with the text unchanged, it doesn't search again, and the earlier results stay. Paste a web address and press Enter to save it as a note；an address you saved before opens that note directly.",
       "[c:split]: Press it once and the note and the map sit side by side；while split, press it again to keep the half you clicked last and fold the other half into a tab. Hover over it to see “Splits the window into left and right with a tab. ⌥-click or right-click to split top and bottom instead”.；Right-click or ⌥-click to open a menu: Side by side, Top and bottom；while split, it also has Swap sides, Main screen only and Tab only ([p:tabs]). The menu's top-left corner sits right below the button and it opens down and to the right, without covering the button；pressing the split button again while the menu is open only closes the menu. If nothing is open, it first opens the most recent note；if there is no recent one either, it says “Open a note first, then split.”",
       "Folders: Opens [c:folders] ([p:folders]); press again to close it.",
-      "Settings (gear): A menu: General, Language (showing the current language, for example “Language: English”), [c:connect] ([p:prefs]).",
+      "Settings (gear): A menu: General, Language (showing the current language, for example “Language: English”), [c:connect], then a divider and Tour ([p:prefs]).",
       "Tabs: Click one to switch to it；× closes it.；Dragging and the right-click menu are in [p:tabs].",
       "Chat bubble: Next to [c:plus]; opens a conversation tab with the cursor already in the input box.；The same as the small icon on conversation tabs.",
       "Job progress: While organising or checking is under way and you are not on that job's tab, a line of small text appears under the capsule: Getting ready… / Reading and planning… / Plan ready for you to review / Organising the knowledge base… / Organised / Not finished / Cancelled / Stopped. When checking, “ (checking the knowledge base)” is added. When recording a conflict it says “AI is reading both sides…”, “The AI is recording the conflict on the page…”, “Recorded”.；Click it to go back to that job ([p:job]).",
@@ -129,7 +130,7 @@
       "Topics at the top: up to four, two to a row. Pages linked to each other are grouped into topics by tag, and a topic's name is the tag (for example philosophy, ai). The ones where you spend the most time come first. Under each topic is a grey line, “X, Y and N pages in all”, where X and Y are pages with that tag. A group of pages without a tag is named after the page you look at most, “Around X”, and its grey line says “Also Y, Z and more: N pages”.",
       "A column of names on the left, in two groups, each with a small heading: “Pages you read often” is the few pages you look at most, and “Near pages you read often” is pages linked to them that you haven't looked at yet. When you are new and have no habits yet, the two groups become “Most linked” and “Recently added”. What doesn't fit is summed up as “N more pages”. A heading that is too long wraps onto the next line instead of being cut off.",
       "A column on the right: your last trail, up to six pages. The first page has “The page where you left off” in front of it, and lines join the pages. You have seen every page in this column, so each name has a solid dot in front, like the pages you have seen on the map. If you have no trail yet, this column isn't there.",
-      "Under the card is a question, for example “How are “Nvidia” and “AI Chips” related?”."
+      "Under the card is one question, for example “How are “Nvidia” and “AI Chips” related?”. The question's box hugs the text: 20px left and right, 10px above and below, 16px rounded corners; when the question wraps onto two lines, the box is only as wide as the longest line. In [c:split] it can stand in the empty space at the bottom of the map, and it doesn't flicker in and out while you drag the divider."
      ]
     },
     {
@@ -139,7 +140,7 @@
       "Click a page in the “The page where you left off” column: you rejoin that old trail and carry on from there.",
       "Click the question below: the question goes into the [c:search] and the map lays itself out around it first. It isn't sent. Press ⌘Enter to ask the AI.",
       "Just start typing: [p:type].",
-      "The grey text and the two columns change with the window width: first the text gets smaller (13, 12, 11px), then it wraps, and what doesn't fit says “N more pages”. When the map is narrower than 600px, the card gets narrower first, down to 220px. In [c:split] the map is at least 440px wide and the two columns don't fold away; only a narrower window folds them. In a very short strip (for example the top half of a top-and-bottom split), the topics go first and the card gets narrower; the list on the left shrinks but stays, with at least two rows plus “N more pages”; “You are here” comes below “Jev: the most helpful page”. When there is no room at all beside the card (a very narrow side-by-side split), the list and “You are here” move below the card. Topics, often-read pages and your last trail are kept on this computer only."
+      "The grey text and the two columns change with the window width: first the text gets smaller (13, 12, 11px), then it wraps, and what doesn't fit says “N more pages”. When the map is narrower than 600px, the card gets narrower first, down to 220px. In [c:split] the map is at least 440px wide and the two columns don't fold away; only a narrower window folds them. In a very short strip (for example the top half of a top-and-bottom split), the topics go first: they fade out where they are and then the card slides up; when the map gets taller again, the card slides down first and the topics come back once there is room, so they don't stay gone. The topics and the card never overlap. The card gets narrower; the list on the left shrinks but stays, with at least two rows plus “N more pages”; “You are here” comes below “Jev: the most helpful page”. When there is no room at all beside the card (a very narrow side-by-side split), the list and “You are here” move below the card. Topics, often-read pages and your last trail are kept on this computer only."
      ]
     },
     {
@@ -148,13 +149,14 @@
       "The home page has no list; it has the pages you often look at.",
       "Topics are at the top: grouped by tag, up to four, two to a row. A grey line underneath says which pages they hold.",
       "The left side has two groups: Pages you read often and Near the pages you read often. The right side is The page where you left off, the trail you left halfway last time; names in this column have a solid dot in front, like pages you have seen.",
-      "Under the card is a suggested question. Clicking it fills it into the [c:search] first; it isn't sent."
+      "Under the card is a suggested question. Clicking it fills it into the [c:search] first; it isn't sent. The question's box hugs the text: 20px left and right, 10px above and below, 16px rounded corners.",
+      "When the map gets shorter (for example in a top-and-bottom [c:split]), the topics fade out where they are and then the card slides up; when it gets taller, the card slides down first and the topics come back once there is room. The topics and the card never overlap. In a split view the question can stand in the empty space at the bottom of the map, and it doesn't flicker in and out while you drag the divider. This mock screen doesn't show that animation."
      ]
     }
    ],
    "on": [
-    "search",
-    "split"
+    "split",
+    "search"
    ],
    "rel": [
     "trail",
@@ -355,8 +357,8 @@
       "There is no separate block under the note: unlinked names, Linked, what links here, Suggestions, this note's attachments and the organising status are all at the bottom of the margin notes. The same goes for journals. When [c:sidesw] in [c:gear] › [c:general] is off, the margin notes don't appear at all ([p:prefs]).",
       "A link to a page that doesn't exist yet is still a solid line, with a hollow circle after it; once that page exists, the circle goes away.",
       "Drag a file in or paste it, and it is saved as an attachment with a link inserted, with the notice “Attachment saved; the link is at the cursor and will save itself.” Attachments that aren't images don't go into the images folder.",
-      "When you drag a PDF into the window or add it as an attachment, Lumen turns it into a note in the background; if it is busy with something else, it waits in a queue and finishes a little later. The resulting note gets “Tidy layout / Show original layout”, which only changes how it is shown. Converting the same PDF again reuses the last result; that result is stored on this computer in a place Lumen keeps for itself, not in the folder.",
-      "A PDF itself opens as an attachment page: the line under the title shows “Attachment · PDF”, the size and the folder, which appear together once the size has been read, so nothing jumps. If it hasn't become a note yet, “Becoming a note…” follows; opening this PDF also starts the conversion, and these words go away when it is done. Then come “Open in a new window” and “Delete”. At the far right of this line is “Ask AI”, which opens a new conversation beside it with this PDF as background. An attachment page has no [c:ingest]; to organise it, open the note it was turned into."
+      "When you drag a PDF into the window or add it as an attachment, it is saved as an attachment first and doesn't become a note by itself: every time you add one, Lumen asks “Convert the PDF into a note?”, and only “Convert to notes” converts the ones just added; for those you answered “Cancel”, go to “Folders › Notes › To organise” later, tick them and press “Convert to notes” ([p:folders]). PDFs to be converted are converted in the background; if Lumen is busy with something else, they wait in a queue and finish a little later. Scanned PDFs are read with the computer's built-in text recognition, on both Mac and Windows. The resulting note gets “Tidy layout / Show original layout”, which only changes how it is shown. Converting the same PDF again reuses the last result; that result is stored on this computer in a place Lumen keeps for itself, not in the folder.",
+      "A PDF itself opens as an attachment page: the line under the title shows “Attachment · PDF”, the size and the folder, which appear together once the size has been read, so nothing jumps. For a PDF that is ticked and waiting to be converted, “Becoming a note…” follows, and these words go away when it is done; opening a PDF that isn't ticked doesn't convert it. Then come “Open in a new window” and “Delete”. At the far right of this line is “Ask AI”, which opens a new conversation beside it with this PDF as background. An attachment page has no [c:ingest]; to organise it, open the note it was turned into."
      ]
     },
     {
@@ -416,7 +418,8 @@
    ],
    "rel": [
     "job",
-    "prefs"
+    "prefs",
+    "folders"
    ]
   },
   {
@@ -429,7 +432,7 @@
      "x": [
       "Notes, knowledge base pages, attachments, each conversation and each set of search results each get a tab. A small icon at the front of a tab shows which kind it is; for search results it is a magnifying glass. Hovering over a tab's × only changes its colour.",
       "When tabs fit, each takes its own width; when they don't, they share the space evenly, short ones stay short, the minimum is 96px, and beyond that the row scrolls sideways. Tabs whose names start the same leave out the shared beginning and show the name from where it differs; hover to see the full name.",
-      "Drag to reorder. Dragging to the left, right, top or bottom edge of the screen makes a [c:split], with the tab on that side. At the top edge, you need to be at least 48px away from the tab row to get a top-and-bottom split; letting go right next to the tab row only reorders.",
+      "Drag to reorder. Dragging to the left, right, top or bottom edge of the screen makes a [c:split], with the tab on that side. At the top edge, you need to be at least 48px away from the tab row to get a top-and-bottom split; letting go right next to the tab row only reorders. When you drag to the left or right end of the tab row, the tab row scrolls that way by itself at 480px per second, just as fast whatever the screen's refresh rate.",
       "Right-click: side-by-side [c:split], Top and bottom, (in split view, an extra “Tab only”), Close, Close other tabs, Close tabs to the right. When the window is narrower than 720px, there is no “Side by side”.",
       "A tab with unsaved changes shows a dot; Lumen asks before closing it.",
       "When you see only the map, the tabs are still at the top, as your way back to the notes.",
@@ -478,12 +481,16 @@
       "You can reorder the four places: at the top level, hold one and drag it up or down, and the others make room; or select it and press ⌥↑ ⌥↓. The order is remembered next time.",
       "Click a place and the next level slides in from the right; “‹” at the top left goes up a level, sliding back from the left.",
       "Journal: by month first, then each day. A sentence at the top says who the journal is provided to (by default it stays on this computer only).",
-      "Notes: the first item is “To organise” (if there are any), in the order Jev suggests, with “Open a note and press [c:ingest]; your notes won't be changed.” at the top. Then come the folders, and last “Notes not in a folder”. Inside a folder, subfolders come first, then notes, and notes not yet organised are marked “To organise”. In “To organise” you can “Tick a few notes to organise them in one go.” (Select all, Select none, Organise into the knowledge base), with the notice “N notes queued. They are organised one by one, and you check each plan.” Every ticked note gets done, one after another, marked “Organising” or “Queued” beside it.",
+      "Notes: the first item is “To organise” (if there are any), in the order Jev suggests, with “Open a note and press [c:ingest]; your notes won't be changed.” at the top. While Jev is still ranking new notes, a line with a spinner is added below, “Jev is ranking the new notes…”; notes not yet ranked are marked “Jev is ranking them”, the list is read again every 8 seconds, and it switches to Jev's order once the ranking is done. Then come the folders, and last “Notes not in a folder”. Inside a folder, subfolders come first, then notes, and notes not yet organised are marked “To organise”. In “To organise” you can “Tick a few notes to organise them in one go.” (Select all, Deselect all, Organise into the knowledge base), with the notice “N notes queued. They are organised one by one, and you check each plan.” Every ticked note gets done, one after another, marked “Organising” or “Queued” beside it.",
+      "PDFs in To organise: PDFs you haven't chosen yet come above the notes, one per row, marked “PDF” on the right, with a checkbox in front. The PDF group has its own row of buttons: “Select all” (which becomes “Deselect all” once all are ticked) and “Convert to notes”; with none ticked, “Convert to notes” can't be pressed. Only ticked PDFs are converted, and unticked ones are not; PDFs for which you pressed “Cancel” at “Convert the PDF into a note?” when adding them wait here. Pressing it shows “Getting ready to convert; the PDF will appear among your notes when it's done.” Below the first sentence of the note is the state of the PDFs, shown only when there is something to say: no converter yet: “N PDFs need to become notes first; the first time, the converter is downloaded.” When the last download failed, “Last attempt failed: …” follows.",
+      "Downloading: “Downloading the converter…”; converting: “Converting N PDFs into notes…”; ticked but not started: “N PDF(s) waiting to become notes.” While downloading and converting, the list is read again every 8 seconds.",
+      "Couldn't be converted: “PDFs with no text to convert:” followed by the file names.",
+      "When Windows lacks the language needed to read a scanned PDF: “If a scanned PDF that can't be read is in Chinese, first add the “Chinese (Traditional, Taiwan)” language in Windows Settings.” For English it says “English (United States)”. After you add the language, that PDF is converted again by itself. A computer that can't read scanned PDFs at all says “This computer can't read the text in scanned PDFs.”",
       "Knowledge base: by kind (Concepts, People & things, Sources…), then each page.",
       "You can search in the box at the top: at the top level it says “Search journal entries, notes, attachments or pages” and searches all names; inside a level it says “Search in “X”” and searches only that level, and a name that is too long ends with … inside the quotes. Typing Simplified Chinese also finds Traditional names, and the other way round. Typing a date (3/12, or 12 March) finds that day's journal entry directly. When nothing matches, it says “No matching name.” The journal is searched by date only, not by content.",
       "The button at the top right changes with where you are. ＋ is an icon, and its name is in the tooltip. At the top level, ＋ has “New note”, “New journal entry” and “Add a web page or file”; in Journal it opens today's entry directly; at the “Notes” level it starts a new note directly; inside a folder it has “New note” and “Add a web page or file”, and the new note goes in that folder; at the knowledge base level it becomes “Check” ([p:job]); the attachments level has no button. A read-only folder has no ＋.",
       "Sorting: inside a level of Journal, Notes or the knowledge base, a sort button sits to the left of ＋, with only two choices: Date added: oldest first, Date added: newest first. The chosen one is ticked and remembered next time. With nothing chosen, the original order applies: folders by number of notes, notes and knowledge base pages by name, and journal entries newest first. The top level, attachments and “To organise” don't have this button, and it also hides when there is text in the box. “To organise” always comes first, and “Notes not in a folder” always last.",
-      "Add a web page or file: a small panel. Paste a web address and press Enter; Lumen reads that page and saves it as a note, without keeping the web page itself. For a page you saved before, it opens that note in a new tab with the notice “You saved this page before: “X”.”, and “Save again” beside it. For a YouTube video it saves the title, description and subtitles; if it can't get the subtitles, it shows you how to copy the transcript from YouTube and paste it. If the page won't open or has too little text, you can “Paste the text instead”. You can also “Choose files…” or drag files straight into the window; PDFs become notes. A file dragged onto a notes folder in the panel goes into that folder.",
+      "Add a web page or file: a small panel. Paste a web address and press Enter; Lumen reads that page and saves it as a note, without keeping the web page itself. For a page you saved before, it opens that note in a new tab with the notice “You saved this page before: “X”.”, and “Save again” beside it. For a YouTube video it saves the title and description; when the video has a transcript, the desktop app then reads it ([p:desktop]), and if it can't, you can “Paste transcript”, copying the transcript from YouTube as the hint explains and pasting it. If the page won't open or has too little text, you can “Paste the text instead”. You can also “Choose files…” or drag files straight into the window. PDFs are saved as attachments and don't become notes by themselves: every time you add PDFs (a batch chosen or dragged into the window, a pasted PDF address, a PDF dragged into a note), Lumen asks once “Convert the PDF into a note?”, with “As notes, PDFs can be searched and organised.” below, or, before the converter has been downloaded, “As notes, PDFs can be searched and organised; the first time, the converter is downloaded.”. “Convert to notes” converts only the ones just added; those you answered “Cancel” for stay unticked in “To organise”, to be ticked later. A file dragged onto a notes folder in the panel goes into that folder.",
       "While reading a web page: the panel says “Turning the page into a note; big pages take longer.”, after 4 seconds “· N s” is added on the same line, and a “Stop” appears below. Press Esc or “Stop” to cancel, and nothing is saved. Clicking outside the panel at this point doesn't close it. Pages with layouts nested inside each other, however deep, are still read to the end.",
       "Very large page: when the resulting note would be over 20 MB, Lumen stops first and asks “This page will make a note over N MB, which will be slow to open.” (N is the estimated size), with “Don't ask again”, “Don't save” and “Save anyway” below. Enter means Save anyway; “Don't save” or Esc saves nothing; “Save anyway” carries on reading. “Don't ask again” also saves and doesn't ask from then on; you can switch it back on with [c:bigask] in [c:gear] › [c:general].",
       "Click a note to open it and close the panel; ⌘-click opens it in a new tab.",
@@ -503,7 +510,10 @@
       "Paste an address you saved before and that note opens, with “Save again” beside it.",
       "While reading a web page it says “Turning the page into a note; big pages take longer.”, and after 4 seconds the seconds and Stop are added; press Esc or Stop and nothing is saved.",
       "When the note would be over 20 MB, Lumen asks you first: Don't ask again, Don't save or Save anyway (Enter is Save anyway, Esc is Don't save). Don't ask again also saves, and you can switch the question back on in [c:gear] › [c:general]. Right-clicking a web file in attachments and choosing “Convert to notes” uses the same panel.",
-      "Move to… in the right-click menu: it opens with the cursor in the “Search folders” field; type to filter, and pinyin initials (such as zx), Traditional and Simplified characters and Taiwan and mainland wordings are all found. Enter moves the file, and the row you are in now is marked “Current”."
+      "Move to… in the right-click menu: it opens with the cursor in the “Search folders” field; type to filter, and pinyin initials (such as zx), Traditional and Simplified characters and Taiwan and mainland wordings are all found. Enter moves the file, and the row you are in now is marked “Current”.",
+      "In To organise, PDFs you haven't chosen yet come above the notes, with a checkbox in front. “Convert to notes” converts only the ticked ones; the same goes for PDFs added later, which aren't converted unless ticked. PDFs and notes each have their own “Select all” (which becomes “Deselect all” once all are ticked). The first time, the converter is downloaded first, and the line under the note says which step it is at: “Downloading the converter…”, “Converting N PDFs into notes…”.",
+      "While Jev is still ranking new notes it says “Jev is ranking the new notes…”, and those notes are marked “Jev is ranking them”; once ranked, the list switches to Jev's order by itself.",
+      "Every time you add PDFs (a batch chosen or dragged into the window, a pasted PDF address, a PDF dragged into a note), Lumen asks once Convert the PDF into a note?. “Convert to notes” converts only the ones just added; those you answered “Cancel” for stay unticked in “To organise”. Before there is a converter, the dialog adds “the first time, the converter is downloaded”. Scanned PDFs are read with the computer's built-in text recognition; when Windows lacks that language, a notice asks you to add it in Windows Settings, and once it is added that PDF is converted again by itself."
      ]
     }
    ],
@@ -516,7 +526,8 @@
     "bigask"
    ],
    "rel": [
-    "job"
+    "job",
+    "desktop"
    ]
   },
   {
@@ -739,7 +750,7 @@
   {
    "id": "prefs",
    "t": "Settings",
-   "sum": "The gear opens a small menu with only three items.",
+   "sum": "The gear opens a small menu with only four items.",
    "secs": [
     {
      "h": "How you get here",
@@ -802,13 +813,36 @@
      ]
     },
     {
+     "h": "Tour",
+     "x": [
+      "It starts by itself the first time you reach Lumen's own screen: a folder is open, the start screen and the “Connect AI” dialog are both closed, and the screen has been still for about 1 second.",
+      "A frame goes round nine places in turn, with a small card beside it: one sentence, “Skip” on the left, “1 / 9” in the middle, “Next” at the bottom right, and “Done” on the last step. A step whose place isn't on screen is left out.",
+      "While the tour is showing, everything outside the frame fades and the rest of the page can't be pressed.",
+      "After you press “Skip”, Esc or “Done”, it doesn't start by itself again; this is remembered only in this browser or app on this computer.",
+      "To see it again, press “Tour” at the bottom of the gear menu; above it are a divider and [c:connect].",
+      "Keyboard: Enter or → is Next, ← is the previous step, Esc is Skip, and Tab only moves between “Skip” and “Next”.",
+      "Look: the frame is a line in the theme colour, the same light the usage guide uses to light up a button; the card is a framed panel, and “Next” is a button in the theme colour. Each theme's light and dark versions follow.",
+      "The frame and the card glide to the next place (240ms); they appear and disappear with a 150ms fade and scale.",
+      "Step 1, the card in the middle of the map: “The pages of your knowledge base appear on the map. Click a name to start from that page.”",
+      "Step 2, “Lumen”: “Click “Lumen” to switch folders.”",
+      "Step 3, [c:home], ‹ and ›, one frame round the three buttons: “These three buttons are Home, Back and Forward.”",
+      "Step 4, the [c:search]: “Type a name or a question in the search box to search. Press ⌘ + Enter to ask the AI.”",
+      "Step 5, [c:split]: “Split view shows a tab and the map at the same time.”",
+      "Step 6, Folders: “Notes, journal, files and the knowledge base are all in “Folders”. Add web pages and files from here too.”",
+      "Step 7, Settings: “Theme colors, language and connecting an AI are in [c:gear]. You can replay this tour from here.”",
+      "Step 8, [c:plus]: “Click “+” to open another note.”",
+      "Step 9, the chat bubble: “Click this button to talk with the AI.”"
+     ]
+    },
+    {
      "h": "Screen: Settings",
      "x": [
-      "Settings has only three items; files and folders aren't here.",
+      "Settings has only four items; files and folders aren't here.",
       "General: appearance, theme colours, text size, width, opening page, and which folders are not provided to AI (the “+ Add folder” menu has a search box at the top). [c:sidesw] has just one setting, “List related pages and notes beside the text”: when it is off, notes, journals and knowledge base pages have no margin notes, no numbers beside paragraphs and no dotted underlines under names, and Jev isn't asked anything for margin notes. The separate settings from before have been merged into this one, which starts switched on.",
       "Connect AI: Claude Code and ChatGPT use your own accounts, and usage counts against your own plan. The Jev card says “Jev searches and judges by meaning; its usage is billed separately through the API and paid to TypeSafe. We strongly recommend connecting both an AI and Jev to get everything Lumen can do. Lumen works without Jev, but search, the map, the margin and more only match keywords and work noticeably worse.” Once connected, there is only “Disconnect”, with no other settings. Each card has “Manage usage”; no usage is shown beside buttons, on cards or under answers.",
       "To switch folders, press “Lumen” at the top left, not Settings. In that menu, each recent row shows an × at the end when you hover: it only takes the row off the list, leaves the folder alone, and can be undone. Keyboard: → moves to the ×, Delete removes it.",
-      "Menus and dialogs all work with the keyboard: ↑ ↓ to select, Esc to close; while a dialog is open, Tab only cycles within it. The keyboard focus ring uses the theme colour and appears only when you use the keyboard; if you click with the mouse and then press Esc, no ring appears on the button."
+      "Menus and dialogs all work with the keyboard: ↑ ↓ to select, Esc to close; while a dialog is open, Tab only cycles within it. The keyboard focus ring uses the theme colour and appears only when you use the keyboard; if you click with the mouse and then press Esc, no ring appears on the button.",
+      "Tour: it starts by itself the first time you reach Lumen's screen. A frame goes round nine places in turn, with a small card beside it giving one sentence; press “Next” to go on, or “Skip” to end it. After you finish or skip it, it doesn't start by itself again; “Tour” in the gear menu shows it again. While the tour is showing, everything outside the frame fades and nothing else can be pressed."
      ]
     }
    ],
@@ -816,7 +850,9 @@
     "sidesw",
     "bigask",
     "privsw",
-    "js"
+    "js",
+    "connect",
+    "home"
    ],
    "rel": [
     "ask",
@@ -844,6 +880,7 @@
       "⌘[ ⌘], two-finger swipe left or right: Anywhere；Back, Forward (including pages you looked at on the map and conversations), the same as ‹ › on the capsule. In [c:split], only the half you clicked last moves (also for the browser's Back and the mouse side buttons)；does nothing while a dialog is open or while the keyboard is in a PDF or web page preview",
       "→ ←, Delete / Backspace: Recent folders in the “Lumen” menu；Move to the row's ×, back to the row；take it off the list (the folder stays)",
       "Tab, Enter / Space, ⌘Enter: Margin notes (on notes, journals and knowledge base pages)；Move to each row and button；press it；open in a new tab",
+      "Enter / →, ←, Esc, Tab: Tour；Next；previous step；Skip；move between “Skip” and “Next”",
       "⌘Z: Anywhere you aren't typing；Reopen the tab you closed last；press again to open earlier ones. In the editor and input boxes it is still undo；right after something is turned into formatting automatically, it brings back what you typed (⇧⌘Z changes it again)",
       "If you click with the mouse and then press Esc, no keyboard focus ring appears on the button; the ring uses the theme colour and appears only when you use the keyboard. Things you press with the keyboard show the same pressed look and animation as when you click them with the mouse."
      ]
@@ -956,16 +993,28 @@
   {
    "id": "desktop",
    "t": "Desktop app",
-   "sum": "Lumen's desktop app works like Lumen in a browser, and asks before it closes.",
+   "sum": "Lumen's desktop app works like Lumen in a browser.",
    "secs": [
+    {
+     "h": "How you get here",
+     "x": [
+      "Closing the window only puts Lumen away, and it asks before it quits.",
+      "Mac and Windows work the same."
+     ]
+    },
     {
      "h": "Desktop app",
      "x": [
-      "Closing: the window's close button, ⌘W or ⌘Q first saves the notes that aren't saved yet. When the AI is still working, or a note can't be saved, Lumen asks “Close Lumen?”, with “The AI is still working and will stop if you close Lumen.” or “Some notes aren't saved yet, and closing discards those changes.” below; “Cancel” keeps it open, and only “Close” closes it, stopping the server too. Otherwise it simply closes. If the page doesn't answer within 5 seconds, it also simply closes.",
-      "When it doesn't ask first: on a Mac, choosing “Quit” from the Dock, logging out or shutting down.",
+      "Closing the window: press the window's close button, or ⌘W with no tab open (Ctrl+W on Windows), and Lumen is put away while the AI keeps working in the background. On a Mac the window is hidden and comes back when you click the Dock icon; on Windows it is minimised to the taskbar and comes back when you press its taskbar button or open Lumen again. “Close window” in the right-click menu of the Windows taskbar button likewise only minimises it to the taskbar. While the opening screen is still showing (first download, connection in use), the close button quits straight away.",
+      "Quitting Lumen: ⌘Q (Ctrl+Q on Windows), “Quit” in the menu or the Dock, or “Quit Lumen” in the right-click menu of the Windows taskbar button. It first saves the notes that aren't saved yet. When the AI is still working, or a note can't be saved, Lumen asks “Close Lumen?”, with “The AI is still working and will stop if you close Lumen.” or “Some notes aren't saved yet, and closing discards those changes.” below; “Cancel” keeps it open, and only “Close” closes it, stopping the server too. If the window is hidden, it appears first and then asks. Otherwise it simply quits; if the page doesn't answer within 5 seconds, it also simply quits. On a Mac, logging out or shutting down asks first too, and the logout or shutdown stops while it asks. The wording of this menu item follows Lumen's language.",
+      "YouTube transcript: when you save a YouTube video that has a transcript, the desktop app opens the video's page in a window you can't see (the video is muted from the start), reads the whole transcript and puts it under “Transcript” in the note, in segments of about 30 seconds, each time linked back to the video. The notice first says “Saved as the note “X”; reading the transcript…”, and “Transcript read” when it is done. When the video has no transcript it says “Saved as the note “X”; this video has no transcript.” and doesn't open that window. When it can't be read it says “Lumen couldn't read the transcript.”, with the buttons “Read it again” and “Paste transcript”, and the reason is recorded for the usage guide's status check: “Couldn't read the YouTube transcript: …”. A transcript that was only partly read isn't saved in the note. What you write in the note while it is reading is saved first, and the transcript goes after it. When Lumen is opened in a browser it doesn't read transcripts by itself; there is only “Paste transcript”.",
       "Dragging files: drag files from Finder or File Explorer into the window, and they are added as in a browser.",
       "Links: links to other sites open in your default browser. An attachment's “Open in a new window” opens another Lumen window, because an outside browser can't open Lumen's files.",
       "Downloads: attachments are saved under their own names to your Downloads folder, with (1), (2) added when the name is taken; once saved, a line below says “Saved “X” to your Downloads folder.”, and if it fails, “The file wasn't saved, so please download it again.”. Downloads in a browser also keep the file's own name.",
+      "Updates: a few seconds after it opens, Lumen checks GitHub for a new version. If there is one, a system dialog asks “A new version is available. Update now?”, with the buttons “Update” and “Later”, in Lumen's language. “Update” downloads it and then checks the page as ⌘Q does: when the AI is still working or a note can't be saved it asks “Close Lumen?”, and only “Close” installs the new version, after which Lumen opens again by itself; “Cancel” doesn't update. If you press “Later” or cancel, it asks again the next time Lumen opens. With no network, or when the update fails, nothing appears on screen. Mac and Windows work the same.",
+      "Language: On a Mac, the system menu you get by right-clicking text (Look Up, Copy, Paste…) and the file dialogs follow the system language; before, they were always in English. The menu bar (File, Edit, View, Window…) follows Lumen's language. On Windows, the installer comes in Lumen's five languages and shows in the system language; the right-click menu already followed the Windows display language. When you choose a language in Lumen that differs from the system's, the pages and the Mac menu bar use the one chosen in Lumen, while the right-click system menu and system dialogs stay in the system language.",
+      "Refresh rate: on a Mac, animations follow the screen's refresh rate, 120 Hz on a ProMotion screen, no longer held at 60 Hz. Windows already followed the screen.",
+      "The file list at startup: as soon as the server starts, it reads the folder in the background and remembers each folder's last result, reading again only the folders that changed, so after a restart of the computer or of Lumen, the [c:folders] panel and the map appear quickly.",
       "The opening screen: one sentence only. When the first start downloads files: “The first time it opens, Lumen downloads the files it needs, so please stay online.”; with no network: “The first time it opens, Lumen needs the internet, so connect and then open Lumen again.”; when the connection used last time is taken: “Lumen may already be open, so close the other Lumen or the program using its place, then open it again.” Lumen doesn't switch to another connection, so your settings don't disappear; any other problem: “Lumen didn't start, so close it and open it again.”"
      ]
     },
@@ -973,15 +1022,21 @@
      "h": "Screen: Desktop app",
      "x": [
       "In the desktop app, Lumen works as it does in a browser.",
-      "The window's close button, ⌘W or ⌘Q: Lumen first saves the notes that aren't saved yet. Only when the AI is still working, or a note can't be saved, does it ask Close Lumen?: “Cancel” keeps it open, and only “Close” closes it, stopping the server too. Otherwise it simply closes. Choosing “Quit” from the Dock, logging out or shutting down doesn't ask first.",
+      "Press the window's close button, or ⌘W with no tab open (Ctrl+W on Windows), and Lumen is put away while the AI keeps working in the background: on a Mac it comes back when you click the Dock icon, and on Windows it is minimised to the taskbar.",
+      "Only ⌘Q (Ctrl+Q on Windows), “Quit” in the menu or the Dock, or “Quit Lumen” in the Windows taskbar's right-click menu quits. Lumen first saves the notes that aren't saved yet; only when the AI is still working, or a note can't be saved, does it ask Close Lumen?: “Cancel” keeps it open, and only “Close” closes it, stopping the server too. On a Mac, logging out or shutting down asks first too.",
+      "A few seconds after it opens, Lumen checks GitHub for a new version; if there is one, a system dialog asks A new version is available. Update now? (Update, Later). “Update” downloads it, then checks the page as ⌘Q does, installs the new version after closing, and Lumen opens again by itself. With “Later”, it asks again the next time Lumen opens. With no network, or when the update fails, nothing appears on screen.",
+      "On a Mac, animations follow the screen's refresh rate, 120 Hz on a ProMotion screen; Windows already followed the screen. At startup the file list is read in the background ahead of time, and only changed folders are read again, so it appears quickly after a restart.",
       "Drag files from Finder or File Explorer into the window, and they are added as in a browser.",
+      "When you save a YouTube video that has a transcript, the desktop app reads the whole transcript in a window you can't see and puts it under “Transcript” in the note; when it can't be read it says “Lumen couldn't read the transcript.”, and you can “Read it again” or “Paste transcript”.",
       "Links to other sites open in your default browser; an attachment's “Open in a new window” opens another Lumen window, because an outside browser can't open Lumen's files.",
       "Downloaded attachments are saved under their own names to your Downloads folder, with (1), (2) added when the name is taken; once saved, a line below says “Saved “X” to your Downloads folder.”.",
       "The opening screen says one sentence only: on the first start it asks you to stay online while files download; with no network: “The first time it opens, Lumen needs the internet, so connect and then open Lumen again.”; when the connection used last time is taken: “Lumen may already be open, so close the other Lumen or the program using its place, then open it again.” Lumen doesn't switch to another connection, so your settings don't disappear."
      ]
     }
    ],
-   "on": [],
+   "on": [
+    "folders"
+   ],
    "rel": [
     "roles"
    ]

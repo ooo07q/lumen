@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Laid over the Info.plist Tauri writes (cargo tauri build reads this file by its name). The languages Lumen's
+	     page has (static/i18n.js LANGS): macOS runs the app in the first one the user prefers, so the web view's own
+	     right-click menu, the file dialogs and the Services menu follow the system's language. Without the list macOS
+	     takes the app for English-only. main.rs mac_menu writes the menu bar in the same language. -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hant</string>
+		<string>zh-Hans</string>
+		<string>ja</string>
+		<string>ko</string>
+	</array>
+</dict>
+</plist>
