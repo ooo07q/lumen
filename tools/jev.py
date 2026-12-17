@@ -83,6 +83,29 @@ def _key():
     return k
 
 
+# TypeSafe answers HTTP 402 (billing_error) when the credits are used up. The mark is a file in the data folder, so the
+# server sees it when a tool run by 「AI 整理」 got the 402, and it outlasts reloading this module; any answer clears it.
+SPENT_FILE = os.path.join(wiki.DATA, "jev_spent")
+
+
+def spent():
+    """When an answer last said the credits are used up (time.time()), or 0."""
+    try:
+        return float(open(SPENT_FILE, encoding="utf-8").read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def _mark_spent(on):
+    if not on and not spent():
+        return
+    try:
+        with open(SPENT_FILE, "w", encoding="utf-8") as f:
+            f.write(str(time.time()) if on else "")
+    except OSError:
+        pass
+
+
 def ask(state, questions):
     """One state, several questions, one request. Retries 429/5xx/network with backoff; raises on
     failure, so a failed call is never read as an answer."""
@@ -93,9 +116,13 @@ def ask(state, questions):
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=60, context=_ssl()) as r:
-                return json.loads(r.read().decode())["answers"]
+                out = json.loads(r.read().decode())["answers"]
+            _mark_spent(False)
+            return out
         except urllib.error.HTTPError as e:
             err = "HTTP %d %s" % (e.code, e.read().decode(errors="ignore")[:200])
+            if e.code == 402:
+                _mark_spent(True)
             if e.code != 429 and e.code < 500:
                 break
         except (urllib.error.URLError, TimeoutError, OSError) as e:

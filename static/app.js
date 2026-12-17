@@ -2068,7 +2068,7 @@ async function runCheck(path) {
   if (err) S.checkFail.set(path, Date.now()); else S.checkFail.delete(path);   // a failed check is not run again by itself for CHECK_PAUSE: the panel reloading after it would ask again at once, forever
   if (tab() && tab().path === path) {
     await loadPanel(true);
-    if (err) $("#panel").insertAdjacentHTML("afterbegin", T('<div class="banner">Jev 沒有回應：') + esc(err) + T("。先列出名稱相同的頁面。</div>"));
+    if (err) $("#panel").insertAdjacentHTML("afterbegin", jevSpent(err) ? '<div class="banner">' + esc(JEV_SPENT()) + T("先列出名稱相同的頁面。") + "</div>" : T('<div class="banner">Jev 沒有回應：') + esc(err) + T("。先列出名稱相同的頁面。</div>"));
   }
 }
 
@@ -2226,6 +2226,7 @@ function renderQuick(keepSel) {
   if (useJev) {
     html += '<div class="qg">' + T("Jev 語意搜尋") + "</div>";
     if (!jr) html += T('<div class="qg"><span class="spin"></span> Jev 正在判斷…</div>');
+    else if (jevSpent(jr.error)) html += '<div class="qg">' + esc(JEV_SPENT()) + T("下面只列名稱相符的頁面。") + "</div>";
     else if (jr.error || jr.mode !== "jev") html += T('<div class="qg">Jev 沒有回應') + (jr.error ? T("：") + esc(jr.error) : "") + T("，下面只列名稱相符的頁面。</div>");
     else html += jr.results.filter(x => !x.bm25 && !(x.score <= .2)).slice(0, 7).map(x => {   // no numbers; three steps of faintness (kl.js jevTier)
       const t = x.score != null && x.score < .8 ? jevTier(x.score) : 0;
@@ -3585,7 +3586,7 @@ function closeConnect() {
 }
 
 async function refreshConnect() {
-  clearTimeout(CN.timer);
+  clearTimeout(CN.timer); CN.timer = 0;
   if (!CN.open) return;
   let st;
   try { st = await api("/api/connect/status"); } catch (e) { $("#cn-body").innerHTML = '<p class="cn-err">' + esc(e.message) + "</p>"; return; }
@@ -3613,6 +3614,7 @@ async function refreshConnect() {
   if (st.chatgpt.connected && !GPT_MODELS.length) loadGptModels();
   if (!st.chatgpt.connected) GPT_MODELS = [];
   if (CN.waitGpt && !st.chatgpt.connected) CN.timer = setTimeout(refreshConnect, 2000);
+  else if (st.jev.spent && !CN.timer) CN.timer = setTimeout(refreshConnect, 5000);
   if (st.chatgpt.connected) CN.waitGpt = false;
 }
 
@@ -3630,6 +3632,11 @@ function card(name, st, o) {
 }
 const cnBtn = (cn, label, primary) => '<button class="' + (primary ? "primary" : "ghost") + '" data-cn="' + cn + '">' + label + "</button>";
 const cnLink = (href, label) => '<a href="' + href + '" target="_blank" rel="noopener">' + label + "</a>";
+// where to get what a card needs, before it is connected (#54): a plan, or a key
+const CN_GET = { claude: "https://claude.com/pricing", chatgpt: "https://chatgpt.com/pricing", jevKeys: "https://console.typesafe.ai/keys", jev: "https://console.typesafe.ai/" };
+// Jev's credits used up (HTTP 402, #54): one plain sentence wherever Jev's error shows
+const JEV_SPENT = () => T("TypeSafe 的額度用完了，儲值後就能繼續使用 Jev。");
+const jevSpent = err => /HTTP 402\b/.test(String(err || ""));
 
 function claudeCard(c) {
   const job = c.job || {};
@@ -3648,11 +3655,11 @@ function claudeCard(c) {
     o.detail = installing ? installProgress(c.install || {})
       : job.terminal ? T("已經打開另一個視窗，照網頁的說明在瀏覽器登入，完成後這裡會自動變成已連接。")
       : T("瀏覽器會出現 Claude 的登入頁面，登入並按「Authorize」，這裡會自動變成已連接。");
-    o.acts = cnBtn("claude-cancel", T("取消")) + (waiting && !job.terminal ? cnBtn("claude-terminal", T("瀏覽器沒出現？改用終端機登入")) : "");
+    o.acts = cnBtn("claude-cancel", T("取消")) + (waiting && !job.terminal ? cnBtn("claude-terminal", T("瀏覽器沒出現？改用終端機登入")) : "") + cnLink(CN_GET.claude, T("訂閱 Claude"));
     o.note = T("登入完全在 Anthropic 的網頁完成，Lumen 不經手你的帳號密碼。");
   } else {
     st = "off";
-    o.acts = cnBtn("claude-connect", T("連接 Claude Code"), true);
+    o.acts = cnBtn("claude-connect", T("連接 Claude Code"), true) + cnLink(CN_GET.claude, T("訂閱 Claude"));
     o.note = c.logged_in ? T("你已經登入 Claude Code，按一下就會用它。")
       : c.installed ? T("在瀏覽器登入，Lumen 不經手你的帳號密碼。") : T("會先安裝 Claude Code，再到瀏覽器登入。");
   }
@@ -3684,16 +3691,16 @@ function chatgptCard(g) {
     st = "on";
     o.detail = T("目前使用：<b>Using ChatGPT plan</b>") + (g.email ? T('<span class="muted">（') + esc(g.email) + T("）</span>") : "") + T("。") +
       (g.plan_use ? "" : T('<span class="cn-err">你沒有同意讓 Lumen 使用方案額度，請中斷後重新連接。</span>'));
-    o.acts = cnBtn("gpt-signout", T("中斷連接")) + cnLink("https://chatgpt.com/settings/usage", "管理用量");
+    o.acts = cnBtn("gpt-signout", T("中斷連接")) + cnLink("https://chatgpt.com/settings/usage", T("管理用量"));
     o.note = T("中斷連接會取消授權並刪除 Lumen 的 ChatGPT 登入。");
   } else if (CN.waitGpt) {
     st = "wait";
     o.detail = T("等你在瀏覽器同意…如果 OpenAI 的頁面說「無法取得必要權限」，表示這個帳號的方案不能用在其他 App。");
-    o.acts = cnBtn("gpt-cancel", T("取消"));
+    o.acts = cnBtn("gpt-cancel", T("取消")) + cnLink(CN_GET.chatgpt, T("訂閱 ChatGPT"));
     o.note = T("登入完全在 OpenAI 的網頁完成，Lumen 不經手你的帳號密碼。");
   } else {
     st = "off";
-    o.acts = '<button class="primary cn-gpt" data-cn="gpt-start">Continue with ChatGPT</button>';
+    o.acts = '<button class="primary cn-gpt" data-cn="gpt-start">Continue with ChatGPT</button>' + cnLink(CN_GET.chatgpt, T("訂閱 ChatGPT"));
     o.note = T("在 OpenAI 的網頁同意後就完成連接。用量算在你的 ChatGPT 方案，和其他 App 共用同一份額度。");
   }
   return card("ChatGPT", st, o);
@@ -3704,18 +3711,18 @@ function jevCard(j) {
   let st;
   if (j.connected) {
     st = "on";
-    o.detail = T("目前使用：你的 TypeSafe 金鑰。");
-    o.acts = cnBtn("jev-remove", T("中斷連接")) + cnLink("https://console.typesafe.ai/", T("管理用量"));
+    o.detail = j.spent ? '<span class="cn-err">' + esc(JEV_SPENT()) + "</span>" : T("目前使用：你的 TypeSafe 金鑰。");
+    o.acts = cnBtn("jev-remove", T("中斷連接")) + cnLink(CN_GET.jev, j.spent ? T("儲值") : T("管理用量"));
     o.note = j.source === "app" ? T("中斷連接會刪除 Lumen 儲存的金鑰。") : T("中斷連接只是 Lumen 不再使用 Jev，你的金鑰檔案不受影響。");
   } else if (CN.jevEditing) {
     st = "off";                                    // nothing is running yet: it waits for the key
     o.detail = T('<input id="cn-jev-key" type="password" autocomplete="off" placeholder="貼上 TypeSafe 金鑰">');
-    o.acts = cnBtn("jev-save", T("儲存"), true) + cnBtn("jev-cancel", T("取消"));
+    o.acts = cnBtn("jev-save", T("儲存"), true) + cnBtn("jev-cancel", T("取消")) + cnLink(CN_GET.jevKeys, T("建立金鑰"));
     o.note = T("貼上金鑰後按「儲存」，金鑰只儲存在這台電腦。");
   } else {
     st = "off";
-    o.acts = cnBtn("jev-connect", T("連接 Jev"), true);
-    o.note = T("到 TypeSafe 網站申請金鑰，再按「連接 Jev」貼上。");
+    o.acts = cnBtn("jev-connect", T("連接 Jev"), true) + cnLink(CN_GET.jevKeys, T("建立金鑰"));
+    o.note = T("在 TypeSafe 網站建立金鑰，再按「連接 Jev」貼上。");
   }
   if (CN.jevMsg) o.err = esc(CN.jevMsg);
   return card("Jev", st, o);
