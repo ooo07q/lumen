@@ -37,6 +37,8 @@ jobs:
         run: python3 tools/pdf_queue_test.py
       - name: The port opens before the last vault is read
         run: python3 tools/start_test.py
+      - name: Jev's credits used up (HTTP 402) are marked and cleared (#54)
+        run: python3 tools/jev_spent_test.py
       - uses: astral-sh/setup-uv@v6
       - name: Scanned PDFs read with Apple Vision (ticket #18)
         run: python3 tools/pdf_ocr_test.py "$(which uv)"
@@ -59,6 +61,8 @@ jobs:
         run: python tools/pdf_queue_test.py
       - name: The port opens before the last vault is read
         run: python tools/start_test.py
+      - name: Jev's credits used up (HTTP 402) are marked and cleared (#54)
+        run: python tools/jev_spent_test.py
       - uses: astral-sh/setup-uv@v6
       - name: OCR languages on this runner
         shell: powershell

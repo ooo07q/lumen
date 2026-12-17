@@ -153,9 +153,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # a re-run finds the release it made before: the files are put there again, over the old ones
+          # a re-run finds the release it made before: the files are put there again, over the old ones.
+          # Named "Lumen 0.4.3" like the earlier releases; its notes are docs/releases/<version>.md when there is one
+          ver="${GITHUB_REF_NAME#v}"; notes="docs/releases/${ver}.md"
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" release-files/* --clobber
+          elif [ -f "$notes" ]; then
+            gh release create "${GITHUB_REF_NAME}" release-files/* --title "Lumen ${ver}" --notes-file "$notes"
           else
-            gh release create "${GITHUB_REF_NAME}" release-files/* --title "${GITHUB_REF_NAME}" --generate-notes
+            gh release create "${GITHUB_REF_NAME}" release-files/* --title "Lumen ${ver}" --generate-notes
           fi

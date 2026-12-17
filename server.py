@@ -7714,8 +7714,25 @@ POST_APP = {"/api/vault/open": api_vault_open, "/api/vault/create": api_vault_cr
 COOKIE = "lumen_key"
 
 
+JEV_RECHECK = [0]           # when the key was last tried while Jev's credits were marked used up
+
+
+def jev_recheck():
+    """One small request, so adding credits clears the mark without using Lumen first (jev.ask sets or clears it)."""
+    try:
+        jev.ask({"text": "The sky is blue."}, {"t": {"type": "noul", "instructions": "Is the sky blue in the text?",
+                                                      "criteria": {"true": "Yes.", "false": "No."}}})
+    except Exception:
+        pass
+
+
 def api_connect_status(q):
-    return 200, {"claude": connect.claude_status(), "chatgpt": connect.gpt_status(), "jev": connect.jev_status(),
+    j = connect.jev_status()
+    j["spent"] = bool(j["connected"] and jev and jev.spent())
+    if j["spent"] and time.time() - JEV_RECHECK[0] >= 60:       # at most once a minute
+        JEV_RECHECK[0] = time.time()
+        threading.Thread(target=jev_recheck, daemon=True).start()
+    return 200, {"claude": connect.claude_status(), "chatgpt": connect.gpt_status(), "jev": j,
                  "chatgpt_model": load_settings().get("chatgpt_model")}
 
 

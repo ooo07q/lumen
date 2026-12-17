@@ -2,6 +2,21 @@
 
 格式依 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號依 [語意化版本](https://semver.org/lang/zh-TW/)。
 
+## [0.4.3] - 2026-12-18
+
+### 新增
+
+- 「連接 AI」的卡片在還沒連接時，多了一個連到取得方案或金鑰的地方：Claude Code 是「訂閱 Claude」，ChatGPT 是「訂閱 ChatGPT」，Jev 是「建立金鑰」（貼上金鑰時也看得到）。
+- Jev 的額度用完時，「連接 AI」的 Jev 卡片會寫「TypeSafe 的額度用完了，儲值後就能繼續使用 Jev。」，「管理用量」換成「儲值」。儲值後不用重新連接：Lumen 每分鐘最多再試一次，Jev 有回應，這句話就消失。
+
+### 改變
+
+- Jev 因為額度用完而沒有回應時，搜尋框和頁面上方的提示改說同一句話，不再顯示 `HTTP 402` 開頭的錯誤。
+
+### 修正
+
+- ChatGPT 卡片上的「管理用量」原本在英文、日文和韓文介面沒有翻譯。
+
 ## [0.4.2] - 2026-12-18
 
 ### 新增
@@ -135,6 +150,7 @@ App 裡的三個地方有了固定的名字：筆記、日記，和 AI 整理出
 
 改版前的最後一版，介面是左邊一排按鈕，加上左右兩欄。
 
+[0.4.3]: https://github.com/ooo07q/lumen-app/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/ooo07q/lumen-app/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/ooo07q/lumen-app/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/ooo07q/lumen-app/compare/v0.3.0...v0.4.0

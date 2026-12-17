@@ -89,7 +89,7 @@ Releases (`.github/workflows/release.yml`): pushing a `v*` tag builds the Mac Ap
 the Windows NSIS installer (per user) with signed update files (`src-tauri/release.conf.json`, laid over the config
 with `--config`: plain builds make no update files, as they have no key), then one job puts them and `latest.json` on
 the GitHub Release (`scripts/release_manifest.py`: checks the tag is the version, names the files, `--clobber` on a
-re-run). The Mac apps are signed with one self-signed certificate so macOS keeps the folder permissions the person
+re-run), named "Lumen <version>" with `docs/releases/<version>.md` as its notes. The Mac apps are signed with one self-signed certificate so macOS keeps the folder permissions the person
 allowed across updates (its designated requirement binds to the certificate, not to a cdhash): `bash
 src-tauri/scripts/mac_cert_wizard.sh` (run by a person) makes it and sets the secrets `MAC_SIGNING_CERT_P12` and
 `MAC_SIGNING_CERT_PASSWORD`; `scripts/mac_keychain.sh` imports it into a keychain of its own during the build. Run both wizards
