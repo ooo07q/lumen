@@ -21,3 +21,24 @@
 .tr-acts .ghost { margin-left: -8px; padding: 4px 8px; font-size: 13px; }
 .tr-n { margin-left: auto; font: 12px/1 var(--font); color: var(--muted); font-variant-numeric: tabular-nums; }
 .tr-acts .primary { padding: 5px 16px; font-size: 13px; }
+
+/* the question in the card (2026-12-18): a box, two or three questions to start from, and the answer under them */
+.tr-ask { margin: 0 0 8px; }
+.tr-q { width: 100%; box-sizing: border-box; height: 32px; padding: 0 12px; border: 1px solid var(--sf-line); border-radius: 999px; background: var(--bg); color: var(--text); font: 13px var(--font); }
+.tr-q::placeholder { color: var(--muted); }
+.tr-q:focus-visible { outline: 2px solid var(--go-line); outline-offset: 1px; }
+.tr-ex { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.tr-ex button { padding: 2px 10px; font-size: 12px; color: var(--muted); border-radius: 999px; }
+.tr-a { margin: -4px 0 12px; padding: 10px 12px; max-height: 38vh; overflow: auto; border-radius: 12px; background: var(--bg); color: var(--text); font: 13px/1.6 var(--font); animation: tr-a-in 150ms var(--ease-out); }
+@keyframes tr-a-in { from { opacity: 0; } }
+.tr-a p { margin: 0 0 6px; }
+.tr-a p:last-child, .tr-a-txt > :last-child { margin-bottom: 0; }
+.tr-a-txt > :first-child { margin-top: 0; }
+.tr-a-txt p, .tr-a-txt ul, .tr-a-txt ol { margin: 0 0 6px; }
+.tr-a .muted, .tr-q-echo { color: var(--muted); }
+.tr-q-echo { font-size: 12px; }
+.tr-a .gd-c { background: none; font-size: 13px; border-color: var(--go-line); border-radius: 6px; }
+.tr-a .linkish { padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 42%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.tr-a-acts { position: sticky; bottom: -10px; margin: 8px 0 -10px; padding: 6px 0 10px; background: var(--bg); }   /* stays in view when the passages are long */
+.tr-a-acts button { padding: 3px 12px; font-size: 12px; }
+.tr-card.pointing .tr-say { color: var(--muted); }
