@@ -119,7 +119,17 @@ the app as English-only and the web view's own right-click menu, the file dialog
 `mac_menu` in `main.rs` writes the menu bar in Lumen's language (the page sends it with `set_labels`; the system's until
 then, logged in `desktop.log` as "system language"). On Windows the web view takes the display language by itself, and
 the installer carries the same five languages (`tauri.windows.conf.json`). `launcher_test.py` checks the list and the
-log line on a Mac. A language chosen inside Lumen changes the page and the menu bar, not what the system writes.
+log line on a Mac, and `python3 src-tauri/scripts/menu_lang_test.py <Lumen.app>` (CI, Mac) right-clicks a word in a web
+view run under the app's Info.plist and reads WebKit's menu in Traditional Chinese, Japanese and English (and English
+without the list). A language chosen inside Lumen changes the page and the menu bar, not what the system writes.
+
+Title bar: the window's title bar writes no 「Lumen」 (the user, 2026-12-18: the toolbar already says it); the window keeps
+the name for the Dock, the Window menu, the taskbar and Alt+Tab. A Mac hides the title (`hidden_title`); Windows leaves
+the caption out of its title bar and keeps the icon (`hide_caption` in `main.rs`, WTNCA_NODRAWCAPTION). Both log
+"shell: title bar without its caption" in `desktop.log`, which `launcher_test.py` checks; Windows sets it again when
+the system switches between light and dark. `python src-tauri/scripts/titlebar_test.py <setup.exe>` (CI, Windows) looks
+at the title bar's pixels before and after that switch, and first shows on a plain window titled Lumen that it sees a
+caption. Only the main window: a file opened with 在新視窗打開 keeps its title.
 
 Frame rate (Mac): WKWebView holds the page near 60 fps even on a 120 Hz display; `mac_fps` in `main.rs` turns that
 off with WebKit's private `_setEnabled:forFeature:` (logged in `desktop.log` as "frame rate"). `python3

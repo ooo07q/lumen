@@ -1,5 +1,5 @@
 {
- "made": "2026-12-17",
+ "made": "2026-12-18",
  "lang": "en",
  "controls": {
   "gear": "Settings",
@@ -390,7 +390,7 @@
      "h": "Screen: note pages",
      "x": [
       "There is only one row of tools above the note; everything else is in the margin notes.",
-      "That row has the formatting tools (starting with the style menu: Heading, Subtitle, Subheading, Body text), Not organised / Organised (hollow circle, solid circle), properties, “Saved automatically HH:MM” and ⋯. As it narrows, it folds step by step: format, lists and insert fold into drop-down menus first, then everything folds into one Aa; properties and [c:ingest] go into ⋯ last.",
+      "That row has the formatting tools (starting with the style menu: Heading, Subtitle, Subheading, Body text), To organise / Organised (hollow circle, solid circle), properties, “Saved automatically HH:MM” and ⋯. As it narrows, it folds step by step: format, lists and insert fold into drop-down menus first, then everything folds into one Aa; properties and [c:ingest] go into ⋯ last.",
       "The line under the note toolbar is centred and as wide as the toolbar's buttons, following them as they change; this line and the margin's vertical line are both faint.",
       "On the right are the margin notes: pinned beside the text by default, with only “Unpin” at the top; once unpinned they become numbers beside the paragraphs, which you click to open, with “Pin” and “Hide”. On their left is a very faint thin line with gaps at both ends. The column is as tall as the screen and stays still when you scroll the page; content that doesn't fit scrolls inside the column. A newly opened note lists results for the whole note first; once you write in a paragraph, it switches to that paragraph: the names mentioned (which you can link, with “Mentioned by N sources” below), Jev semantic search (always under this heading, with scores shown only by how faint the rows are), notes you wrote before, related notes, and questions you could ask. Below 0.8, text is fainter, and below 0.6 fainter still.",
       "“Ask Claude Code to look at this paragraph” provides only the title and this paragraph; when you select text, the button becomes “Look at these selected lines”, provides only the selected text, and keeps its size.",
@@ -823,7 +823,7 @@
       "Keyboard: Enter or → is Next, ← is the previous step, Esc is Skip, and Tab only moves between “Skip” and “Next”.",
       "Look: the frame is a line in the theme colour, the same light the usage guide uses to light up a button; the card is a framed panel, and “Next” is a button in the theme colour. Each theme's light and dark versions follow.",
       "The frame and the card glide to the next place (240ms); they appear and disappear with a 150ms fade and scale.",
-      "Step 1, the card in the middle of the map: “The pages of your knowledge base appear on the map. Click a name to start from that page.”",
+      "Step 1, the card in the middle of the map: “The pages of your knowledge base appear on the map. Click a name to start from that page.” While the knowledge base has no pages yet and the card says “Where to start?”, it says “Once the AI organises your notes, the pages of your knowledge base appear on the map.” instead.",
       "Step 2, “Lumen”: “Click “Lumen” to switch folders.”",
       "Step 3, [c:home], ‹ and ›, one frame round the three buttons: “These three buttons are Home, Back and Forward.”",
       "Step 4, the [c:search]: “Type a name or a question in the search box to search. Press ⌘ + Enter to ask the AI.”",
@@ -1013,6 +1013,7 @@
       "Downloads: attachments are saved under their own names to your Downloads folder, with (1), (2) added when the name is taken; once saved, a line below says “Saved “X” to your Downloads folder.”, and if it fails, “The file wasn't saved, so please download it again.”. Downloads in a browser also keep the file's own name.",
       "Updates: a few seconds after it opens, Lumen checks GitHub for a new version. If there is one, a system dialog asks “A new version is available. Update now?”, with the buttons “Update” and “Later”, in Lumen's language. “Update” downloads it and then checks the page as ⌘Q does: when the AI is still working or a note can't be saved it asks “Close Lumen?”, and only “Close” installs the new version, after which Lumen opens again by itself; “Cancel” doesn't update. If you press “Later” or cancel, it asks again the next time Lumen opens. With no network, or when the update fails, nothing appears on screen. Mac and Windows work the same.",
       "Language: On a Mac, the system menu you get by right-clicking text (Look Up, Copy, Paste…) and the file dialogs follow the system language; before, they were always in English. The menu bar (File, Edit, View, Window…) follows Lumen's language. On Windows, the installer comes in Lumen's five languages and shows in the system language; the right-click menu already followed the Windows display language. When you choose a language in Lumen that differs from the system's, the pages and the Mac menu bar use the one chosen in Lumen, while the right-click system menu and system dialogs stay in the system language.",
+      "Title bar: the title bar at the top of the window doesn't say “Lumen”; the toolbar already does. The Dock, the Window menu, the taskbar and the window switcher still call it Lumen. On a Mac the title bar keeps only the three buttons at the top left; on Windows it keeps the icon and the three buttons on the right.",
       "Refresh rate: on a Mac, animations follow the screen's refresh rate, 120 Hz on a ProMotion screen, no longer held at 60 Hz. Windows already followed the screen.",
       "The file list at startup: as soon as the server starts, it reads the folder in the background and remembers each folder's last result, reading again only the folders that changed, so after a restart of the computer or of Lumen, the [c:folders] panel and the map appear quickly.",
       "The opening screen: one sentence only. When the first start downloads files: “The first time it opens, Lumen downloads the files it needs, so please stay online.”; with no network: “The first time it opens, Lumen needs the internet, so connect and then open Lumen again.”; when the connection used last time is taken: “Lumen may already be open, so close the other Lumen or the program using its place, then open it again.” Lumen doesn't switch to another connection, so your settings don't disappear; any other problem: “Lumen didn't start, so close it and open it again.”"

@@ -1,6 +1,6 @@
 [package]
 name = "lumen"
-version = "0.4.1"
+version = "0.4.2"
 description = "Lumen, a local notes app"
 license = "MIT"
 edition = "2021"
@@ -41,7 +41,7 @@ objc2 = "0.6"
 # opening Lumen again shows the window already open; `Lumen.exe --quit` (the taskbar menu's 結束 Lumen) quits it
 tauri-plugin-single-instance = "2"
 # the taskbar menu's 結束 Lumen (a jump list task)
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Controls", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 
 [profile.release]
 strip = true
