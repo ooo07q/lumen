@@ -248,27 +248,31 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
-struct QuitItem(tauri::menu::MenuItem<tauri::Wry>);
-
 /// The page (static/app.js) gives the shell's own words in Lumen's language: `quit` names Quit Lumen in the app menu
-/// on a Mac, and 結束 Lumen in the taskbar button's menu on Windows.
+/// on a Mac, and 結束 Lumen in the taskbar button's menu on Windows; `lang` is Lumen's language (i18n.js LANG), which
+/// the Mac's menu bar is then written in (mac_menu).
 #[tauri::command]
-fn set_labels(app: AppHandle, quit: String) {
+fn set_labels(app: AppHandle, quit: String, lang: Option<String>) {
     let quit: String = quit.chars().filter(|c| !c.is_control()).take(40).collect();
     #[cfg(target_os = "macos")]
-    if let Some(q) = app.try_state::<QuitItem>() {
-        let _ = q.0.set_text(&quit);
+    {
+        let said = match mac_menu::set(&app, lang.as_deref().unwrap_or(""), Some(&quit)) {
+            Ok(l) => format!("shell: menu bar language: {l}"),
+            Err(e) => format!("shell: the menu bar keeps its words: {e}"),
+        };
+        if let Ok(d) = app.path().data_dir() {
+            server::log(&server::app_dir(&d), &said);
+        }
     }
     #[cfg(windows)]
     std::thread::spawn(move || {
-        let _ = &app;
+        let _ = (&app, lang);
         if let Err(e) = jumplist::set(&quit) {
             eprintln!("Lumen: no 結束 Lumen in the taskbar menu: {e}");
         }
     });
     #[cfg(not(any(target_os = "macos", windows)))]
-    let _ = (app, quit);
+    let _ = (app, quit, lang);
 }
 
 /// What the window's close button does: on a Mac it hides Lumen (the Dock icon shows it again), on Windows it
@@ -285,29 +289,126 @@ fn close_window(app: AppHandle) {
     }
 }
 
-/// ⌘Q asks the page first too: the default menu's Quit item would end Lumen at once.
+/// A Mac's menu bar, in Lumen's language. Tauri's default menu has the same items with English words only (About,
+/// Hide, Edit › Undo…, Window › Minimize…), whatever the system's language is. Quit Lumen is Lumen's own item: ⌘Q asks
+/// the page first (before_quit); the default Quit item would end Lumen at once.
+/// The language is the system's until the page says its own (set_labels): the one macOS picked for the app from
+/// CFBundleLocalizations in src-tauri/Info.plist, which is also what the web view's own right-click menu (Look Up,
+/// Copy, Paste…), the file dialogs and the Services menu are written in. Without that list macOS takes the app for
+/// English-only and shows all of them in English (the user, 2026-12-17: a Mac in 繁體中文, Lumen's page too, the
+/// right-click menu in English).
 #[cfg(target_os = "macos")]
-fn own_quit_item(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    let menu = Menu::default(app.handle())?;
-    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
-        if let Some(MenuItemKind::Predefined(q)) = first.items()?.last() {
-            if q.text()?.starts_with("Quit") {
-                first.remove(q)?;
-                let item = MenuItem::with_id(app, "quit", "Quit Lumen", true, Some("CmdOrCtrl+Q"))?;
-                first.append(&item)?;
-                app.manage(QuitItem(item)); // its words follow Lumen's language (set_labels)
-            }
+mod mac_menu {
+    use super::*;
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use std::ffi::{c_char, CStr};
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+
+    /// One of Lumen's five languages (static/i18n.js LANGS) for a language name of the page or of macOS; "" for others.
+    pub fn key(l: &str) -> &'static str {
+        let l = l.to_ascii_lowercase().replace('_', "-");
+        if l.starts_with("zh-hant") || l.starts_with("zh-tw") || l.starts_with("zh-hk") || l.starts_with("zh-mo") {
+            "zh-Hant"
+        } else if l.starts_with("zh") {
+            "zh-Hans"
+        } else if l.starts_with("ja") {
+            "ja"
+        } else if l.starts_with("ko") {
+            "ko"
+        } else if l.starts_with("en") {
+            "en"
+        } else {
+            ""
         }
     }
-    app.set_menu(menu)?;
-    Ok(())
+
+    /// The language macOS runs Lumen in: the first of the bundle's localizations the user prefers.
+    pub fn system() -> String {
+        unsafe {
+            let bundle: *mut AnyObject = msg_send![objc2::class!(NSBundle), mainBundle];
+            let list: *mut AnyObject = msg_send![bundle, preferredLocalizations];
+            let n: usize = if list.is_null() { 0 } else { msg_send![list, count] };
+            if n == 0 {
+                return String::new();
+            }
+            let first: *mut AnyObject = msg_send![list, objectAtIndex: 0usize];
+            let c: *const c_char = msg_send![first, UTF8String];
+            if c.is_null() { String::new() } else { CStr::from_ptr(c).to_string_lossy().into_owned() }
+        }
+    }
+
+    // macOS's own words for these items in each language.
+    // [file, edit, view, window, help, about, services, hide, hide others, quit, close window, undo, redo, cut, copy,
+    //  paste, select all, full screen, minimize, zoom]
+    fn words(lang: &str) -> [&'static str; 20] {
+        match lang {
+            "zh-Hant" => ["檔案", "編輯", "顯示方式", "視窗", "輔助說明", "關於 Lumen", "服務", "隱藏 Lumen", "隱藏其他", "結束 Lumen",
+                "關閉視窗", "還原", "重做", "剪下", "拷貝", "貼上", "全選", "進入全螢幕", "縮到最小", "縮放"],
+            "zh-Hans" => ["文件", "编辑", "显示", "窗口", "帮助", "关于 Lumen", "服务", "隐藏 Lumen", "隐藏其他", "退出 Lumen",
+                "关闭窗口", "撤销", "重做", "剪切", "拷贝", "粘贴", "全选", "进入全屏幕", "最小化", "缩放"],
+            "ja" => ["ファイル", "編集", "表示", "ウインドウ", "ヘルプ", "Lumenについて", "サービス", "Lumenを非表示", "ほかを非表示",
+                "Lumenを終了", "ウインドウを閉じる", "取り消す", "やり直す", "カット", "コピー", "ペースト", "すべてを選択",
+                "フルスクリーンにする", "しまう", "拡大／縮小"],
+            "ko" => ["파일", "편집", "보기", "윈도우", "도움말", "Lumen에 관하여", "서비스", "Lumen 가리기", "기타 가리기", "Lumen 종료",
+                "윈도우 닫기", "실행 취소", "실행 복귀", "오려두기", "복사하기", "붙여넣기", "전체 선택", "전체 화면 시작", "최소화",
+                "확대/축소"],
+            _ => ["File", "Edit", "View", "Window", "Help", "About Lumen", "Services", "Hide Lumen", "Hide Others", "Quit Lumen",
+                "Close Window", "Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Enter Full Screen", "Minimize", "Zoom"],
+        }
+    }
+
+    /// Writes the menu bar in `lang` (Lumen's language as the page names it; "" or unknown: the system's). `quit` is the
+    /// page's own wording of Quit Lumen, when it gave one. Returns the language it wrote.
+    pub fn set(app: &AppHandle, lang: &str, quit: Option<&str>) -> tauri::Result<&'static str> {
+        let lang = match key(lang) {
+            "" => key(&system()),
+            k => k,
+        };
+        let w = words(lang);
+        let s = |i: usize| Some(w[i]);
+        let about = AboutMetadata {
+            name: Some(app.package_info().name.clone()),
+            version: Some(app.package_info().version.to_string()),
+            copyright: app.config().bundle.copyright.clone(),
+            ..Default::default()
+        };
+        let quit = quit.filter(|q| !q.is_empty()).unwrap_or(w[9]);
+        let menu = Menu::with_items(app, &[
+            &Submenu::with_items(app, "Lumen", true, &[
+                &PredefinedMenuItem::about(app, s(5), Some(about))?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::services(app, s(6))?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::hide(app, s(7))?,
+                &PredefinedMenuItem::hide_others(app, s(8))?,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "quit", quit, true, Some("CmdOrCtrl+Q"))?,
+            ])?,
+            &Submenu::with_items(app, w[0], true, &[&PredefinedMenuItem::close_window(app, s(10))?])?,
+            &Submenu::with_items(app, w[1], true, &[
+                &PredefinedMenuItem::undo(app, s(11))?,
+                &PredefinedMenuItem::redo(app, s(12))?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::cut(app, s(13))?,
+                &PredefinedMenuItem::copy(app, s(14))?,
+                &PredefinedMenuItem::paste(app, s(15))?,
+                &PredefinedMenuItem::select_all(app, s(16))?,
+            ])?,
+            &Submenu::with_items(app, w[2], true, &[&PredefinedMenuItem::fullscreen(app, s(17))?])?,
+            &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, w[3], true, &[
+                &PredefinedMenuItem::minimize(app, s(18))?,
+                &PredefinedMenuItem::maximize(app, s(19))?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::close_window(app, s(10))?,
+            ])?,
+            &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, w[4], true, &[])?,
+        ])?;
+        app.set_menu(menu)?;
+        Ok(lang)
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-fn own_quit_item(_: &tauri::App) -> tauri::Result<()> {
-    Ok(())
-}
 
 /// A link to another site, in the default browser (only web and mail links; never a file or a program).
 fn open_in_browser(url: &Url) {
@@ -453,7 +554,15 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
             read_for_test(app.handle().clone(), list, server::app_dir(&app.path().data_dir()?));
             return Ok(());
         }
-        own_quit_item(app)?;
+        #[cfg(target_os = "macos")]
+        {
+            // the language macOS runs Lumen in (Info.plist CFBundleLocalizations): its menus and the web view's right-click menu
+            let sys = mac_menu::system();
+            if let Ok(d) = app.path().data_dir() {
+                server::log(&server::app_dir(&d), &format!("shell: system language: {sys}"));
+            }
+            mac_menu::set(app.handle(), "", None)?;
+        }
         #[cfg(target_os = "macos")]
         mac_quit::install(app.handle());
         let line = Arc::new(Mutex::new(Line::default()));

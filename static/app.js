@@ -1728,7 +1728,7 @@ window.lumenSaved = function (name, ok) {
 // menu on Windows). On Windows the page gives the keys a Mac's menu gives: Ctrl+Q quits as ⌘Q does (asking first, as
 // above), and Ctrl+W with no tab open puts Lumen away as the close button does (minimized to its taskbar button).
 const SHELL = window.__TAURI_INTERNALS__;
-if (SHELL) SHELL.invoke("set_labels", { quit: T("結束 Lumen") }).catch(() => {});
+if (SHELL) SHELL.invoke("set_labels", { quit: T("結束 Lumen"), lang: LANG }).catch(() => {});
 document.addEventListener("keydown", e => {
   if (!SHELL || KEY_MAC || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
   const k = e.key.toLowerCase();

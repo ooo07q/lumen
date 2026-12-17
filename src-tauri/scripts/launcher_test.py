@@ -364,6 +364,20 @@ def main():
     kids = descendants(p.pid)
     if not kids:
         fail("no server process under the app")
+    # a Mac: the app names Lumen's languages (src-tauri/Info.plist), or macOS runs it as English-only and the web view's
+    # right-click menu is English on a Mac set to another language; desktop.log says which one macOS picked
+    plist = os.path.join(APP, "Contents", "Info.plist") if not WINDOWS else ""
+    if plist and os.path.exists(plist):
+        import plistlib
+        with open(plist, "rb") as f:
+            langs = plistlib.load(f).get("CFBundleLocalizations") or []
+        if sorted(langs) != ["en", "ja", "ko", "zh-Hans", "zh-Hant"]:
+            fail("Info.plist does not list Lumen's five languages (CFBundleLocalizations): %r" % (langs,))
+        with open(os.path.join(data, "desktop.log"), encoding="utf-8", errors="replace") as f:
+            said = [l.split(": ", 2)[-1].strip() for l in f if "shell: system language:" in l]
+        if not said or said[-1] not in langs:
+            fail("desktop.log does not say which of its languages macOS runs Lumen in: %r" % (said,))
+        print("ok     Lumen's five languages are in Info.plist; macOS runs it in %s" % said[-1])
     close_window(p)
     wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
     left = still_running(kids, 10)
