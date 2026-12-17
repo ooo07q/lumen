@@ -92,6 +92,9 @@ jobs:
         run: cargo tauri build
       - name: Launcher test (empty vault, fresh app data; quits with SIGTERM, as ⌘Q does)
         run: python3 src-tauri/scripts/launcher_test.py src-tauri/target/release/bundle/macos/Lumen.app
+      - name: The web view's right-click menu is in the system's language (Traditional Chinese, Japanese, English)
+        if: ${{ !cancelled() }}
+        run: python3 src-tauri/scripts/menu_lang_test.py src-tauri/target/release/bundle/macos/Lumen.app
       - name: YouTube transcripts in the hidden window (ticket #13; YouTube often refuses cloud machines, see the log)
         if: ${{ !cancelled() }}
         continue-on-error: true                # exit 2 = YouTube refused this machine: proves nothing either way
@@ -133,6 +136,12 @@ jobs:
         run: |
           $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
           python src-tauri/scripts/launcher_test.py $setup
+      - name: The title bar draws no 「Lumen」, in light and in dark mode (its pixels, checked against a plain window titled Lumen)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+          python src-tauri/scripts/titlebar_test.py $setup --shots scan-app-out
       - name: YouTube transcripts in a hidden WebView2 window (ticket #13; only "PASS" shows it works on Windows)
         if: ${{ !cancelled() }}
         continue-on-error: true                # exit 2 = YouTube refused this machine: still untested on Windows

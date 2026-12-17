@@ -378,6 +378,17 @@ def main():
         if not said or said[-1] not in langs:
             fail("desktop.log does not say which of its languages macOS runs Lumen in: %r" % (said,))
         print("ok     Lumen's five languages are in Info.plist; macOS runs it in %s" % said[-1])
+    # the title bar writes no 「Lumen」 (main.rs: hidden_title on a Mac, hide_caption on Windows); the window keeps its
+    # name. Only a real Lumen says so (launcher_selftest.py's fake apps have no Info.plist and no shell)
+    if WINDOWS or (plist and os.path.exists(plist)):
+        log = os.path.join(data, "desktop.log")
+        bar = []
+        if os.path.exists(log):
+            with open(log, encoding="utf-8", errors="replace") as f:
+                bar = [l.strip() for l in f if "shell: title bar" in l]
+        if not bar or not bar[-1].endswith("title bar without its caption"):
+            fail("the title bar still writes the window's name: %r" % (bar,))
+        print("ok     the title bar writes no name")
     close_window(p)
     wait(lambda: p.poll() is not None, 20, "the app to quit after the window closed")
     left = still_running(kids, 10)

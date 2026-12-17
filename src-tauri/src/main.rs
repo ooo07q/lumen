@@ -572,7 +572,7 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
         let a = app.handle().clone();
         let saving: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default(); // download link -> where it goes
         let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-            .title("Lumen")
+            .title("Lumen") // the window's name (Dock, Window menu, taskbar, Alt+Tab); not written in its title bar (below)
             .inner_size(1280.0, 820.0)
             .min_inner_size(640.0, 480.0)
             .disable_drag_drop_handler() // files dropped from Finder / File Explorer reach the page, as in a browser
@@ -628,9 +628,18 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
                 "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={p} --remote-allow-origins=*")),
             _ => builder,
         };
+        // The title bar shows no 「Lumen」 (the user, 2026-12-18): the page's own toolbar already says it. On a Mac the
+        // title is hidden; on Windows the title bar leaves its caption out and keeps the icon (hide_caption).
+        #[cfg(target_os = "macos")]
+        let builder = builder.hidden_title(true);
         let win = builder.build()?;
         let res = app.path().resource_dir()?.join("server");
         let data = server::app_dir(&app.path().data_dir()?);
+        #[cfg(windows)]
+        let bar = hide_caption(&win);
+        #[cfg(not(windows))]
+        let bar: Result<(), String> = Ok(());
+        server::log(&data, &format!("shell: title bar {}", title_state(&win, bar))); // (launcher_test.py reads it)
         #[cfg(target_os = "macos")]
         mac_fps::uncap(&win, &data);
         let srv = srv.clone();
@@ -728,6 +737,13 @@ fn main() {
                     }
                 }
                 WindowEvent::Destroyed => w.app_handle().exit(0),
+                // switching between light and dark redraws the title bar's theme, which can bring the caption back
+                #[cfg(windows)]
+                WindowEvent::ThemeChanged(_) => {
+                    if let Some(win) = w.app_handle().get_webview_window("main") {
+                        let _ = hide_caption(&win);
+                    }
+                }
                 _ => {}
             }
         })
@@ -751,4 +767,43 @@ fn main() {
             update::install_pending(app, note); // after the server has stopped: no child is left when the update starts
         }
     });
+}
+
+/// Windows: the title bar draws no caption (the window keeps its name for the taskbar and Alt+Tab), as a Mac's
+/// hidden title. WTNCA_NODRAWCAPTION on the window's non-client theme; a failure only leaves the caption shown.
+#[cfg(windows)]
+fn hide_caption(win: &WebviewWindow) -> Result<(), String> {
+    use windows::Win32::UI::Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION};
+    let hwnd = win.hwnd().map_err(|e| format!("{e}"))?;
+    let o = WTA_OPTIONS { dwFlags: WTNCA_NODRAWCAPTION, dwMask: WTNCA_NODRAWCAPTION };
+    unsafe { SetWindowThemeAttribute(hwnd, WTA_NONCLIENT, &o as *const _ as *const _, std::mem::size_of::<WTA_OPTIONS>() as u32) }
+        .map_err(|e| format!("{e}"))
+}
+
+/// What the title bar does with the window's name, for desktop.log: "without its caption", or why it keeps it. On
+/// Windows that is hide_caption's result (`set`); on a Mac the window's own titleVisibility.
+fn title_state(win: &WebviewWindow, set: Result<(), String>) -> String {
+    #[cfg(windows)]
+    let r = {
+        let _ = win;
+        set
+    };
+    #[cfg(target_os = "macos")]
+    let r = set.and_then(|_| match win.ns_window() {
+        // NSWindowTitleHidden is 1 (set by hidden_title above)
+        Ok(w) => match unsafe { objc2::msg_send![w as *mut objc2::runtime::AnyObject, titleVisibility] } {
+            1isize => Ok(()),
+            v => Err(format!("titleVisibility {v}")),
+        },
+        Err(e) => Err(format!("{e}")),
+    });
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let r: Result<(), String> = {
+        let _ = (win, set);
+        Err("not hidden on this system".into())
+    };
+    match r {
+        Ok(()) => "without its caption".into(),
+        Err(e) => format!("keeps its caption ({e})"),
+    }
 }

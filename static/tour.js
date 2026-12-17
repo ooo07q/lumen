@@ -9,7 +9,8 @@
   const $ = s => document.querySelector(s), SEEN = "lumen.tour", PAD = 6, GAP = 14;
   const vis = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
   const STEPS = [
-    { el: () => [[...document.querySelectorAll(".km .km-core")].find(vis)], say: () => T("知識庫的頁面會顯示在地圖上，點擊名稱就能從那個頁面看起。") },
+    // (a new folder has no pages yet: the map shows 從哪裡開始？ alone, so the sentence says where the pages come from)
+    { el: () => [[...document.querySelectorAll(".km .km-core")].find(vis)], say: () => [...document.querySelectorAll(".km .km-core")].find(vis)?.closest(".km-empty") ? T("用 AI 整理筆記之後，知識庫的頁面會顯示在地圖上。") : T("知識庫的頁面會顯示在地圖上，點擊名稱就能從那個頁面看起。") },
     { el: () => [$("#nx-logo")], say: () => T("點擊「Lumen」可以切換資料夾。") },
     { el: () => [$("#nx-home"), $("#nx-back"), $("#nx-fwd")], say: () => T("這三個按鈕是回首頁、上一頁和下一頁。") },
     { el: () => [$("#search-form")], say: () => KL("在搜尋框輸入名稱或問題來搜尋，按 {0} 會問 AI。", KEY("Mod+Enter")) },
@@ -89,10 +90,11 @@
     P.on = false; cancelAnimationFrame(P.raf);
     try { localStorage.setItem(SEEN, "1"); } catch (e) {}
     for (const x of [back, ring, card]) x.classList.remove("in");
-    setTimeout(() => { if (!P.on) back.hidden = ring.hidden = card.hidden = true; }, 160);
+    back.hidden = true;            // the page takes clicks at once; the frame and the card fade out over it
+    setTimeout(() => { if (!P.on) ring.hidden = card.hidden = true; }, 160);
     if (P.back && P.back.isConnected && P.back.focus) P.back.focus({ preventScroll: true });
   }
-  card.addEventListener("click", e => { const b = e.target.closest("[data-tr]"); if (!b) return; if (b.dataset.tr === "skip") stop(); else move(1); });
+  card.addEventListener("click", e => { const b = e.target.closest("[data-tr]"); if (!b || !P.on) return;   /* (not on the card fading out) */ if (b.dataset.tr === "skip") stop(); else move(1); });
   document.addEventListener("keydown", e => {
     if (!P.on || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey) return;
     const skip = card.querySelector("[data-tr=skip]"), hit = b => { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) { pressKey(b); b.click(); } };
