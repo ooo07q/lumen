@@ -113,7 +113,12 @@ def descendants(pid):
             kids.setdefault(pp, []).append(p)
     out, todo = [], [pid]
     while todo:
-        for k in kids.get(todo.pop(), []):
+        pp = todo.pop()
+        for k in kids.get(pp, []):
+            # Windows keeps a child's parent pid after the parent ends, and the pid goes to a new process:
+            # a child that started before its "parent" belongs to the old one (seen: MSVC's VCTIP.EXE)
+            if WINDOWS and started(pp) is not None and started(k) is not None and started(k) < started(pp):
+                continue
             out.append(k)
             todo.append(k)
     for k in out:
