@@ -17,7 +17,14 @@ for them (the `update-test` feature, which release builds never have). Then it c
   5. when the page asks the user first (answered for it: LUMEN_UPDATE_PAGE) and the user confirms, the same happens;
   6. when the user cancels and goes on, nothing is installed, now or later, and the update is offered again at the
      next start;
-  4. when the new Lumen quits, no server or child process is left and the port is free.
+  4. when the new Lumen quits, no server or child process is left and the port is free;
+  2 and 5 also check that the old Lumen has ended within 5 s of the install and that exactly one Lumen runs afterwards
+     (before 0.4.3 the old one could stay beside the new one: two Lumens in the Dock); 5 runs in front, as a person's
+     Lumen does (LUMEN_UPDATE_FRONT: no -g), the others in the background;
+  7. 「下次打開時更新」 (LUMEN_UPDATE_ANSWER=next): nothing changes while Lumen runs; quitting installs the new version
+     without opening it, and the next open is the new version;
+  8. an older Lumen left running beside a new one (its server already stopped, as 0.4.2's update could leave it) is
+     ended by the new one, and not the other way round: the newer one is the one left.
 The first run downloads Python into a fresh app data folder, so it needs the network. It leaves the release build of
 src-tauri/target as the last build here (the next `cargo tauri build` replaces it).
 """
@@ -232,12 +239,14 @@ def main():
     if version_of(app) != old_v:
         fail("the installed app is not %s" % old_v)
 
-    def open_app(answer, page=None):
-        """Opens the installed Lumen through LaunchServices, in the background (-g), with no window state to restore, and
-        with this test's own app data folder and vault: nothing of the person's is read or written."""
+    def open_app(answer, page=None, front=False):
+        """Opens the installed Lumen through LaunchServices, in the background (-g; front: in front, as a person opens it),
+        with no window state to restore, and with this test's own app data folder and vault: nothing of the person's is
+        read or written."""
         before = set(lumen_pids(app))
-        subprocess.run(["open", "-n", "-g", app, "--env", "LUMEN_APP_DIR=" + data, "--env", "LUMEN_UPDATE_ANSWER=" + answer]
-                       + (["--env", "LUMEN_UPDATE_PAGE=" + page] if page else []) + ["--args", "-ApplePersistenceIgnoreState", "YES"], check=True)
+        subprocess.run(["open", "-n"] + ([] if front else ["-g"]) + [app, "--env", "LUMEN_APP_DIR=" + data, "--env", "LUMEN_UPDATE_ANSWER=" + answer]
+                       + (["--env", "LUMEN_UPDATE_PAGE=" + page] if page else []) + (["--env", "LUMEN_UPDATE_FRONT=1"] if front else [])
+                       + ["--args", "-ApplePersistenceIgnoreState", "YES"], check=True)
         pid = wait(lambda: [q for q in lumen_pids(app) if q not in before], 30, "the app to start", data)[0]
         port = wait(lambda: int(open(os.path.join(data, "port")).read().strip()) if os.path.exists(os.path.join(data, "port")) else None,
                     900, "the saved port", data)
@@ -286,11 +295,11 @@ def main():
             app = os.path.join(d, "Lumen.app")
             shutil.copytree(os.path.join(olddir, "Lumen.app"), app, symlinks=True)
 
-        def updates(label, page):
+        def updates(label, page, front=False):
             """The update goes through: `page` is what the page answers to the quit question (None: nothing to ask)."""
             fresh_install()
             mark = len(log_of(data))
-            old_pid, port = open_app("yes", page)
+            old_pid, port = open_app("yes", page, front)
             kids = below(old_pid)
             if not kids:
                 fail("no server process under the old Lumen", data)
@@ -301,7 +310,7 @@ def main():
             if requirement(app) != ra:
                 fail("the updated app's requirement changed: %s" % requirement(app))
             print("ok     the signature of the updated app is valid and its requirement is the same")
-            wait(lambda: not alive(old_pid), 30, "the old Lumen to end", data)
+            wait(lambda: not alive(old_pid), 5, "the old Lumen to end (within 5 s of the install)", data)
             left = [k for k in kids if alive(k)]
             if left:
                 fail("the old Lumen left processes behind: %s" % left, data)
@@ -313,6 +322,10 @@ def main():
                  600, "the new server", data)
             print("ok     Lumen opened again as %s (desktop.log: up to date), its server answers on port %d" % (new_v, port2))
             pid = newp[0]
+            time.sleep(3)
+            if lumen_pids(app) != [pid]:
+                fail("not exactly one Lumen after the update: %s" % lumen_pids(app), data)
+            print("ok     exactly one Lumen runs after the update" + (" (in front)" if front else ""))
             kids2 = below(pid)
             os.kill(pid, signal.SIGTERM)
             wait(lambda: not alive(pid), 30, "the new Lumen to quit", data)
@@ -325,8 +338,39 @@ def main():
         # 2. "update", the page has nothing to ask
         publish(sig_new)
         updates("2", None)
-        # 5. "update", the page asks first and the user confirms: the same, installed and opened again
-        updates("5", "ask-confirm")
+        # 5. "update", the page asks first and the user confirms: the same, installed and opened again; in front
+        updates("5", "ask-confirm", front=True)
+
+        # 7. 「下次打開時更新」: installed when Lumen quits, not opened again; the next open is the new version
+        fresh_install()
+        mark = len(log_of(data))
+        pid, port = open_app("next")
+        wait(lambda: "update: downloaded; installs when Lumen quits" in log_of(data)[mark:], 60, "the update to wait for a quit", data)
+        time.sleep(3)
+        if version_of(app) != old_v or not alive(pid):
+            fail("下次打開時更新 changed something while Lumen ran", data)
+        quit_app(pid, port)
+        wait(lambda: "update: installed %s; it opens the next time" % new_v in log_of(data)[mark:], 60, "the install at quitting", data)
+        wait(lambda: version_of(app) == new_v, 30, "Lumen.app to be the new version", data)
+        time.sleep(5)
+        if lumen_pids(app):
+            fail("下次打開時更新 opened Lumen again: %s" % lumen_pids(app), data)
+        pid, port = open_app("no")
+        wait(lambda: "update: Lumen is up to date" in log_of(data)[mark:], 90, "the new Lumen to say 'up to date'", data)
+        print("ok  7. 下次打開時更新: installed when Lumen quit, not opened again; the next open is %s" % new_v)
+
+        # 8. an older Lumen still running beside a new one (its server stopped, as 0.4.2's update could leave it)
+        for k in below(pid):
+            os.kill(k, signal.SIGTERM)
+        wait(lambda: not listening(port), 10, "the first Lumen's server to stop", data)
+        pid2, port2 = open_app("no")
+        wait(lambda: not alive(pid), 30, "the new Lumen to end the older one", data)
+        if "shell: ended an older Lumen (%d)" % pid not in log_of(data):
+            fail("the older Lumen ended, but not by the new one (desktop.log)", data)
+        if lumen_pids(app) != [pid2]:
+            fail("not exactly one Lumen after ending the older one: %s" % lumen_pids(app), data)
+        print("ok  8. an older Lumen left running is ended by the new one: one Lumen runs")
+        quit_app(pid2, port2)
 
         # 6. "update", the page asks first and the user cancels and goes on: nothing is installed later
         fresh_install()

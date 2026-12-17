@@ -367,6 +367,8 @@ for (const [z, e, j, k] of [
 ["Jev 依語意搜尋和判斷，用量透過 API 另外計費，費用付給 TypeSafe。強烈建議同時連接 AI 和 Jev，發揮 Lumen 的全部功能。沒有 Jev 也能照常使用 Lumen，但搜尋、地圖、旁註等功能只會比對關鍵字，效果會明顯變差。", "Jev searches and judges by meaning; its usage is billed separately through the API and paid to TypeSafe. We strongly recommend connecting both an AI and Jev to get everything Lumen can do. Lumen works without Jev, but search, the map, the margin and more only match keywords and work noticeably worse.", "Jev は意味で検索・判断し、利用料は API で別に課金され、TypeSafe に支払われます。Lumen のすべての機能を使うには、AI と Jev の両方の接続を強くおすすめします。Jev がなくても Lumen は使えますが、検索・マップ・傍注などはキーワードの照合だけになり、精度がはっきり下がります。", "Jev는 의미로 검색하고 판단하며, 사용량은 API로 따로 과금되어 TypeSafe에 지불됩니다. Lumen의 모든 기능을 쓰려면 AI와 Jev를 함께 연결하는 것을 강력히 권장합니다. Jev 없이도 Lumen을 쓸 수 있지만, 검색·지도·옆 메모 등은 키워드만 비교해 효과가 눈에 띄게 떨어집니다."],
 ["在 TypeSafe 網站建立金鑰，再按「連接 Jev」貼上。", "Create a key on the TypeSafe site, then press “Connect Jev” and paste it.", "TypeSafe のサイトでキーを作成し、「Jevにつなぐ」を押して貼り付けます。", "TypeSafe 사이트에서 키를 만든 뒤 ‘Jev 연결’을 눌러 붙여 넣으세요."],
 ["建立金鑰", "Create a key", "キーを作成", "키 만들기"],
+["更新完成", "Update finished", "更新が完了しました", "업데이트 완료"],
+["舊的 Lumen 視窗會關閉。", "The old Lumen window will close.", "古い Lumen のウィンドウは閉じます。", "이전 Lumen 창이 닫힙니다."],
 ["訂閱 Claude", "Subscribe to Claude", "Claude に登録", "Claude 구독"],
 ["訂閱 ChatGPT", "Subscribe to ChatGPT", "ChatGPT に登録", "ChatGPT 구독"],
 ["儲值", "Add credits", "クレジットを追加", "크레딧 충전"],

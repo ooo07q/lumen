@@ -21,6 +21,7 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, Webvie
 
 /// The page opens this (static/app.js, QUIT.go) when the user still wants to quit after it asked.
 const QUIT_PATH: &str = "/__lumen/quit";
+const OLDER_PATH: &str = "/__lumen/older-ok"; // the page's 好 under 「舊的 Lumen 視窗會關閉。」 (update::older_ones)
 
 /// The loading page's line: what to show is kept until the page has loaded, then passed to its say().
 #[derive(Default)]
@@ -583,6 +584,11 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
                     quit(&a);
                     return false;
                 }
+                if ours && u.path() == OLDER_PATH {
+                    #[cfg(target_os = "macos")]
+                    std::thread::spawn(|| update::end_older(&update::older_ones(), note));
+                    return false;
+                }
                 true
             })
             .on_new_window(move |u, _| {
@@ -662,6 +668,8 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
                         *origin.lock().unwrap() = Some(o);
                         SERVING.store(true, Ordering::SeqCst);
                         let _ = win.navigate(u);
+                        #[cfg(target_os = "macos")]
+                        older_lumen(&win);
                         update::start(win.app_handle().clone(), note, |a| {
                             update::own_ask();
                             ask_page(a, |a| { update::confirmed(); quit(a) }, |a| {
@@ -685,6 +693,39 @@ fn start_app(app: &mut tauri::App, srv: Arc<server::Server>) -> Result<(), Box<d
             }
         });
     Ok(())
+}
+
+/// Mac: a Lumen updated from 0.4.2 or before may still have the old one running beside it (update.rs relaunch). Once the
+/// page is up, it says 「舊的 Lumen 視窗會關閉。」 with 好 (app.js lumenOlderClosing), and 好 ends the old one (OLDER_PATH).
+/// An update test has no one to press 好: it is ended at once.
+#[cfg(target_os = "macos")]
+fn older_lumen(win: &WebviewWindow) {
+    let win = win.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3)); // an old one that is only slow to end has ended by now
+        let old = update::older_ones();
+        if old.is_empty() {
+            return;
+        }
+        note(&format!("shell: an older Lumen still runs ({})", old.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")));
+        #[cfg(feature = "update-test")]
+        if std::env::var("LUMEN_UPDATE_ANSWER").is_ok() {
+            return update::end_older(&old, note);
+        }
+        show_main(win.app_handle());
+        for _ in 0..20 {   // the page may still be loading
+            let (tx, rx) = std::sync::mpsc::channel();
+            let js = "typeof lumenOlderClosing === 'function' ? (lumenOlderClosing(), 'shown') : 'later'";
+            if win.eval_with_callback(js, move |r| { let _ = tx.send(r); }).is_err() {
+                return;
+            }
+            if rx.recv_timeout(std::time::Duration::from_secs(2)).map(|r| r.contains("shown")).unwrap_or(false) {
+                return note("shell: says the older Lumen closes");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        update::end_older(&old, note); // no page to ask: it is ended all the same
+    });
 }
 
 fn main() {
