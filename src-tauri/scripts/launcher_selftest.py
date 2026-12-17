@@ -95,9 +95,33 @@ def run(app):
     return r
 
 
+def tree_cases():
+    """launcher_test's tree(), on made-up process lists (it runs at import, so only that function is taken)."""
+    import ast
+    src = open(LAUNCHER, encoding="utf-8").read()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "tree")
+    env = {}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), LAUNCHER, "exec"), env)
+    tree = env["tree"]
+    # main's CI, 2026-12-17: launcher 7756 -> server 9040; VCTIP 4492 was left by the build, its parent (link.exe)
+    # ended and the server got that pid. A real child 6000 started after the server.
+    born = {7756: 500, 9040: 510, 4492: 100, 6000: 520}.get
+    kids = {7756: [9040], 9040: [4492, 6000]}
+    cases = (("an older process under a reused parent pid is skipped", tree(kids, 7756, born), [9040, 6000]),
+             ("no start times (macOS): every child counts", tree(kids, 7756, lambda p: None), [9040, 4492, 6000]),
+             ("a start time missing on one side: the child counts", tree(kids, 7756, {7756: 500, 9040: 510, 6000: 520}.get), [9040, 4492, 6000]),
+             ("pids pointing at each other end", tree({1: [2], 2: [1, 3]}, 1, lambda p: None), [2, 3]))
+    bad = 0
+    for name, got, want in cases:
+        ok = sorted(got) == sorted(want)
+        bad += not ok
+        print("%s tree: %s%s" % ("ok  " if ok else "BAD ", name, "" if ok else " (got %s, want %s)" % (got, want)))
+    return bad
+
+
 def main():
     root = tempfile.mkdtemp(prefix="lumen-selftest-")
-    bad = 0
+    bad = tree_cases()
     for mode, want, why in (("good", 0, "PASS"),
                             ("no-server", 1, "FAIL: timed out waiting for the server on port"),
                             ("stays", 1, "FAIL: still running 10 s after the app quit: ")):

@@ -111,18 +111,27 @@ def descendants(pid):
         if r.strip():
             p, pp = map(int, r.split())
             kids.setdefault(pp, []).append(p)
-    out, todo = [], [pid]
-    while todo:
-        pp = todo.pop()
-        for k in kids.get(pp, []):
-            # Windows keeps a child's parent pid after the parent ends, and the pid goes to a new process:
-            # a child that started before its "parent" belongs to the old one (seen: MSVC's VCTIP.EXE)
-            if WINDOWS and started(pp) is not None and started(k) is not None and started(k) < started(pp):
-                continue
-            out.append(k)
-            todo.append(k)
+    out = tree(kids, pid, started)
     for k in out:
         BORN[k] = started(k)
+    return out
+
+
+def tree(kids, root, born):
+    """Every pid below root. kids: parent pid -> child pids; born(pid): when it started, or None.
+    Windows keeps a child's parent pid after the parent ends, and that pid goes to a new process: a child
+    that started before its "parent" belongs to the old one (seen: MSVC's VCTIP.EXE under Lumen's server)."""
+    out, seen, todo = [], {root}, [root]
+    while todo:
+        pp = todo.pop()
+        bp = born(pp)
+        for k in kids.get(pp, []):
+            bk = born(k)
+            if k in seen or (bp is not None and bk is not None and bk < bp):
+                continue
+            seen.add(k)
+            out.append(k)
+            todo.append(k)
     return out
 
 
