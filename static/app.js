@@ -3814,6 +3814,7 @@ $("#set-btn").onclick = e => {
     .concat([null, { label: (chosenLang() ? T("　 ") : "✓ ") + T("跟隨系統"), fn: () => chosenLang() && setLang("") }]));
   const items = [{ label: GENERAL, fn: () => showViewSettings() }, { label: T("語言") + T("：") + LANGS[LANG], fn: () => setTimeout(lang, 0) }, null];
   items.push({ label: T("連接 AI…"), fn: () => showConnect() });
+  if (window.NX && NX.tour) items.push(null, { label: T("介面導覽"), fn: () => setTimeout(() => NX.tour.start(), 160) });   // tour.js: the first-run tour, again (once the menu has gone)
   at(items);
 };
 // The AI box's one options button: model and thinking, with what gets sent in its tooltip

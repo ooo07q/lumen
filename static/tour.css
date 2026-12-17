@@ -1,0 +1,23 @@
+/* 介面導覽 (tour.js): the frame that goes from one control to the next the first time Lumen opens, and its card.
+   Every colour is a theme token: the frame is the theme's own colour as a line (--go-line, as the light of 指給你看 in
+   guide.css), the page behind it fades toward the theme's own page colour, the card is a framed surface (surface.css)
+   and 下一步 is the theme's button. So each theme, light and dark, has its own tour. */
+.tr-back { position: fixed; inset: 0; z-index: 2147483100; }   /* the page is not pressed while the tour shows */
+.tr-ring { position: fixed; left: 0; top: 0; z-index: 2147483101; pointer-events: none; box-sizing: border-box; border-radius: 12px;
+  /* it glides to the next control; its size follows that control (one box with nothing inside it, so nothing else is laid out again) */
+  transition: transform 240ms var(--ease-in-out), width 240ms var(--ease-in-out), height 240ms var(--ease-in-out), border-radius 240ms var(--ease-in-out); }
+.tr-ring > i { position: absolute; inset: 0; border-radius: inherit; opacity: 0; transform: scale(.97);
+  box-shadow: 0 0 0 2px var(--go-line), 0 0 0 6px color-mix(in srgb, var(--go, var(--accent)) 22%, transparent), 0 0 0 200vmax color-mix(in srgb, var(--bg) 62%, transparent);
+  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.tr-ring.in > i { opacity: 1; transform: none; }
+.tr-card { position: fixed; left: 0; top: 0; z-index: 2147483102; width: min(320px, calc(100vw - 24px)); box-sizing: border-box;
+  border: 0; background: none; box-shadow: none; transition: transform 240ms var(--ease-in-out); }
+.tr-in { --sf-in: 12px; padding: 14px var(--sf-in) var(--sf-in) 16px; border: 1px solid var(--sf-line); border-radius: var(--sf-r); background-color: var(--panel); box-shadow: var(--sf-shadow);
+  opacity: 0; transform: scale(.97); transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.tr-card.in > .tr-in { opacity: 1; transform: none; }
+:is(.tr-ring, .tr-card).now { transition: none; }
+.tr-say { margin: 0 0 12px; font: 14px/1.6 var(--font); color: var(--text); text-wrap: pretty; }
+.tr-acts { display: flex; align-items: center; gap: 10px; }
+.tr-acts .ghost { margin-left: -8px; padding: 4px 8px; font-size: 13px; }
+.tr-n { margin-left: auto; font: 12px/1 var(--font); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tr-acts .primary { padding: 5px 16px; font-size: 13px; }

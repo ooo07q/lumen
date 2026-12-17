@@ -767,5 +767,17 @@ const LUMEN_EN = {
 "<span class=\"ag-k changed\">更改</span>": "<span class=\"ag-k changed\">Changed</span>",
 "<span class=\"ag-k deleted\">刪除</span>": "<span class=\"ag-k deleted\">Deleted</span>",
 "判斷重點 %s": "Find the key points of %s",
-"先打開一篇筆記，再分割畫面。": "Open a note first, then split."
+"先打開一篇筆記，再分割畫面。": "Open a note first, then split.",
+"知識庫的頁面會顯示在地圖上，點擊名稱就能從那個頁面看起。": "The pages of your knowledge base appear on the map. Click a name to start from that page.",
+"點擊「Lumen」可以切換資料夾。": "Click “Lumen” to switch folders.",
+"這三個按鈕是回首頁、上一頁和下一頁。": "These three buttons are Home, Back and Forward.",
+"在搜尋框輸入名稱或問題來搜尋，按 {0} 會問 AI。": "Type a name or a question in the search box to search. Press {0} to ask the AI.",
+"分割畫面讓分頁和地圖同時顯示。": "Split view shows a tab and the map at the same time.",
+"筆記、日記、附件和知識庫都在「資料夾」，網頁和檔案也從這裡加入。": "Notes, journal, files and the knowledge base are all in “Folders”. Add web pages and files from here too.",
+"主題顏色、語言和連接 AI 都在「設定」，介面導覽也能從這裡再看一次。": "Theme colors, language and connecting an AI are in “Settings”. You can replay this tour from here.",
+"點擊「+」可以再打開一篇筆記。": "Click “+” to open another note.",
+"點擊這個按鈕和 AI 對話。": "Click this button to talk with the AI.",
+"介面導覽": "Tour",
+"跳過": "Skip",
+"下一步": "Next"
 };
