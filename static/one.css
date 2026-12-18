@@ -72,8 +72,11 @@ body:is(.nx, .nx-split) .center:has(> #view:is(.as-on, .as-none)):not(#home-pane
 body.nx:not(.proto-home) #view:has(> .lumen-def) { flex: 1 0 auto; } body.nx .center:has(> #view > .lumen-def) #nx-foot, body.nx .center:has(.lumen-def) #nx-foot { display: none; }
 /* one screen (2026-12-02, chosen 「浮動」 of three): no place tabs; the name, the search and the tools float over the map in one capsule */
 body.nx .top { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(820px, calc(100vw - 32px)); display: flex; align-items: center; gap: 8px; min-height: 0; padding: 5px 6px 5px 16px;
-  border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--panel) 86%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
-  box-shadow: 0 6px 24px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.08); }
+  border: 1px solid var(--line); border-radius: 999px; background: transparent; box-shadow: 0 6px 24px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.08); }
+/* the capsule's glass is a layer behind its contents, not the capsule's own backdrop-filter (2026-12-19, #59): a backdrop-filter makes
+   its element the backdrop root of everything inside, so the search list (#quick) inside it blurred only the capsule and showed the
+   page behind it sharp. On a ::before the list's backdrop is the page again. */
+body.nx .top::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none; background: color-mix(in srgb, var(--panel) 86%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); }
 body.nx .nx-l { flex: none; }
 body.nx .top .nx-l .top-name { margin: 0 4px 0 0; font-size: 17px; }
 body.nx .top #search-form { flex: 1; min-width: 0; }
@@ -81,4 +84,4 @@ body.nx .top #search { border-color: transparent; background: transparent; }
 body.nx .nx-r { padding-left: 8px; border-left: 1px solid var(--line); }   /* the capsule's divider keeps the full line: faint, it vanished in dark themes (the user, 2026-12-12) */
 body.nx #nx-folders { border-radius: 999px; }
 body.nx .cols { padding-top: 62px; }   /* everything starts under the capsule */
-@media (prefers-reduced-transparency: reduce) { body.nx .top { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { body.nx .top::before { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; } }
