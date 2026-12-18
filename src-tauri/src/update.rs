@@ -64,6 +64,14 @@ fn agreed(app: &AppHandle) -> Answer {
     let (q, now, next, later) = words(&page_language(app));
     let r = app.dialog().message(q).title("Lumen").kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::YesNoCancelCustom(now.into(), next.into(), later.into())).blocking_show_with_result();
+    answer_of(r, now, next)
+}
+
+/// What the dialog's result means. The three buttons come back as `Custom(button text)` (Windows' TaskDialog, a Mac's
+/// NSAlert: rfd turns the button's id back into its text); the plain Yes and No are mapped the same way, in case a
+/// system gives those instead (tauri-plugin-dialog does so on Linux). Anything else, the close button and Esc included
+/// (rfd: Cancel), is 以後再說: nothing happens, and the next start asks again.
+fn answer_of(r: MessageDialogResult, now: &str, next: &str) -> Answer {
     match r {
         MessageDialogResult::Yes => Answer::Now,
         MessageDialogResult::No => Answer::NextOpen,
@@ -180,6 +188,7 @@ pub fn install_pending(app: &AppHandle, note: fn(&str)) {
     if !CONFIRMED.load(Ordering::SeqCst) {
         return note("update: Lumen quit without the user's yes; not installed");
     }
+    note(&format!("update: installing {}", update.version)); // (Windows: the installer takes over from here, nothing more is written)
     match update.install(&bytes) {
         Ok(()) if AT_NEXT_OPEN.load(Ordering::SeqCst) => {
             note(&format!("update: installed {}; it opens the next time", update.version));
@@ -283,4 +292,48 @@ pub fn end_older(pids: &[i32], note: fn(&str)) {
 #[cfg(not(target_os = "macos"))]
 fn relaunch(app: &AppHandle) {
     tauri::process::restart(&app.env());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LANGS: [&str; 6] = ["zh-Hant", "zh-Hans", "ja", "ko", "en", ""];
+
+    /// The result a system gives for each of the three buttons, as rfd builds it from the button the TaskDialog
+    /// returned (win_cid/message_dialog.rs: ID_CUSTOM_YES 1004 -> the first text, ID_CUSTOM_NO 1008 -> the second,
+    /// ID_CUSTOM_CANCEL 1001 -> the third; the close button and Esc give IDCANCEL, which tauri-plugin-dialog maps to
+    /// the third text too).
+    #[test]
+    fn each_button_means_its_own_answer() {
+        for lang in LANGS {
+            let (_, now, next, later) = words(lang);
+            let custom = |t: &str| MessageDialogResult::Custom(t.to_string());
+            assert!(answer_of(custom(now), now, next) == Answer::Now, "{lang}: the first button");
+            assert!(answer_of(custom(next), now, next) == Answer::NextOpen, "{lang}: the second button");
+            assert!(answer_of(custom(later), now, next) == Answer::Later, "{lang}: the third button");
+        }
+    }
+
+    /// The buttons are told apart by their text, so no two may read the same, in any language.
+    #[test]
+    fn the_three_buttons_read_differently() {
+        for lang in LANGS {
+            let (q, now, next, later) = words(lang);
+            assert!(!q.is_empty() && !now.is_empty() && !next.is_empty() && !later.is_empty(), "{lang}: empty text");
+            assert!(now != next && now != later && next != later, "{lang}: two buttons read the same");
+        }
+    }
+
+    /// Closing the dialog, Esc, a failed dialog, or any text that is none of the buttons: nothing is installed.
+    #[test]
+    fn anything_else_is_later() {
+        let (_, now, next, _) = words("en");
+        for r in [MessageDialogResult::Cancel, MessageDialogResult::Ok, MessageDialogResult::Custom("".into()),
+                  MessageDialogResult::Custom("Update".into())] {
+            assert!(answer_of(r, now, next) == Answer::Later);
+        }
+        assert!(answer_of(MessageDialogResult::Yes, now, next) == Answer::Now);
+        assert!(answer_of(MessageDialogResult::No, now, next) == Answer::NextOpen);
+    }
 }

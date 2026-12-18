@@ -1,0 +1,55 @@
+# The Windows update, end to end: an installed older Lumen updates to the next version through the real updater, the real NSIS
+# installer and a local web server standing in for GitHub (src-tauri/scripts/update_test_windows.py). Heavy (two NSIS
+# builds, six installs), so it does not run for every pull request: only when the update, the shell's quit path, the
+# updater's config or this test change, or by hand (Actions > Windows update test > Run workflow). Run it by hand before a
+# `v*` tag: once the tag is pushed every installed Lumen is offered the update, and a Windows update that fails cannot be
+# fixed by shipping a fixed one.
+name: Windows update test
+
+on:
+  pull_request:
+    paths:
+      - src-tauri/src/update.rs
+      - src-tauri/src/main.rs
+      - src-tauri/Cargo.toml
+      - src-tauri/Cargo.lock
+      - src-tauri/tauri.conf.json
+      - src-tauri/tauri.windows.conf.json
+      - src-tauri/release.conf.json
+      - src-tauri/scripts/update_test_windows.py
+      - .github/workflows/update-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update-windows:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5          # stage.py (the build's first step) and the test
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "2.13.1" --locked
+      # Two builds (this version and the next patch version) signed with a key made by the test, an update address on
+      # 127.0.0.1, and the dialog answered from LUMEN_UPDATE_ANSWER (--features update-test); then each case installs the
+      # older one silently and checks the update from outside. About 20 to 40 minutes.
+      - name: The update, end to end (later, wrong signature, now, now after the page asked, cancelled, next time)
+        timeout-minutes: 60
+        run: python src-tauri/scripts/update_test_windows.py
+      # What the dialog's three buttons mean (a TaskDialog nobody can press here): the result each button gives, in each language.
+      - name: The update dialog's buttons mean what they say (unit tests)
+        if: ${{ !cancelled() }}
+        working-directory: src-tauri
+        run: cargo test --release --features update-test,tauri/custom-protocol
