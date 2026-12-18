@@ -367,5 +367,12 @@
   }, true);
 
   // ---------- what app.js asks of the guide's tab
-  NX.guide = { open, go, render, key: t => vkey(t.view), askMore, card, act, marks, link };
+  // the tour's example questions (tour.js) name the passage that answers them: it goes into the find cache under the words the
+  // tour types, as the server's answer, so the card and the list show that passage, with or without Jev (id: page:section:paragraph)
+  async function pin(q, id) {
+    await manual(); const p = pass(id); if (!p) return false;
+    G.find.set(q, { mode: "kw", how: true, app: 1, hits: [{ id, page: p.page.id, t: p.page.t, h: p.h, x: p.x, score: 1 }] }); G.cur = null;
+    return true;
+  }
+  NX.guide = { open, go, render, key: t => vkey(t.view), askMore, card, act, marks, link, pin };
 })();

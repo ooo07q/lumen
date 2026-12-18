@@ -18,6 +18,26 @@
   // ex: the example questions of the step, each about what the step frames (none of them is another step's); every one finds
   // the guide's passages in every language (checked with /api/guide/find?gate=1, 2026-12-18)
   const TRY = "試試看：", ASK = "在搜尋框問：";
+  // the passage that answers each example: [page id, section heading, words in the paragraph], in the Traditional Chinese manual
+  // (static/guide/manual.json), found again each time (the manual is rebuilt from the spec pages, so no position is kept here);
+  // the other languages' manuals have the same shape, and nav_tour.mjs checks all four. Not found: the box searches as usual.
+  const ANCHOR = {
+    "怎麼用搜尋框找筆記？": ["top", "最上面那一列", "膠囊變窄時縮成"], "怎麼問 AI？": ["ask", "問 AI", "輸入的字。只按 Enter 不會問"],
+    "地圖上的頁面怎麼看？": ["home", "畫面：首頁地圖", "首頁不放清單，放你常看的頁面"], "筆記怎麼變成地圖上的頁面？": ["job", "整理進知識庫、檢查知識庫、儲存進知識庫", "筆記上方那一行的"],
+    "怎麼切換資料夾？": ["top", "最上面那一列", "滑過去寫「正在使用：」"], "怎麼回上一頁？": ["top", "最上面那一列", "上一頁、下一頁，接在"],
+    "怎麼分割畫面？": ["tabs", "分割畫面", "主頁面（地圖）一邊，目前的分頁一邊"], "怎麼加入網頁？": ["folders", "資料夾面板", "貼上網址按 Enter，Lumen 讀取那個網頁"],
+    "怎麼加入檔案？": ["folders", "資料夾面板", "右上的按鈕跟著所在的地方變"], "怎麼連接 AI？": ["prefs", "連接 AI…", "要使用 AI 功能，需要連接 Claude Code 或 ChatGPT"],
+    "怎麼換主題顏色？": ["prefs", "一般", "主題：一行顯示目前的配色"], "怎麼再打開一篇筆記？": ["top", "最上面那一列", "最近打開過、現在沒開著的筆記"],
+    "怎麼和 AI 對話？": ["top", "最上面那一列", "打開對話分頁，游標直接放進輸入框"],
+  };
+  const locate = (man, a) => { const pg = man && man.pages.find(p => p.id === a[0]); if (!pg) return null;
+    for (let si = 0; si < pg.secs.length; si++) if (pg.secs[si].h === a[1]) { const xi = pg.secs[si].x.findIndex(x => x.includes(a[2])); if (xi >= 0) return a[0] + ":" + si + ":" + xi; }
+    return null; };
+  let ZH = null;
+  const zhManual = () => ZH || (ZH = fetch("/guide/manual.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null));
+  async function pin(zh, typed) {     // the passage goes in as the answer to the words about to be typed (guide.js pin)
+    try { const a = ANCHOR[zh], g = window.NX && NX.guide && NX.guide.pin; if (!a || !g) return; const id = locate(await zhManual(), a); if (id) await g(typed, id); } catch (e) {}
+  }
   const STEPS = [
     { el: () => [$("#search-form")], say: () => T("在搜尋框輸入名稱或問題來搜尋，也能查 Lumen 的使用說明。"), lead: TRY, ex: ["怎麼用搜尋框找筆記？", "怎麼問 AI？"] },
     // (a new folder has no pages yet: the map shows 從哪裡開始？ alone, so the sentence says where the pages come from)
@@ -76,7 +96,7 @@
     const st = P.steps[P.i], last = P.i === P.steps.length - 1;
     say.textContent = st.say(); count.textContent = (P.i + 1) + " / " + P.steps.length; next.textContent = last ? T("完成") : T("下一步");
     tryBox.hidden = !st.ex || !st.ex.length;
-    if (!tryBox.hidden) { lead.textContent = T(st.lead); exs.innerHTML = st.ex.map(x => '<button type="button" data-tx="' + esc(T(x)) + '">' + esc(T(x)) + "</button>").join(""); }
+    if (!tryBox.hidden) { lead.textContent = T(st.lead); exs.innerHTML = st.ex.map(x => '<button type="button" data-zh="' + esc(x) + '" data-tx="' + esc(T(x)) + '">' + esc(T(x)) + "</button>").join(""); }
     P.key = ""; place();
   }
   function follow() {              // the window is resized, the map settles, the list comes in: the frame stays on its control
@@ -85,8 +105,9 @@
     P.raf = requestAnimationFrame(go);
   }
   // an example's question in the real box, as typing it would put it there: the list and the map's card come up as they always do
-  function tryEx(q) {
+  async function tryEx(q, zh) {
     if (!search || !P.on) return;
+    await pin(zh, q); if (!P.on) return;
     P.typed = search.value = q; P.res = true; back.style.pointerEvents = "none"; P.key = "";   // the list is the page's: it takes the presses (gate below)
     search.focus({ preventScroll: true }); search.dispatchEvent(new Event("input", { bubbles: true }));
   }
@@ -133,7 +154,7 @@
   card.addEventListener("click", e => {
     if (!P.on) return;   /* (not on the card fading out) */
     const b = e.target.closest("[data-tr]"), x = e.target.closest("[data-tx]");
-    if (x) return tryEx(x.dataset.tx);
+    if (x) return tryEx(x.dataset.tx, x.dataset.zh);
     if (!b) return;
     if (b.dataset.tr === "skip") stop(); else move(1);
   });
@@ -181,5 +202,5 @@
     }, 400);
   }
   window.NX = window.NX || {};
-  NX.tour = { start, stop, on: () => P.on };
+  NX.tour = { start, stop, on: () => P.on, anchors: ANCHOR, locate };
 })();
