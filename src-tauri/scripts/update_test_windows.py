@@ -335,17 +335,12 @@ def main():
             if not os.path.isfile(f):
                 fail("the build of %s made no %s" % (version, f))
         os.makedirs(where)
-        out = {"setup": os.path.join(where, "setup.exe"), "sig": open(setup + ".sig").read().strip(),
-               "exe": os.path.join(where, "Lumen.exe")}
+        out = {"setup": os.path.join(where, "setup.exe"), "sig": open(setup + ".sig").read().strip(), "sha": None}
         shutil.copy(setup, out["setup"])
-        shutil.copy(os.path.join(rel, "Lumen.exe"), out["exe"])
-        out["sha"] = sha(out["exe"])
         return out
 
     old = build(old_v, os.path.join(TMP, "old"))
     new = build(new_v, os.path.join(TMP, "new"))
-    if old["sha"] == new["sha"]:
-        fail("the two builds are the same file")
     say("ok     built %s and %s" % (old_v, new_v))
     shutil.copy(new["setup"], os.path.join(serve, "Lumen-setup.exe"))
     # a signature made with another key, over the same file
@@ -368,18 +363,30 @@ def main():
     EXE = os.path.join(folder, "Lumen.exe")
 
     def install(build_, label):
-        """The setup .exe, silently, per user, into the same folder every time (over the one before)."""
+        """The setup .exe, silently, per user, into the same folder every time (over the one before). Which build is
+        installed is told by Lumen.exe's SHA-256, as the first install of each setup showed it (the file the bundler
+        packs is not byte for byte the one in target/release)."""
         r = subprocess.run([build_["setup"], "/S", "/D=" + folder], timeout=300)      # (/D must come last, unquoted)
-        if r.returncode or sha(EXE) != build_["sha"]:
-            fail("the installer did not install %s (exit %s, Lumen.exe is %s)" % (label, r.returncode, sha(EXE)))
+        if r.returncode or not os.path.isfile(EXE):
+            fail("the installer did not install %s (exit %s)" % (label, r.returncode))
+        if build_["sha"] is None:
+            build_["sha"] = sha(EXE)
+            v = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-Item '%s').VersionInfo.ProductVersion" % EXE],
+                               capture_output=True, text=True).stdout.strip()
+            say("       %s installed: Lumen.exe %s, version resource %s" % (label, build_["sha"][:12], v))
+        elif sha(EXE) != build_["sha"]:
+            fail("the installer did not install %s over the one before (Lumen.exe is %s)" % (label, sha(EXE)[:12]))
 
     threading.Thread(target=watch_installers, daemon=True).start()
     say("explorer.exe runs: %s" % bool([r for r in procs() if r["name"].lower() == "explorer.exe"]))
 
     try:
         publish(new["sig"])
+        install(new, new_v)
         install(old, old_v)
-        say("ok     %s installed in %s" % (old_v, folder))
+        if old["sha"] == new["sha"]:
+            fail("the two installers put the same Lumen.exe")
+        say("ok     %s and %s install, into %s; their Lumen.exe differ" % (old_v, new_v, folder))
 
         # a. "later"
         mark = len(SEEN)
