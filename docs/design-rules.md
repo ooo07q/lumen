@@ -6,7 +6,7 @@ Rules the user set while building Lumen, checked against the code on 2026-12-13.
 
 ## Words
 
-- **Interface text is written through the de-AI skills from the first draft** (deai-abby, humanizer-tw, good-writing-tw): never drafted plainly and polished afterwards. One set of terms and one way of phrasing across the app.
+- **Interface text is written through the de-AI skills from the first draft** (humanizer-tw, good-writing-tw): never drafted plainly and polished afterwards. One set of terms and one way of phrasing across the app.
   <!-- 2026-12-05 「優化的時候直接根據skill產出文字，不要你寫出來再用skill改」; 2026-12-08 「直接從0重寫…不要agent先寫出來再用skill修」 -->
 - **One sentence per feature on the screen; the detail goes into 使用說明** (spec pages J7av and XNM6 → `tools/guide_build.py` → `static/guide/manual*.json`): what Jev or the AI change per feature, costs, limits, token use.
   Why: saves interface space; anyone who wants the detail asks the manual.
