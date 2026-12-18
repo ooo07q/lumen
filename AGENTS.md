@@ -114,9 +114,9 @@ arguments for the installer); 以後再說 does nothing. When the page asks the 
 any other quit request drops it, and the next start asks again. On a Mac a Lumen that finds an older one of the same
 app still running (an update from 0.4.2 or before could leave it) shows 「舊的 Lumen 視窗會關閉。」 with 好 (app.js
 `lumenOlderClosing`, `/__lumen/older-ok`) and ends it; Windows needs none of this (the installer and the single-instance
-plugin already allow one Lumen). The dialog's words are
+plugin already allow one Lumen). `src-tauri/scripts/update_test_windows.py` (CI, a Windows runner: `.github/workflows/update-windows.yml`, on pull requests that change update.rs, main.rs, the updater's config or the test, and by hand: run it before a `v*` tag) checks the same on Windows with the real NSIS installer: later, a wrong signature, update now (also after the page asked), cancelled, 下次打開時更新 (the installer gets no /R). The installer's /R opens the new Lumen through Explorer, which does not carry `LUMEN_APP_DIR`: the new Lumen uses the default app data folder. The dialog's words are
 in `update.rs`, not in `static/i18n-*.js`: the shell can't read the page's tables, so `i18n_check` doesn't see them.
-The test-only feature `update-test` (`cargo tauri build --features update-test`, only `update_test.py` uses it) adds
+The test-only feature `update-test` (`cargo tauri build --features update-test`, only `update_test.py` and `update_test_windows.py` use it) adds
 `LUMEN_UPDATE_ANSWER` (yes, next, no), `LUMEN_UPDATE_PAGE` and `LUMEN_UPDATE_FRONT`, and a background restart; the address and key are never overridden in
 code, the test lays its own `plugins.updater` over the config. Release builds have none of it.
 
