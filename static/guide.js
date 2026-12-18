@@ -367,21 +367,5 @@
   }, true);
 
   // ---------- what app.js asks of the guide's tab
-  // ---------- the tour's question box (tour.js, 2026-12-18): the same passages, the same /api/guide/ask, the same 指給你看
-  // find: the passages for a question (none when Jev says it is not about Lumen); ask: sends them; target: the one control a
-  // [c:key] names ({ el }), or { multi: true } when it takes several presses (a menu, a dialog): then point() lights it step by step
-  const tourFind = async q => {
-    await manual(); let r;
-    try { r = full(q) || await api("/api/guide/find?q=" + encodeURIComponent(q)); } catch (e) { return []; }
-    G.find.set(q, r);
-    if (!r.hits || !r.hits.length || (r.mode === "jev" && r.app != null && r.app <= .2)) return [];
-    return picked(r).map(h => ({ id: h.id, page: h.page, t: h.t, h: h.h, x: plain(h.x) }));
-  };
-  const tourAsk = (q, ids) => { const pick = usableModel(), gpt = isGpt(pick);
-    return api("/api/guide/ask", { q, ids, page: { "旁註（在文字旁列出相關的頁面和筆記）": !!VIEW.side, "顯示功能說明": !!VIEW.help },
-      provider: gpt ? "chatgpt" : "claude", model: pick, effort: aiEffort(), jev: !!jevUsable() }); };
-  const tourTarget = key => { const names = (STEPS[key] || []).filter(n => !(STEP[n].skip && STEP[n].skip()));
-    return names.length === 1 ? { el: STEP[names[0]].el() } : names.length ? { multi: true } : {}; };
-  NX.guide = { open, go, render, key: t => vkey(t.view), askMore, card, act, marks, link,
-    tour: { find: tourFind, ask: tourAsk, target: tourTarget, point, html: text => marks(md(text)) } };
+  NX.guide = { open, go, render, key: t => vkey(t.view), askMore, card, act, marks, link };
 })();
