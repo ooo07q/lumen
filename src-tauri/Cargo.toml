@@ -9,9 +9,9 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [features]
-# Only for src-tauri/scripts/update_test.py (cargo tauri build --features update-test). Release builds and CI never
+# Only for src-tauri/scripts/update_test.py and update_test_windows.py (cargo tauri build --features update-test). Release builds and CI never
 # turn it on, and without it none of this code exists. It adds: the update question answered from
-# LUMEN_UPDATE_ANSWER (yes|no), the page's answer to the update's quit question from LUMEN_UPDATE_PAGE (ask|ask-confirm),
+# LUMEN_UPDATE_ANSWER (yes|next|no), the page's answer to the update's quit question from LUMEN_UPDATE_PAGE (ask|ask-confirm),
 # and a restart that stays in the background and passes LUMEN_APP_DIR and LUMEN_UPDATE_ANSWER on. The update address and
 # key are NOT overridden in code: the test builds with a `--config` layer that replaces plugins.updater (address,
 # pubkey, dangerousInsecureTransportProtocol), the way release.conf.json layers createUpdaterArtifacts.

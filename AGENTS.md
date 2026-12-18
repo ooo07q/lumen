@@ -101,16 +101,23 @@ a signed one on its own, which would mean 強制打開 twice; the app inside kee
 `python3 src-tauri/scripts/release_test.py` checks the pieces (config, workflow shape, manifest; no build).
 `python3 src-tauri/scripts/update_test.py` (macOS; needs the network, builds twice) builds two versions with a
 throwaway key and certificate, a local web server standing in for GitHub, and checks the update end to end: later,
-a wrong signature, update, update after the page asked first, cancel, the signatures, and that no process is left.
-It runs the app in the background with its own app data and an empty vault, and leaves the keychain search list as it was.
+a wrong signature, update, update after the page asked first, cancel, the signatures, that no process is left, that the
+old Lumen ends within 5 s and exactly one Lumen runs after an update, 下次打開時更新, and that a new Lumen ends an older one
+left running. It runs the app in the background (the second update case in front, LUMEN_UPDATE_FRONT) with its own app data and an empty vault, and leaves the keychain search list as it was.
 
 Updates (`src-tauri/src/update.rs`): a few seconds after the page shows, Lumen looks at the latest release; a newer
-version asks in a system dialog, then downloads, asks the page like ⌘Q does, stops the server, installs and opens Lumen
-again (a Mac: in front; Windows: the installer, passive and per user, starts it). When the page asks the user first,
-the update waits for that answer; any other quit request drops it, and the next start asks again. The dialog's words are
+version asks in a system dialog with three buttons: 現在更新 downloads, asks the page like ⌘Q does, stops the server,
+installs and opens Lumen again (a Mac: a small shell helper opens the new one only after this process has ended, so two
+Lumens never run side by side; Windows: the installer, passive and per user, ends the old one and starts the new one);
+下次打開時更新 downloads and installs at whatever quit comes next, without opening Lumen again (Windows: no restart
+arguments for the installer); 以後再說 does nothing. When the page asks the user first, the update waits for that answer;
+any other quit request drops it, and the next start asks again. On a Mac a Lumen that finds an older one of the same
+app still running (an update from 0.4.2 or before could leave it) shows 「舊的 Lumen 視窗會關閉。」 with 好 (app.js
+`lumenOlderClosing`, `/__lumen/older-ok`) and ends it; Windows needs none of this (the installer and the single-instance
+plugin already allow one Lumen). `src-tauri/scripts/update_test_windows.py` (CI, a Windows runner: `.github/workflows/update-windows.yml`, on pull requests that change update.rs, main.rs, the updater's config or the test, and by hand: run it before a `v*` tag) checks the same on Windows with the real NSIS installer: later, a wrong signature, update now (also after the page asked), cancelled, 下次打開時更新 (the installer gets no /R). The installer's /R opens the new Lumen through Explorer, which does not carry `LUMEN_APP_DIR`: the new Lumen uses the default app data folder. The dialog's words are
 in `update.rs`, not in `static/i18n-*.js`: the shell can't read the page's tables, so `i18n_check` doesn't see them.
-The test-only feature `update-test` (`cargo tauri build --features update-test`, only `update_test.py` uses it) adds
-`LUMEN_UPDATE_ANSWER` and `LUMEN_UPDATE_PAGE` and a background restart; the address and key are never overridden in
+The test-only feature `update-test` (`cargo tauri build --features update-test`, only `update_test.py` and `update_test_windows.py` use it) adds
+`LUMEN_UPDATE_ANSWER` (yes, next, no), `LUMEN_UPDATE_PAGE` and `LUMEN_UPDATE_FRONT`, and a background restart; the address and key are never overridden in
 code, the test lays its own `plugins.updater` over the config. Release builds have none of it.
 
 Languages: Lumen's page follows the system's language (`static/i18n.js`), and the shell must too. `src-tauri/Info.plist`
@@ -158,7 +165,9 @@ faster than 70 Hz. Run it with the display on and the window visible. WebView2 o
   actions animate the same way as mouse ones; gestures take effect on release.
 - The first-run tour (`static/tour.js`, 設定 › 介面導覽 plays it again) names controls by their selectors: a control that
   moves or is renamed needs its step updated, and a new main control may need a step. `qa/cdp/nav_tour.mjs` walks it
-  (`QA_TOUR=1`; the other tests keep it out with `localStorage["lumen.tour"]`).
+  (`QA_TOUR=1`; the other tests keep it out with `localStorage["lumen.tour"]`). Each step has its own example
+  question: pressing it types the question into the real search box, whose manual rows (guide.js, no AI) answer it;
+  the tour's frame takes in the search box and its results meanwhile.
 - Note body text uses `var(--serif)`. Framed surfaces use `static/surface.css`; cards standing on the map are solid.
 
 ## Agent skills

@@ -1697,6 +1697,14 @@ window.addEventListener("beforeunload", e => {
   if (S.tabs.some(t => t.dirty) && !QUIT.going) { e.preventDefault(); e.returnValue = ""; }
 });
 
+// The desktop app (main.rs older_lumen) calls this when the Lumen an update replaced still runs beside this one (an
+// update from 0.4.2 or before could leave it): one sentence and 好, then the app ends the old one (/__lumen/older-ok).
+// Esc or a press outside closes it the same way: the old one ends either way.
+window.lumenOlderClosing = function () {
+  dialog(T("更新完成"), "<p>" + esc(T("舊的 Lumen 視窗會關閉。")) + "</p>", T("好")).then(() => location.assign("/__lumen/older-ok"));
+  $("#modal-cancel").hidden = true;
+};
+
 // The desktop app (src-tauri/src/main.rs) calls lumenBeforeQuit() when its window is closed or ⌘Q is pressed, and
 // quits on "quit". On "ask", Lumen first saves the notes it can, asks here if AI work is running or a note is still
 // unsaved, and opens /__lumen/quit to go on (QUIT.go), which the app takes as quitting. In a browser nothing calls it.
