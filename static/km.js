@@ -137,7 +137,7 @@
   // ---- the card in the middle
   function card(c) {
     const ck = [c.path, c.title, c.summary, c.type, c.gd || ""].join("\n");   // the same page with a new title or summary is written again (2026-12-12)
-    if (core._k !== ck) { core._k = ck; core.querySelector(".km-t").textContent = c.gd ? T0("使用說明") : T0(NX.TYPE[c.type] || ""); core.querySelector("h1").textContent = c.title; core.querySelector("p").textContent = c.summary || "";
+    if (core._k !== ck) { core._k = ck; core.querySelector(".km-t").textContent = c.gd ? T0("Lumen 使用說明") : T0(NX.TYPE[c.type] || ""); core.querySelector("h1").textContent = c.title; core.querySelector("p").textContent = c.summary || "";
       const o = core.querySelector(".km-acts > button:not(.primary)");   // 打開這頁: a page opens by its path (home.js); the guide's passage in the guide's tab (km click below)
       if (c.gd) { delete o.dataset.phOpen; o.dataset.km = "gopen"; } else { delete o.dataset.km; o.dataset.phOpen = c.path; }
       // the buttons name the page (2026-12-12, the user): 打開「X」的頁面, 請 Claude Code 說明「X」; a long name ends in …, whole on hover
@@ -339,7 +339,8 @@
       L.lost = inside(L) + (L.want || 0); return L; };   /* want: the list beside the card found no room under it either (km-relate.js aside) */
     // the card fits the room it has (2026-12-12, the user: 「下一步那塊往上的時候，主卡也要自動適應位置和大小，不要重疊」): it gives up a little at a time (km.css .fit1–6)
     // until it stands at the map's middle with nothing over or under it; where no size does both, the size with nothing overlapping and the card nearest the middle
-    let best = null, n = 0; for (; ; n++) { L = fitAt(n); const bad = clash(L) + L.lost, off = L.mid ? Math.abs(L.cy || 0) : 0; if (!bad && off < 1 || atHome || none) { best = null; break; }
+    // While the tour's card stands over the map (NX.kmAvoid) and is in this card's way, the last step (FITS: no kind, no summary) is the last resort: the card keeps its kind and the start of its passage and stands off the middle first (2026-12-19, #58, the user)
+    let best = null, n = 0, tour = false; for (; ; n++) { L = fitAt(n); if (n === 0) tour = !!L.avhit; const bad = clash(L) + L.lost + (tour && n === FITS ? 20 : 0), off = L.mid || L.away ? Math.abs(L.cy || 0) : 0; if (!bad && off < 1 || atHome || none) { best = null; break; }
       if (!best || bad < best.bad || bad === best.bad && off < best.off - 1) best = { n, bad, off }; if (n === FITS) break; }
     if (best && best.n !== n) L = fitAt(best.n);
     { const ld = L.pills.find(p => /\blead\b/.test(p.cls || "") && p.path), lt = ld ? ld.label || "" : ""; if (lt !== K.leadT) { K.leadT = lt; suggest(L.core); } }   // the card names the page lit on the map as drawn
@@ -358,16 +359,26 @@
   // how much the card gives up when the map is short, one step at a time (km.css): 1 its spacing, 2 Lumen's line beside its button, 3 the summary in two lines,
   // 4 smaller type, 5 the summary in one line and the title in two, 6 no summary and no kind. Its buttons always stay
   const FITS = 6, fit = n => { for (let i = 1; i <= FITS; i++) core.classList.toggle("fit" + i, i <= n); };
+  // the rect of what else stands over the map, counted from the map's middle like everything here (null: nothing)
+  const avoid = () => { const f = NX.kmAvoid && NX.kmAvoid(); if (!f) return null; const r = stage.getBoundingClientRect(), dx = r.left + K.W / 2, dy = r.top + K.H / 2; return [f[0] - dx, f[1] - dy, f[2] - dx, f[3] - dy]; };
   // what a layout would overlap, counted before it is drawn: anything over the card or past the map's top or bottom edge, and anything over the lit next page
   function clash(L) { const H2 = K.H / 2, bw = K.box.w / 2, bh = K.box.h / 2, cx = L.cx || 0, cy = L.cy || 0, hit = (r, s) => Math.min(r[2], s[2]) - Math.max(r[0], s[0]) > 1 && Math.min(r[3], s[3]) - Math.max(r[1], s[1]) > 1;
     const box = [cx - bw, cy - bh, cx + bw, cy + bh], R = L.pills.filter(p => p.x != null && p.y != null && p.cls !== "dot" && p.o !== 0).map(p => { const [w, h] = measure(p); return [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2, /\blead\b/.test(p.cls || "")]; });
     let n = 0; R.forEach((r, i) => { if (r[1] < -H2 - 1 || r[3] > H2 + 1 || hit(r, box)) n++; if (r[4]) R.forEach((s, j) => { if (j !== i && hit(r, s)) n++; }); }); return n; }
   // the card is never cut off by the map's edge (2026-12-08): a layout that put it past the top or the bottom moves, with all it drew, as far as needed
   function inside(L) { if (L.cy == null) return 0; const big = K.box.h > K.H - 12 ? 1 + Math.ceil((K.box.h - K.H + 12) / 16) : 0;   // returns what did not fit (the fit in draw): the card taller than the map (more as it is taller, so the smallest card wins), the things left out
-    const bh = Math.min(K.box.h, K.H - 12) / 2, lo = -K.H / 2 + 6, hi = K.H / 2 - 6, t = L.cy - bh, b = L.cy + bh; const dy = t < lo ? lo - t : b > hi ? Math.max(lo - t, hi - b) : 0; if (!dy) return big; L.cy += dy; for (const p of L.pills) if (p.y != null) p.y += dy;
+    const bh = Math.min(K.box.h, K.H - 12) / 2, lo = -K.H / 2 + 6, hi = K.H / 2 - 6; let away = 0;
+    // another card standing over the map (the tour's, tour.js NX.kmAvoid): the card keeps clear of it, above or below it as far as the map's edge allows; one more that did not fit when it had to move,
+    // many more when no place leaves it clear, so the loop in draw gives up size first and moves the card only where no size does both
+    const av = avoid(), bw = K.box.w / 2, cx = L.cx || 0;
+    if (av && cx - bw < av[2] && cx + bw > av[0] && L.cy + bh > av[1] && L.cy - bh < av[3]) {
+      const c = [av[1] - bh, av[3] + bh].filter(y => y - bh >= lo - .5 && y + bh <= hi + .5).sort((a, b) => Math.abs(a - L.cy) - Math.abs(b - L.cy))[0];
+      L.avhit = true; if (c == null) away = 40; else { away = 1; const d = c - L.cy; L.cy = c; L.away = true; for (const p of L.pills) if (p.y != null) p.y += d; }
+    }
+    const t = L.cy - bh, b = L.cy + bh; const dy = t < lo ? lo - t : b > hi ? Math.max(lo - t, hi - b) : 0; if (!dy) return big + away; L.cy += dy; for (const p of L.pills) if (p.y != null) p.y += dy;
     // what that pushed past the map's edge is left out, with its lines, rather than cut in half (a tiny split, 2026-12-09)
-    const out = new Set(L.pills.filter(p => p.y != null && (p.y - K.measure(p)[1] / 2 < -K.H / 2 || p.y + K.measure(p)[1] / 2 > K.H / 2)).map(p => p.id)); if (!out.size) return big;
-    L.pills = L.pills.filter(p => !out.has(p.id)); L.lines = L.lines.filter(([a, b]) => !out.has(a) && !out.has(b)); return big + out.size; }
+    const out = new Set(L.pills.filter(p => p.y != null && (p.y - K.measure(p)[1] / 2 < -K.H / 2 || p.y + K.measure(p)[1] / 2 > K.H / 2)).map(p => p.id)); if (!out.size) return big + away;
+    L.pills = L.pills.filter(p => !out.has(p.id)); L.lines = L.lines.filter(([a, b]) => !out.has(a) && !out.has(b)); return big + away + out.size; }
   function mark() { for (const t of things.values()) if (t.el && t.el !== core) t.el.className = (t.el.dataset.c || "km-n") + (K.pills[sel] && t.el._km && K.pills[sel].id === t.el._km.id && !t.gone ? " sel" : ""); }
   // ---- a key, a pause, a press
   // names: while a Chinese word is still being chosen (underlined), only the names that match are drawn, like typing
