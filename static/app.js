@@ -2248,7 +2248,7 @@ function renderQuick(keepSel) {
   const aiRow = T('<div class="qi ai-row" data-ai="1"><span class="qt">問 AI：「') + esc(raw) + T("」") + '</span><span class="muted">' + KEY("Mod+Enter") + "</span></div>";
   const asking = questionLike(raw);
   if (asking) html = aiRow + html; else html += aiRow;
-  html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("列出 Jev 找到的頁面") : jevUsable() ? T("用 Jev 搜尋和「") + esc(raw) + T("」相關的頁面") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
+  html += '<div class="qi" data-ask="1"><span>↵ ' + (useJev ? T("列出 Jev 在知識庫裡找到的所有相關頁面") : jevUsable() ? T("用 Jev 搜尋和「") + esc(raw) + T("」相關的頁面") : T("用關鍵字搜尋內容「") + esc(raw) + T("」")) + "</span></div>";
   quick.innerHTML = html;
   quick.hidden = false;
   const items = [...quick.querySelectorAll(".qi")];
@@ -3176,7 +3176,7 @@ function turnHtml(t) {
   if (t.kind === "agent") return agentHtml(t);
   let h = '<div class="ai-turn"><div class="ai-q">' + esc(t.q) + "</div>";
   // jSent: whether the journal went with this question (a turn saved before 2026-12-09 has none: then a journal background was sent)
-  if (t.guide) h += T('<div class="ai-ctxline">背景：') + esc(T("使用說明")) + "</div>";   // the manual's passages, no note
+  if (t.guide) h += T('<div class="ai-ctxline">背景：') + esc(T("Lumen 使用說明")) + "</div>";   // the manual's passages, no note
   if (t.ctx) h += T('<div class="ai-ctxline">背景：') + esc(t.ctx.title) + (t.ctx.private && (t.jSent === undefined ? !t.ctx.journal : !t.jSent) ? T("（日記，不提供給 AI）") : "") + "</div>";
   const early = '<div class="ai-acts"><button data-stop-early="' + AI.turns.indexOf(t) + '">' + T("停止") + "</button></div>";
   if (t.status === "finding") return h + T('<div class="ai-a muted"><span class="spin"></span> 搜尋相關的頁面…</div>') + early + "</div>";
