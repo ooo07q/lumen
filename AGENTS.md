@@ -165,9 +165,9 @@ faster than 70 Hz. Run it with the display on and the window visible. WebView2 o
   actions animate the same way as mouse ones; gestures take effect on release.
 - The first-run tour (`static/tour.js`, 設定 › 介面導覽 plays it again) names controls by their selectors: a control that
   moves or is renamed needs its step updated, and a new main control may need a step. `qa/cdp/nav_tour.mjs` walks it
-  (`QA_TOUR=1`; the other tests keep it out with `localStorage["lumen.tour"]`). Its card has an ask box: it finds the
-  manual's passages (`/api/guide/find`) and, with AI connected, answers through the guide (`NX.guide.tour`), whose
-  `[c:key]` chips move the tour's frame; without AI it lists the passages and a 連接 AI button.
+  (`QA_TOUR=1`; the other tests keep it out with `localStorage["lumen.tour"]`). Each step has its own example
+  question: pressing it types the question into the real search box, whose manual rows (guide.js, no AI) answer it;
+  the tour's frame takes in the search box and its results meanwhile.
 - Note body text uses `var(--serif)`. Framed surfaces use `static/surface.css`; cards standing on the map are solid.
 
 ## Agent skills
