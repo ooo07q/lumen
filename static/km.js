@@ -383,8 +383,9 @@
   // ---- a key, a pause, a press
   // names: while a Chinese word is still being chosen (underlined), only the names that match are drawn, like typing
   // English; Jev and the reading of what the words are about wait for the word to be chosen (2026-12-07)
+  // names (a word still being chosen) never makes or ends a step, so one half-chosen can never go back (WebKit's empty deleteCompositionText, 2026-12-20, #61)
   function typed(names) {
-    if (!NX.atMap() || (comp && !names)) return; lastQ = input.value; if (!K) return emptyTyped(); jevStop("map"); const s = draft(); if (window.LXSwipe && LXSwipe.query) LXSwipe.query(input.value.trim()); sel = -1; more = null; jev = null; K.ask = false; K.waiting = K.loading = false; clearTimeout(timer); const my = ++seq;
+    if (!NX.atMap() || (comp && !names)) return; lastQ = input.value; if (!K) return emptyTyped(); jevStop("map"); const s = draft(); if (!names && window.LXSwipe && LXSwipe.query) LXSwipe.query(input.value.trim()); sel = -1; more = null; jev = null; K.ask = false; K.waiting = K.loading = false; clearTimeout(timer); const my = ++seq;
     if (P) P.set("idle"); if (srcs) srcs.on = false; if (jm()) return jtyped(s, my, names);
     if (!names) relP = relate(s); const key = jk(s); if (key && JC.has(key) && NX.JEV()) jev = JC.get(key);
     const held = HOLD && !jev && key && asked && !vis().meet && !K.rel && asked.of === K.cur.path && few(asked.s, s) && !newName(asked.s, s); if (held) jev = asked.r;
@@ -481,7 +482,8 @@
       $("#quick").hidden = true; toMap = true; NX.showPlace("wiki"); let n = 0; const go = () => NX.atMap() ? typed() : ++n < 20 && setTimeout(go, 50); return go();
     }
     $("#quick").hidden = true; if (window.event && window.event.type === "focus" && input.value === lastQ && K) return; typed(); };   // the box focused again with the same words (app.js asks on focus): the map keeps what it found, 搜尋全部 too (2026-12-13, the user)
-  input.addEventListener("compositionstart", () => comp = true); input.addEventListener("input", () => { if (comp) typed(true); }); input.addEventListener("compositionend", () => { comp = false; setTimeout(typed, 0); });
+  // WebKit's empty deleteCompositionText comes just before the chosen word: not a clearing (2026-12-20, #61)
+  input.addEventListener("compositionstart", () => comp = true); input.addEventListener("input", e => { if (comp && e.inputType !== "deleteCompositionText") typed(true); }); input.addEventListener("compositionend", () => { comp = false; setTimeout(typed, 0); });
   input.addEventListener("focus", () => { focusIn = true; if (NX.atMap() && !draft()) draw(); }); input.addEventListener("blur", () => setTimeout(() => { focusIn = false; if (NX.atMap() && !draft()) draw(); }, 160));
   // In the box, Enter opens no page (2026-12-08, the user's choice): it lights the page Lumen suggests, nothing more; a page opens with a
   // click. ↑↓ no longer pick pages (they move the caret). ⌘Enter asks the AI what you typed. Esc clears.
