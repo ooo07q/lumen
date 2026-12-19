@@ -138,6 +138,7 @@
     const h = c.hits[0], fresh = solo.hidden || !solo.classList.contains("in");
     clearTimeout(sOut); sdata = { id: h.id, title: h.t, raw: c.raw };
     sc.querySelector(".km-t").textContent = T("Lumen 使用說明"); sc.querySelector("h1").textContent = h.t; sc.querySelector("p").textContent = h.x;
+    sc.classList.toggle("gd-weak", !!h.unsure); sc.classList.toggle("gd-weak2", h.unsure === 2);   // Jev below 0.8 / 0.6: its summary faint, as the map's card (km.js card)
     sc.querySelector(".km-sug").innerHTML = NX.tag(1, "Lumen") + " " + esc(T("只把說明和設定提供給 AI，不提供你的筆記。"));
     solo.hidden = false; sKey = ""; P.solo = true; P.key = ""; ring.classList.add("solo");
     layoutSolo();
@@ -162,11 +163,13 @@
   if (quick) new MutationObserver(() => { if (soloOn() && !quick.hidden) quick.hidden = true; }).observe(quick, { attributes: true, attributeFilter: ["hidden"] });
   solo.addEventListener("mousedown", e => e.preventDefault());      // the box keeps its focus
   solo.addEventListener("click", e => {
-    const b = e.target.closest("[data-tp]"); if (!b || !sdata) return;
-    const d = sdata; stop(true);
-    if (b.dataset.tp === "open") NX.guide.act("pass", d.id);
-    else { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); NX.guide.act("ask", null, d.raw); }      // asked with the guide alone, the box emptied, as the map's green button does
+    const b = e.target.closest("[data-tp]"); if (b && sdata) soloGo(b.dataset.tp);
   });
+  function soloGo(kind) {
+    const d = sdata; stop(true);
+    if (kind === "open") NX.guide.act("pass", d.id);
+    else { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); NX.guide.act("ask", null, d.raw); }      // asked with the guide alone, the box emptied, as the map's green button does
+  }
 
   // what the frame goes around: the step's controls; while an example's results show, only the results (the map's card, else the card of its own, else the box's list)
   const els = st => P.res ? (P.solo ? [sc] : [core(), $("#quick")].filter(vis).slice(0, 1)) : st.el().filter(vis);
@@ -309,7 +312,13 @@
     if (P.on && P.res && e.target.closest && e.target.closest("#quick .qi, .km .km-core") && !card.contains(e.target)) setTimeout(() => stop(true), 0);
   }, true);
   document.addEventListener("keydown", e => {
-    if (!P.on || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!P.on || e.isComposing || e.keyCode === 229 || e.altKey) return;
+    if (e.key === "Enter" && document.activeElement === search && soloOn() && sdata) {      // the card stands, so the box's list is shut: Enter does what the map's box does, for the card's two buttons: opens the passage (the lit row, guide.js), ⌘/Ctrl+Enter asks with it (km.js)
+      e.preventDefault(); e.stopImmediatePropagation(); const ask = e.metaKey || e.ctrlKey;
+      if (!e.repeat) { pressKey(sc.querySelector(ask ? ".primary" : "[data-tp=open]")); soloGo(ask ? "ask" : "open"); }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) return;
     const a = document.activeElement, eat = () => { e.preventDefault(); e.stopImmediatePropagation(); }, hit = b => { eat(); if (!e.repeat) { pressKey(b); b.click(); } };
     if (a === search) {            // the person's own box: once they have typed in it, arrows, typing and Enter are its own (Enter opens what is lit, and ends the tour); Esc and Tab are the tour's
       if (e.key === "Escape") hit(skip);
