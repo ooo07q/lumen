@@ -65,7 +65,7 @@ button:where(:not(.ghost, .tab-x, .chat-open, .chat-del)) { border-radius: 999px
 @media (prefers-reduced-transparency: reduce) {
   :root { --sf-bg: var(--panel); }
   :is(.menu, .quick, .fp, #nx-pop, #nx-tip, .nt-bar .nt-pop, .ai-at, .as-pop) { background-color: var(--panel); }   /* the dark tint's selector outweighs :root, so the dropdowns say it themselves */
-  :is(.menu, .quick, .fp, #nx-pop, #nx-tip, .modal, .nt-bar .nt-pop, .browser, .vault-list, .cn-card, .pal, .ask-box, .card, .prop-card, .ai-at) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :is(.menu, .quick, .fp, #nx-pop, #nx-tip, .modal, .nt-bar .nt-pop, .browser, .vault-list, .cn-card, .pal, .ask-box, .card, .prop-card, .ai-at, .as-pop) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* ---- the box to ask (2026-12-04): no square panel behind it. The box, the background line and the model line are one
