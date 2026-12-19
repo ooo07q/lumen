@@ -2,6 +2,12 @@
 
 格式依 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號依 [語意化版本](https://semver.org/lang/zh-TW/)。
 
+## [0.4.5] - 2026-12-20
+
+### 修正
+
+- 在 Mac 上用注音或其他中日韓輸入法，在搜尋框選好字的那一刻，字會整個消失，框被清空。現在選好的字會留在框裡，地圖照常搜尋。從 0.4.0 開始的 Mac 版都有這個問題，Windows 不受影響。
+
 ## [0.4.4] - 2026-12-19
 
 ### 改變
@@ -166,6 +172,7 @@ App 裡的三個地方有了固定的名字：筆記、日記，和 AI 整理出
 
 改版前的最後一版，介面是左邊一排按鈕，加上左右兩欄。
 
+[0.4.5]: https://github.com/ooo07q/lumen-app/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/ooo07q/lumen-app/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/ooo07q/lumen-app/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/ooo07q/lumen-app/compare/v0.4.1...v0.4.2
