@@ -7,12 +7,18 @@
   /* it glides to the next control; its size follows that control (one box with nothing inside it, so nothing else is laid out again) */
   transition: transform 240ms var(--ease-in-out), width 240ms var(--ease-in-out), height 240ms var(--ease-in-out), border-radius 240ms var(--ease-in-out); }
 .tr-ring > i { position: absolute; inset: 0; border-radius: inherit; opacity: 0; transform: scale(.97);
-  box-shadow: 0 0 0 2px var(--go-line), 0 0 0 6px color-mix(in srgb, var(--go, var(--accent)) 22%, transparent), 0 0 0 200vmax color-mix(in srgb, var(--bg) 62%, transparent);
-  transition: opacity 100ms var(--ease-out), transform 100ms var(--ease-out), box-shadow 100ms var(--ease-out), background-color 100ms var(--ease-out); }
+  box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--bg) 62%, transparent);
+  transition: opacity 100ms var(--ease-out), transform 100ms var(--ease-out); }
 .tr-ring.in > i { opacity: 1; transform: none; transition-duration: 150ms; }
-/* the card of its own (below) stands over a page, not over the map's empty ground: the page behind fades further, so it does not compete with the card */
-.tr-ring.solo > i { background-color: color-mix(in srgb, var(--bg) 94%, transparent);   /* the 6px between the card and its frame fades as the rest does */
-  box-shadow: 0 0 0 2px var(--go-line), 0 0 0 6px color-mix(in srgb, var(--go, var(--accent)) 22%, transparent), 0 0 0 200vmax color-mix(in srgb, var(--bg) 94%, transparent); }
+/* the frame's two lines go over the wash on a layer of their own, so the extra wash below sits between them and the 62% one */
+.tr-ring > i::after { content: ""; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--go-line), 0 0 0 6px color-mix(in srgb, var(--go, var(--accent)) 22%, transparent); }
+/* the card of its own (below) stands over a page, not over the map's empty ground: the page behind fades further (62% and this one make 94%) so it does not
+   compete with the card, and the 6px between the card and its frame fades with it. Only this layer's opacity changes, so the wash is never repainted */
+.tr-ring > i::before { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+  background-color: color-mix(in srgb, var(--bg) 94%, transparent); box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--bg) 84.2%, transparent);
+  transition: opacity 100ms var(--ease-out); }
+.tr-ring.solo > i::before { opacity: 1; transition-duration: 150ms; }
 .tr-card { position: fixed; left: 0; top: 0; z-index: 2147483102; width: min(320px, calc(100vw - 24px)); box-sizing: border-box;
   border: 0; background: none; box-shadow: none; transition: transform 240ms var(--ease-in-out); }
 .tr-in { --sf-in: 12px; padding: 14px var(--sf-in) var(--sf-in) 16px; border: 1px solid var(--sf-line); border-radius: var(--sf-r); background-color: var(--panel); box-shadow: var(--sf-shadow);
@@ -37,8 +43,9 @@
    container, as the map is with a passage on it (.km.thread), so km.css's container rules size the card the same. */
 .tr-pass { position: fixed; z-index: 2147483101; pointer-events: none; container-type: size; }
 .tr-pass[hidden] { display: none; }
-.tr-pass > .km-core { pointer-events: auto; transform: translate(-50%, calc(-50% + var(--dy, 0px))) scale(.97); opacity: 0; transition: opacity 100ms var(--ease-out), transform 100ms var(--ease-out); }
-.tr-pass.in > .km-core { transform: translate(-50%, calc(-50% + var(--dy, 0px))); opacity: 1; transition-duration: 150ms; }
+.tr-pass > .km-core { pointer-events: auto; translate: -50% calc(-50% + var(--dy, 0px)); transform: scale(.97); opacity: 0;
+  transition: opacity 100ms var(--ease-out), transform 100ms var(--ease-out), translate 240ms var(--ease-in-out); }   /* translate: where it stands (--dy moves it while it shows, as the ring and card glide) */
+.tr-pass.in > .km-core { transform: none; opacity: 1; transition-duration: 150ms, 150ms, 240ms; }
 @container (min-width: 440px) and (max-width: 599.98px) { .tr-pass > .km-core { width: max(220px, min(300px, calc(100% - 240px))); } }   /* km.css's rule for a map 440–600px wide, which is written for .km .km-core */
 
 /* a short window (2026-12-19, #58): the tour's card is tighter, so the passage card beside it keeps more of its size; the sentence, the examples and the buttons stay */
