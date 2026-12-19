@@ -319,7 +319,7 @@ for (const [z, e, j, k] of [
 ["其他筆記", "Other notes", "その他のノート", "기타 노트"],
 ["「{0}」討論到 {1}。", "“{0}” covers {1}.", "「{0}」は {1} を扱っています。", "‘{0}’이(가) {1}을(를) 다룹니다."],
 ["<div class=\"note-line\">有些判斷已經過時，下次檢查知識庫時會重新判斷。</div>", "<div class=\"note-line\">Some judgements are out of date; the next knowledge base check makes them again.</div>", "<div class=\"note-line\">古くなった判断があり、次にナレッジベースを点検するときに判断し直します。</div>", "<div class=\"note-line\">오래된 판단이 있어 다음에 지식 베이스를 점검할 때 다시 판단해요.</div>"],
-["列出 Jev 找到的頁面", "List the pages Jev found", "Jev が見つけたページを一覧表示", "Jev가 찾은 페이지 보기"],
+["列出 Jev 在知識庫裡找到的所有相關頁面", "List all related pages Jev found in the knowledge base", "Jev がナレッジベースで見つけた関連ページをすべて表示", "Jev가 지식 베이스에서 찾은 관련 페이지 모두 보기"],
 ["閱讀和搜尋的步驟", "Reading and searching steps", "読んで検索した手順", "읽고 검색한 단계"],
 ["做過的步驟", "Steps taken", "行った手順", "진행한 단계"],
 ["看看正在寫的這段，說說和知識庫哪裡說法不一樣：", "Look at the passage being written and say where it differs from the knowledge base:", "書いている段落を見て、ナレッジベースと説明が違うところを教えてください：", "쓰고 있는 이 단락을 보고, 지식 베이스와 설명이 다른 곳을 말해 주세요:"],

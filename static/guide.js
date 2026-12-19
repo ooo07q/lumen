@@ -20,7 +20,7 @@
     m.page = Object.fromEntries(m.pages.map(p => [p.id, p])); G.m = m; return m; }).catch(e => { G.p = null; throw e; }));
   const pass = id => { const [p, s, x] = String(id).split(":"), pg = G.m && G.m.page[p], sec = pg && pg.secs[+s]; return sec && sec.x[+x] != null ? { id, page: pg, h: sec.h, x: sec.x[+x], si: +s } : null; };
   const onMap = () => !!(window.NX && NX.atMap && NX.atMap());
-  const TITLE = () => T("使用說明");
+  const TITLE = () => T("Lumen 使用說明");
 
   // ---------- the words of the manual: [c:key] a control (指給你看), [p:id] another page; its keys as this system writes them (keys.js)
   const cname = k => (G.m && G.m.controls[k]) || k, ptitle = id => (G.m && G.m.page[id] ? G.m.page[id].t : id);
@@ -160,7 +160,7 @@
     esc(KL("{0} 版的說明", G.m.made)) + "</span></div></div>";
   function toc(view) {
     const on = view.k === "page" && G.m.page[view.id] ? G.m.page[view.id].on : view.k === "q" ? [...new Set((view.hits || []).flatMap(id => { const p = pass(id); return p ? p.page.on : []; }))].slice(0, 6) : [];
-    return '<aside class="gd-toc" aria-label="' + esc(T("使用說明的頁面")) + '"><div class="gd-k">' + esc(TITLE()) + "</div>" +
+    return '<aside class="gd-toc" aria-label="' + esc(T("Lumen 使用說明的頁面")) + '"><div class="gd-k">' + esc(TITLE()) + "</div>" +
       '<button type="button" class="ph-link gd-p gd-tl' + (view.k === "index" ? " on" : "") + '" data-gp="">' + esc(T("全部頁面")) + "</button>" +
       G.m.pages.map(p => '<button type="button" class="ph-link gd-p gd-tl' + (view.k === "page" && view.id === p.id ? " on" : "") + '" data-gp="' + esc(p.id) + '">' + esc(p.t) + "</button>").join("") +
       (on.length ? '<div class="gd-k">' + esc(T("在畫面上")) + '</div><div class="gd-on">' + on.map(chip).join("") + "</div>" : "") + "</aside>";

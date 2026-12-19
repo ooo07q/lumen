@@ -167,8 +167,13 @@ faster than 70 Hz. Run it with the display on and the window visible. WebView2 o
   moves or is renamed needs its step updated, and a new main control may need a step. `qa/cdp/nav_tour.mjs` walks it
   (`QA_TOUR=1`; the other tests keep it out with `localStorage["lumen.tour"]`). Each step has its own example
   question: pressing it types the question into the real search box, whose manual rows (guide.js, no AI) answer it;
-  the tour's frame takes in the search box and its results meanwhile.
+  the tour's frame takes in the answer meanwhile: the map's card, or with no map on screen (a page or note on the
+  whole screen) the same passage card standing on its own in the middle (`.tr-pass`, #58), else the box's list.
+  The tour card never covers that card: the card gives up size (`.fit1`–`.fit5`), then leaves the middle, and drops its
+  caption and passage (`.fit6`) last (`NX.kmAvoid` in km.js, `layoutSolo` in tour.js); `qa/cdp/nav_tour_fit.mjs` checks it.
 - Note body text uses `var(--serif)`. Framed surfaces use `static/surface.css`; cards standing on the map are solid.
+  Dropdowns use the frosted material there (#59). A dropdown blurs the page only when no ancestor has a backdrop-filter,
+  filter, opacity, mask or will-change: glass on a container (the top capsule, `.ai-composer`) goes on its `::before`.
 
 ## Agent skills
 
