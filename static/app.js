@@ -2257,6 +2257,11 @@ function renderQuick(keepSel) {
   if (quickSel >= 0) items[quickSel].classList.add("sel");
   if (!days) jevQuick(raw);
 }
+// WebKit (the Mac app, Safari) sends an empty deleteCompositionText just before a chosen word: no listener on the box reads it as "cleared" (list, 資料夾 panel,
+// the map's step); if the word really was deleted to nothing, compositionend tells them once (#61, 2026-12-20)
+let transient = false;
+input.addEventListener("input", e => { if (e.inputType === "deleteCompositionText" && !input.value) { transient = true; e.stopImmediatePropagation(); } else transient = false; }, true);
+input.addEventListener("compositionend", () => { if (transient && !input.value) input.dispatchEvent(new Event("input", { bubbles: true })); transient = false; });
 input.addEventListener("input", () => renderQuick());
 input.addEventListener("focus", () => { if (input.value.trim()) renderQuick(); });
 input.addEventListener("keydown", e => {
